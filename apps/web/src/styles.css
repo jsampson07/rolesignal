@@ -148,18 +148,12 @@ body {
 }
 
 .search-summary {
-  display: grid;
-  gap: 0.25rem;
-}
-
-.search-summary__line {
   margin: 0;
   color: #334155;
 }
 
-.search-summary__label {
-  font-weight: 600;
-  color: #0f172a;
+.search-summary--empty {
+  color: #475569;
 }
 
 .visually-hidden {

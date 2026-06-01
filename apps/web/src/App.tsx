@@ -5,12 +5,44 @@ import { SearchRequestError, searchJobs } from "./api/search.js";
 import { SearchResultCard } from "./components/SearchResultCard.js";
 import type { CompanyResponse, SearchResponse } from "./types/search.js";
 
+function formatCompanyList(names: string[]): string {
+  if (names.length === 0) {
+    return "all companies";
+  }
+
+  if (names.length === 1) {
+    return names[0]!;
+  }
+
+  if (names.length === 2) {
+    return `${names[0]} and ${names[1]}`;
+  }
+
+  return `${names.slice(0, -1).join(", ")}, and ${names.at(-1)}`;
+}
+
+function companyNamesForSlugs(slugs: string[], companies: CompanyResponse[]): string[] {
+  return slugs.map((slug) => companies.find((company) => company.slug === slug)?.name ?? slug);
+}
+
+function buildSearchSummary(query: string, resultCount: number, companyScope: string): string {
+  if (resultCount === 0) {
+    const guidance =
+      companyScope === "all companies"
+        ? "Try broadening your query."
+        : "Try removing company filters or broadening your query.";
+
+    return `No matches found for "${query}" across ${companyScope}. ${guidance}`;
+  }
+
+  const resultLabel = resultCount === 1 ? "result" : "results";
+  return `Showing ${resultCount} ${resultLabel} for "${query}" across ${companyScope}.`;
+}
+
 const App = () => {
   const [query, setQuery] = useState("");
   const [companies, setCompanies] = useState<CompanyResponse[]>([]);
   const [selectedCompanySlugs, setSelectedCompanySlugs] = useState<string[]>([]);
-  const [submittedQuery, setSubmittedQuery] = useState<string | null>(null);
-  const [submittedCompanySlugs, setSubmittedCompanySlugs] = useState<string[]>([]);
   const [searchResponse, setSearchResponse] = useState<SearchResponse | null>(null);
   const [isLoadingCompanies, setIsLoadingCompanies] = useState(true);
   const [companiesErrorMessage, setCompaniesErrorMessage] = useState<string | null>(null);
@@ -63,14 +95,10 @@ const App = () => {
     setIsLoading(true);
     setErrorMessage(null);
     setSearchResponse(null);
-    setSubmittedQuery(null);
-    setSubmittedCompanySlugs([]);
 
     try {
       const response = await searchJobs(query, selectedCompanySlugs);
       setSearchResponse(response);
-      setSubmittedQuery(response.query);
-      setSubmittedCompanySlugs(response.companySlugs ?? []);
     } catch (error) {
       if (error instanceof SearchRequestError) {
         setErrorMessage(error.message);
@@ -82,15 +110,15 @@ const App = () => {
     }
   };
 
-  const hasSearched = submittedQuery !== null;
-  const results = searchResponse?.results ?? [];
-
-  const submittedCompanyNames =
-    submittedCompanySlugs.length === 0
-      ? "All companies"
-      : submittedCompanySlugs
-          .map((slug) => companies.find((company) => company.slug === slug)?.name ?? slug)
-          .join(", ");
+  const hasSearched = searchResponse !== null;
+  const resultCount = searchResponse?.meta.resultCount ?? 0;
+  const companyScope = formatCompanyList(
+    companyNamesForSlugs(searchResponse?.companySlugs ?? [], companies),
+  );
+  const searchSummary =
+    searchResponse !== null
+      ? buildSearchSummary(searchResponse.query, resultCount, companyScope)
+      : null;
 
   return (
     <main className="app">
@@ -164,26 +192,22 @@ const App = () => {
           </p>
         ) : null}
 
-        {!isLoading && hasSearched && !errorMessage ? (
-          <div className="search-summary">
-            <p className="search-summary__line">
-              <span className="search-summary__label">Query:</span> &ldquo;{submittedQuery}&rdquo;
-            </p>
-            <p className="search-summary__line">
-              <span className="search-summary__label">Companies:</span> {submittedCompanyNames}
-            </p>
-            <p className="search-summary__line">
-              <span className="search-summary__label">Results:</span> {results.length}
-            </p>
-          </div>
+        {!isLoading && hasSearched && !errorMessage && searchSummary ? (
+          <p
+            className={
+              resultCount === 0 ? "search-summary search-summary--empty" : "search-summary"
+            }
+          >
+            {searchSummary}
+          </p>
         ) : null}
       </section>
 
-      {!isLoading && !errorMessage && results.length > 0 ? (
+      {!isLoading && !errorMessage && resultCount > 0 && searchResponse ? (
         <section className="search-results">
           <h2 className="search-results__heading visually-hidden">Search results</h2>
           <ul className="search-results__list">
-            {results.map((result) => (
+            {searchResponse.results.map((result) => (
               <li key={result.job.id}>
                 <SearchResultCard result={result} />
               </li>
