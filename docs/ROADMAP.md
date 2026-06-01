@@ -1,5 +1,13 @@
 # RoleSignal Roadmap
 
+## Current status
+
+**Phase 1 (seeded jobs and search):** Complete. The repo supports local setup, seeded data, REST endpoints, deterministic search with explanations, and a basic search UI. See [README.md](../README.md) for demo instructions.
+
+**Next planned direction:** Company-targeted search and filtering (for example, limiting results to selected companies or a watchlist).
+
+External ATS ingestion, saved searches, and other items below remain planned future work—not the immediate next slice.
+
 ## Phase 0: Local Engineering Foundation
 
 Goal: Create the project skeleton and verify that the frontend, backend, worker, PostgreSQL, and Redis can run locally.
@@ -26,6 +34,8 @@ Acceptance criteria:
 - Initial commit is made.
 
 ## Phase 1: Seeded Jobs and Search
+
+**Status:** Complete.
 
 Goal: Build the first useful vertical slice without external ATS ingestion.
 
