@@ -31,10 +31,9 @@ const ENTRY_LEVEL_QUERY_TERMS = [
   "level i",
 ];
 
-const SENIOR_PLUS_QUERY_TERMS = [
-  "senior",
-  "staff",
-  "principal",
+const SENIOR_IC_QUERY_TERMS = ["senior", "staff", "principal"];
+
+const MANAGEMENT_QUERY_TERMS = [
   "manager",
   "director",
   "management",
@@ -42,31 +41,51 @@ const SENIOR_PLUS_QUERY_TERMS = [
   "engineering management",
 ];
 
+const SENIOR_PLUS_QUERY_TERMS = [
+  ...SENIOR_IC_QUERY_TERMS,
+  ...MANAGEMENT_QUERY_TERMS,
+];
+
 const SALES_QUERY_TERMS = ["sales engineer", "solutions engineer", "pre sales", "presales"];
 
-const SOFTWARE_ENGINEERING_QUERY_TERMS = [
-  "software",
-  "swe",
-  "developer",
-  "engineering",
-  "engineer",
-  "backend",
-];
+const STRONG_SOFTWARE_QUERY_TERMS = ["software", "swe", "developer", "backend"];
+
+const GENERIC_ENGINEERING_QUERY_TERMS = ["engineer", "engineering"];
+
+const WEAK_SALES_OVERLAP_TOKENS = new Set(["engineer", "engineering"]);
 
 function containsAny(haystack: string, needles: string[]): boolean {
   return needles.some((needle) => haystack.includes(needle));
 }
 
+function queryContains(normalizedQuery: string, term: string): boolean {
+  return normalizedQuery.includes(term);
+}
+
+function isSalesAlignedJob(
+  normalizedTitle: string,
+  roleFamily: string | null,
+): boolean {
+  return (
+    roleFamily === "sales" ||
+    titleContains(normalizedTitle, "sales engineer") ||
+    titleContains(normalizedTitle, "solutions engineer")
+  );
+}
+
 export function parseQueryIntent(normalizedQuery: string): QueryIntent {
   const explicitlyWantsSales = containsAny(normalizedQuery, SALES_QUERY_TERMS);
+  const wantsSeniorIc = containsAny(normalizedQuery, SENIOR_IC_QUERY_TERMS);
+  const wantsManagement = containsAny(normalizedQuery, MANAGEMENT_QUERY_TERMS);
   const explicitlyWantsSeniorPlus = containsAny(
     normalizedQuery,
     SENIOR_PLUS_QUERY_TERMS,
   );
 
   const wantsSoftwareEngineering =
-    containsAny(normalizedQuery, SOFTWARE_ENGINEERING_QUERY_TERMS) &&
-    !explicitlyWantsSales;
+    !explicitlyWantsSales &&
+    (containsAny(normalizedQuery, STRONG_SOFTWARE_QUERY_TERMS) ||
+      containsAny(normalizedQuery, GENERIC_ENGINEERING_QUERY_TERMS));
 
   const wantsEntryLevel =
     containsAny(normalizedQuery, ENTRY_LEVEL_QUERY_TERMS) &&
@@ -77,6 +96,8 @@ export function parseQueryIntent(normalizedQuery: string): QueryIntent {
     wantsEntryLevel,
     explicitlyWantsSeniorPlus,
     explicitlyWantsSales,
+    wantsSeniorIc,
+    wantsManagement,
   };
 }
 
@@ -108,12 +129,28 @@ function titleContains(normalizedTitle: string, phrase: string): boolean {
   return normalizedTitle.includes(phrase);
 }
 
+function buildTitleAndMetadataSearchText(job: JobForScoring): string {
+  const parts = [job.title, job.roleFamily, job.seniority, job.location].filter(
+    (part): part is string => Boolean(part),
+  );
+
+  return normalizeText(parts.join(" "));
+}
+
 function scoreTokenOverlap(
   normalizedQuery: string,
+  job: JobForScoring,
+  intent: QueryIntent,
+  normalizedTitle: string,
   jobSearchText: string,
   matchedSignals: string[],
   score: number,
 ): number {
+  const overlapText =
+    intent.wantsSeniorIc && intent.wantsSoftwareEngineering && !intent.wantsManagement
+      ? buildTitleAndMetadataSearchText(job)
+      : jobSearchText;
+
   const tokens = normalizedQuery
     .split(" ")
     .filter((token) => token.length > 2 && !STOPWORDS.has(token));
@@ -122,7 +159,15 @@ function scoreTokenOverlap(
   const matchedTokens: string[] = [];
 
   for (const token of tokens) {
-    if (jobSearchText.includes(token)) {
+    if (
+      intent.explicitlyWantsSales &&
+      WEAK_SALES_OVERLAP_TOKENS.has(token) &&
+      !isSalesAlignedJob(normalizedTitle, job.roleFamily)
+    ) {
+      continue;
+    }
+
+    if (overlapText.includes(token)) {
       matchedTokens.push(token);
       overlapPoints += 1;
     }
@@ -135,6 +180,46 @@ function scoreTokenOverlap(
   const cappedPoints = Math.min(overlapPoints, 10);
   matchedSignals.push(`query overlap: ${matchedTokens.join(", ")}`);
   return score + cappedPoints;
+}
+
+function applyEntryTitlePenaltiesForSeniorIcQuery(
+  normalizedTitle: string,
+  intent: QueryIntent,
+  penalties: string[],
+  score: number,
+): number {
+  if (titleContains(normalizedTitle, "new grad") || titleContains(normalizedTitle, "new graduate")) {
+    score = addPenalty(penalties, score, 20, "title contains new grad");
+  }
+  if (
+    titleContains(normalizedTitle, "software engineer i") ||
+    titleContains(normalizedTitle, "engineer i")
+  ) {
+    score = addPenalty(penalties, score, 20, "title contains software engineer i");
+  }
+  if (titleContains(normalizedTitle, "university graduate")) {
+    score = addPenalty(penalties, score, 20, "title contains university graduate");
+  }
+  if (titleContains(normalizedTitle, "early career")) {
+    score = addPenalty(penalties, score, 20, "title contains early career");
+  }
+  if (titleContains(normalizedTitle, "associate")) {
+    score = addPenalty(penalties, score, 15, "title contains associate");
+  }
+  if (titleContains(normalizedTitle, "junior")) {
+    score = addPenalty(penalties, score, 15, "title contains junior");
+  }
+  if (titleContains(normalizedTitle, "campus") || titleContains(normalizedTitle, "swe")) {
+    score = addPenalty(penalties, score, 15, "title contains campus or swe");
+  }
+  if (
+    intent.wantsSoftwareEngineering &&
+    titleContains(normalizedTitle, "backend engineer")
+  ) {
+    score = addPenalty(penalties, score, 15, "title contains backend engineer");
+  }
+
+  return score;
 }
 
 export function scoreJob(
@@ -195,11 +280,91 @@ export function scoreJob(
     }
   }
 
+  if (
+    intent.wantsSoftwareEngineering &&
+    intent.wantsSeniorIc &&
+    job.roleFamily === "software_engineering"
+  ) {
+    if (queryContains(normalizedQuery, "senior") && job.seniority === "senior") {
+      score = addSignal(
+        matchedSignals,
+        score,
+        25,
+        "senior seniority matches query",
+      );
+    }
+    if (queryContains(normalizedQuery, "staff") && job.seniority === "staff") {
+      score = addSignal(
+        matchedSignals,
+        score,
+        15,
+        "staff seniority matches query",
+      );
+    }
+    if (queryContains(normalizedQuery, "principal") && job.seniority === "principal") {
+      score = addSignal(
+        matchedSignals,
+        score,
+        15,
+        "principal seniority matches query",
+      );
+    }
+    if (queryContains(normalizedQuery, "senior") && titleContains(normalizedTitle, "senior")) {
+      score = addSignal(matchedSignals, score, 10, "title contains senior");
+    }
+  }
+
+  if (
+    intent.wantsSoftwareEngineering &&
+    intent.wantsManagement &&
+    job.roleFamily === "engineering_management"
+  ) {
+    score = addSignal(
+      matchedSignals,
+      score,
+      25,
+      "engineering management role family matches query",
+    );
+    if (job.seniority === "manager" || job.seniority === "director") {
+      score = addSignal(
+        matchedSignals,
+        score,
+        20,
+        `${job.seniority} seniority matches management query`,
+      );
+    }
+  }
+
   if (intent.wantsSoftwareEngineering && titleContains(normalizedTitle, "software engineer")) {
     score = addSignal(matchedSignals, score, 5, "title contains software engineer");
   }
 
-  score = scoreTokenOverlap(normalizedQuery, jobSearchText, matchedSignals, score);
+  if (intent.explicitlyWantsSales) {
+    if (job.roleFamily === "sales") {
+      score = addSignal(matchedSignals, score, 25, "sales role family");
+    }
+    if (
+      titleContains(normalizedTitle, "sales engineer") ||
+      titleContains(normalizedTitle, "solutions engineer")
+    ) {
+      score = addSignal(
+        matchedSignals,
+        score,
+        15,
+        "title indicates sales or solutions engineering",
+      );
+    }
+  }
+
+  score = scoreTokenOverlap(
+    normalizedQuery,
+    job,
+    intent,
+    normalizedTitle,
+    jobSearchText,
+    matchedSignals,
+    score,
+  );
 
   if (intent.wantsEntryLevel && !intent.explicitlyWantsSeniorPlus) {
     if (job.seniority === "senior") {
@@ -239,8 +404,66 @@ export function scoreJob(
     }
   }
 
-  if (job.roleFamily === "engineering_management" && !intent.explicitlyWantsSeniorPlus) {
+  if (
+    intent.wantsSoftwareEngineering &&
+    intent.wantsSeniorIc &&
+    !intent.wantsEntryLevel
+  ) {
+    if (job.seniority === "entry") {
+      score = addPenalty(
+        penalties,
+        score,
+        30,
+        "entry-level seniority mismatches senior query",
+      );
+    }
+
+    score = applyEntryTitlePenaltiesForSeniorIcQuery(
+      normalizedTitle,
+      intent,
+      penalties,
+      score,
+    );
+
+    if (
+      queryContains(normalizedQuery, "senior") &&
+      !queryContains(normalizedQuery, "staff") &&
+      (job.seniority === "staff" || job.seniority === "principal")
+    ) {
+      score = addPenalty(
+        penalties,
+        score,
+        15,
+        `${job.seniority} seniority is adjacent but not an exact senior match`,
+      );
+    }
+  }
+
+  if (job.roleFamily === "engineering_management" && !intent.wantsManagement) {
     score = addPenalty(penalties, score, 45, "engineering management role family");
+  }
+
+  if (
+    intent.wantsSoftwareEngineering &&
+    intent.wantsSeniorIc &&
+    !intent.wantsManagement &&
+    (job.seniority === "manager" || job.seniority === "director")
+  ) {
+    score = addPenalty(
+      penalties,
+      score,
+      35,
+      `${job.seniority} seniority mismatches individual-contributor senior query`,
+    );
+  }
+
+  if (
+    intent.wantsSoftwareEngineering &&
+    intent.wantsSeniorIc &&
+    !intent.wantsManagement &&
+    (titleContains(normalizedTitle, "manager") || titleContains(normalizedTitle, "director"))
+  ) {
+    score = addPenalty(penalties, score, 25, "title indicates management role");
   }
 
   if (!intent.explicitlyWantsSales) {
@@ -252,6 +475,25 @@ export function scoreJob(
       titleContains(normalizedTitle, "solutions engineer")
     ) {
       score = addPenalty(penalties, score, 50, "title indicates sales or solutions engineering");
+    }
+  }
+
+  if (intent.explicitlyWantsSales) {
+    if (job.roleFamily === "software_engineering") {
+      score = addPenalty(
+        penalties,
+        score,
+        25,
+        "software engineering role family mismatches sales query",
+      );
+    }
+    if (titleContains(normalizedTitle, "software engineer")) {
+      score = addPenalty(
+        penalties,
+        score,
+        15,
+        "title indicates software engineering",
+      );
     }
   }
 
