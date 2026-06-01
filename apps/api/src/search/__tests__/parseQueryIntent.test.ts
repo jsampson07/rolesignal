@@ -16,6 +16,7 @@ describe("parseQueryIntent", () => {
       explicitlyWantsSales: false,
       wantsSeniorIc: false,
       wantsManagement: false,
+      isBroadCategoryQuery: false,
     });
   });
 
@@ -27,6 +28,7 @@ describe("parseQueryIntent", () => {
       explicitlyWantsSales: false,
       wantsSeniorIc: true,
       wantsManagement: false,
+      isBroadCategoryQuery: false,
     });
   });
 
@@ -38,6 +40,7 @@ describe("parseQueryIntent", () => {
       explicitlyWantsSales: true,
       wantsSeniorIc: false,
       wantsManagement: false,
+      isBroadCategoryQuery: false,
     });
   });
 
@@ -49,6 +52,26 @@ describe("parseQueryIntent", () => {
       explicitlyWantsSales: false,
       wantsSeniorIc: false,
       wantsManagement: false,
+      isBroadCategoryQuery: false,
     });
+  });
+
+  it('classifies "engineering" as a broad category query without entry-level intent', () => {
+    expect(intentFor("engineering")).toEqual({
+      wantsSoftwareEngineering: true,
+      wantsEntryLevel: false,
+      explicitlyWantsSeniorPlus: false,
+      explicitlyWantsSales: false,
+      wantsSeniorIc: false,
+      wantsManagement: false,
+      isBroadCategoryQuery: true,
+    });
+  });
+
+  it('classifies single-word category queries like "backend" and "data" as broad', () => {
+    expect(intentFor("backend").isBroadCategoryQuery).toBe(true);
+    expect(intentFor("data").isBroadCategoryQuery).toBe(true);
+    expect(intentFor("backend").wantsEntryLevel).toBe(false);
+    expect(intentFor("data").wantsEntryLevel).toBe(false);
   });
 });

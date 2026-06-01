@@ -7,6 +7,7 @@ export type QueryIntent = {
   explicitlyWantsSales: boolean;
   wantsSeniorIc: boolean;
   wantsManagement: boolean;
+  isBroadCategoryQuery: boolean;
 };
 
 export type JobForScoring = {

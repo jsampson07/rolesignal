@@ -54,6 +54,27 @@ const GENERIC_ENGINEERING_QUERY_TERMS = ["engineer", "engineering"];
 
 const WEAK_SALES_OVERLAP_TOKENS = new Set(["engineer", "engineering"]);
 
+const COMPOUND_ROLE_PHRASES = [
+  "software engineer",
+  "sales engineer",
+  "solutions engineer",
+  "data analyst",
+  "data engineer",
+  "backend engineer",
+  "frontend engineer",
+  "platform engineer",
+  "site reliability engineer",
+  "engineering manager",
+  "full stack software engineer",
+  "new grad",
+  "new graduate",
+  "early career",
+];
+
+const ENGINEERING_CATEGORY_TOKENS = new Set(["engineer", "engineering"]);
+const DATA_CATEGORY_TOKENS = new Set(["data"]);
+const SALES_CATEGORY_TOKENS = new Set(["sales"]);
+
 function containsAny(haystack: string, needles: string[]): boolean {
   return needles.some((needle) => haystack.includes(needle));
 }
@@ -71,6 +92,48 @@ function isSalesAlignedJob(
     titleContains(normalizedTitle, "sales engineer") ||
     titleContains(normalizedTitle, "solutions engineer")
   );
+}
+
+function getMeaningfulQueryTokens(normalizedQuery: string): string[] {
+  return normalizedQuery
+    .split(" ")
+    .filter((token) => token.length > 2 && !STOPWORDS.has(token));
+}
+
+function isCompoundRoleQuery(normalizedQuery: string): boolean {
+  return COMPOUND_ROLE_PHRASES.some((phrase) => normalizedQuery.includes(phrase));
+}
+
+function hasEngineeringTitleSignals(normalizedTitle: string): boolean {
+  return (
+    titleContains(normalizedTitle, "engineer") ||
+    titleContains(normalizedTitle, "engineering")
+  );
+}
+
+function hasDataTitleSignals(normalizedTitle: string): boolean {
+  return titleContains(normalizedTitle, "data");
+}
+
+function isBroadCategoryQuery(
+  normalizedQuery: string,
+  intent: Omit<QueryIntent, "isBroadCategoryQuery">,
+): boolean {
+  if (
+    intent.explicitlyWantsSales ||
+    intent.wantsEntryLevel ||
+    intent.explicitlyWantsSeniorPlus ||
+    intent.wantsManagement
+  ) {
+    return false;
+  }
+
+  if (isCompoundRoleQuery(normalizedQuery)) {
+    return false;
+  }
+
+  const meaningfulTokens = getMeaningfulQueryTokens(normalizedQuery);
+  return meaningfulTokens.length >= 1 && meaningfulTokens.length <= 2;
 }
 
 export function parseQueryIntent(normalizedQuery: string): QueryIntent {
@@ -91,13 +154,18 @@ export function parseQueryIntent(normalizedQuery: string): QueryIntent {
     containsAny(normalizedQuery, ENTRY_LEVEL_QUERY_TERMS) &&
     !explicitlyWantsSeniorPlus;
 
-  return {
+  const baseIntent = {
     wantsSoftwareEngineering,
     wantsEntryLevel,
     explicitlyWantsSeniorPlus,
     explicitlyWantsSales,
     wantsSeniorIc,
     wantsManagement,
+  };
+
+  return {
+    ...baseIntent,
+    isBroadCategoryQuery: isBroadCategoryQuery(normalizedQuery, baseIntent),
   };
 }
 
@@ -222,11 +290,175 @@ function applyEntryTitlePenaltiesForSeniorIcQuery(
   return score;
 }
 
+function scoreBroadCategoryJob(
+  normalizedQuery: string,
+  job: JobForScoring,
+): JobScoreResult {
+  const normalizedTitle = normalizeText(job.title);
+  const titleAndMetadataText = buildTitleAndMetadataSearchText(job);
+  const matchedSignals: string[] = [];
+  const penalties: string[] = [];
+  const queryTokens = getMeaningfulQueryTokens(normalizedQuery);
+
+  let score = 0;
+  let hasCategoryRelevance = false;
+
+  const titleMatchedTokens: string[] = [];
+  let titleOverlapPoints = 0;
+  for (const token of queryTokens) {
+    if (normalizedTitle.includes(token)) {
+      titleMatchedTokens.push(token);
+      titleOverlapPoints += 12;
+      hasCategoryRelevance = true;
+    }
+  }
+
+  if (titleMatchedTokens.length > 0) {
+    matchedSignals.push(`title overlap: ${titleMatchedTokens.join(", ")}`);
+    score += Math.min(titleOverlapPoints, 24);
+  }
+
+  const engineeringQuery = queryTokens.some((token) =>
+    ENGINEERING_CATEGORY_TOKENS.has(token),
+  );
+  const dataQuery = queryTokens.some((token) => DATA_CATEGORY_TOKENS.has(token));
+  const salesQuery = queryTokens.some((token) => SALES_CATEGORY_TOKENS.has(token));
+
+  if (engineeringQuery) {
+    if (hasEngineeringTitleSignals(normalizedTitle)) {
+      score = addSignal(matchedSignals, score, 20, "title indicates engineering role");
+      hasCategoryRelevance = true;
+    }
+
+    if (job.roleFamily === "software_engineering") {
+      score = addSignal(
+        matchedSignals,
+        score,
+        15,
+        "software engineering role family",
+      );
+      hasCategoryRelevance = true;
+    }
+
+    if (
+      job.roleFamily === "engineering_management" &&
+      hasEngineeringTitleSignals(normalizedTitle)
+    ) {
+      score = addSignal(
+        matchedSignals,
+        score,
+        15,
+        "engineering management role family",
+      );
+      hasCategoryRelevance = true;
+    }
+
+    if (!hasCategoryRelevance) {
+      score = addPenalty(
+        penalties,
+        score,
+        30,
+        "no engineering title or category match",
+      );
+    }
+
+    if (isSalesAlignedJob(normalizedTitle, job.roleFamily)) {
+      score = addPenalty(penalties, score, 40, "sales role mismatches engineering query");
+    }
+  } else if (dataQuery) {
+    if (hasDataTitleSignals(normalizedTitle)) {
+      score = addSignal(matchedSignals, score, 20, "title indicates data role");
+      hasCategoryRelevance = true;
+    }
+
+    if (job.roleFamily === "data") {
+      score = addSignal(matchedSignals, score, 15, "data role family");
+      hasCategoryRelevance = true;
+    }
+
+    if (!hasCategoryRelevance) {
+      score = addPenalty(
+        penalties,
+        score,
+        30,
+        "no data title or category match",
+      );
+    }
+  } else if (salesQuery) {
+    if (isSalesAlignedJob(normalizedTitle, job.roleFamily)) {
+      score = addSignal(matchedSignals, score, 25, "sales role family");
+      hasCategoryRelevance = true;
+    }
+
+    if (
+      titleContains(normalizedTitle, "sales engineer") ||
+      titleContains(normalizedTitle, "solutions engineer")
+    ) {
+      score = addSignal(
+        matchedSignals,
+        score,
+        15,
+        "title indicates sales or solutions engineering",
+      );
+      hasCategoryRelevance = true;
+    }
+
+    if (!hasCategoryRelevance) {
+      score = addPenalty(
+        penalties,
+        score,
+        30,
+        "no sales title or category match",
+      );
+    }
+
+    if (job.roleFamily === "software_engineering") {
+      score = addPenalty(
+        penalties,
+        score,
+        25,
+        "software engineering role family mismatches sales query",
+      );
+    }
+  } else {
+    for (const token of queryTokens) {
+      if (titleAndMetadataText.includes(token)) {
+        score = addSignal(
+          matchedSignals,
+          score,
+          10,
+          `category overlap: ${token}`,
+        );
+        hasCategoryRelevance = true;
+      }
+    }
+
+    if (!hasCategoryRelevance) {
+      score = addPenalty(
+        penalties,
+        score,
+        30,
+        "no title or category match",
+      );
+    }
+  }
+
+  return {
+    score: clampScore(score),
+    matchedSignals,
+    penalties,
+  };
+}
+
 export function scoreJob(
   normalizedQuery: string,
   job: JobForScoring,
 ): JobScoreResult {
   const intent = parseQueryIntent(normalizedQuery);
+
+  if (intent.isBroadCategoryQuery) {
+    return scoreBroadCategoryJob(normalizedQuery, job);
+  }
   const normalizedTitle = normalizeText(job.title);
   const jobSearchText = buildJobSearchText(job);
   const matchedSignals: string[] = [];
