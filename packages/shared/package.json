@@ -1,0 +1,17 @@
+{
+  "name": "@rolesignal/shared",
+  "private": true,
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "dev": "tsc -p tsconfig.json --watch",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "echo 'No linter configured yet for @rolesignal/shared'",
+    "format": "echo 'No formatter configured yet for @rolesignal/shared'"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.3"
+  }
+}

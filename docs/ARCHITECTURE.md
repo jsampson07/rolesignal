@@ -14,7 +14,6 @@ RoleSignal is a TypeScript monorepo with:
 
 ## System Diagram
 
-```text
 React Frontend
   ↓ REST/JSON
 Express API
@@ -30,11 +29,9 @@ Worker Process
 ATS Connectors
   ↓
 PostgreSQL
-```
 
 ## Main Apps and Packages
 
-```text
 apps/api
   Express API server
 
@@ -52,7 +49,6 @@ prisma
 
 docs
   Project documentation and architecture notes
-```
 
 ## Backend Layering
 
@@ -67,7 +63,6 @@ The API should use this separation:
 
 ## Ingestion Flow
 
-```text
 Company source
   → scheduled ingestion job
   → ATS connector fetches jobs
@@ -75,11 +70,9 @@ Company source
   → normalized job is upserted
   → job lifecycle fields are updated
   → ingestion run is recorded
-```
 
 ## Matching Flow
 
-```text
 User query
   → normalize text
   → detect role family
@@ -88,4 +81,3 @@ User query
   → apply negative filters
   → score candidate jobs
   → generate match explanation
-```

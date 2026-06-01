@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: rolesignal-postgres
+    environment:
+      POSTGRES_USER: rolesignal
+      POSTGRES_PASSWORD: rolesignal
+      POSTGRES_DB: rolesignal
+    ports:
+      - "5432:5432"
+    volumes:
+      - rolesignal-postgres-data:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7-alpine
+    container_name: rolesignal-redis
+    ports:
+      - "6379:6379"
+
+volumes:
+  rolesignal-postgres-data:
