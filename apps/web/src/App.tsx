@@ -1,15 +1,61 @@
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 
+import { CompaniesRequestError, fetchCompanies } from "./api/companies.js";
 import { SearchRequestError, searchJobs } from "./api/search.js";
 import { SearchResultCard } from "./components/SearchResultCard.js";
-import type { SearchResponse } from "./types/search.js";
+import type { CompanyResponse, SearchResponse } from "./types/search.js";
 
 const App = () => {
   const [query, setQuery] = useState("");
+  const [companies, setCompanies] = useState<CompanyResponse[]>([]);
+  const [selectedCompanySlugs, setSelectedCompanySlugs] = useState<string[]>([]);
   const [submittedQuery, setSubmittedQuery] = useState<string | null>(null);
+  const [submittedCompanySlugs, setSubmittedCompanySlugs] = useState<string[]>([]);
   const [searchResponse, setSearchResponse] = useState<SearchResponse | null>(null);
+  const [isLoadingCompanies, setIsLoadingCompanies] = useState(true);
+  const [companiesErrorMessage, setCompaniesErrorMessage] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    async function loadCompanies() {
+      setIsLoadingCompanies(true);
+      setCompaniesErrorMessage(null);
+
+      try {
+        const response = await fetchCompanies();
+        if (isMounted) {
+          setCompanies(response.companies);
+        }
+      } catch (error) {
+        if (isMounted) {
+          if (error instanceof CompaniesRequestError) {
+            setCompaniesErrorMessage(error.message);
+          } else {
+            setCompaniesErrorMessage("Something went wrong while loading companies.");
+          }
+        }
+      } finally {
+        if (isMounted) {
+          setIsLoadingCompanies(false);
+        }
+      }
+    }
+
+    void loadCompanies();
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  const handleCompanyToggle = (slug: string) => {
+    setSelectedCompanySlugs((current) =>
+      current.includes(slug) ? current.filter((value) => value !== slug) : [...current, slug],
+    );
+  };
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -18,11 +64,13 @@ const App = () => {
     setErrorMessage(null);
     setSearchResponse(null);
     setSubmittedQuery(null);
+    setSubmittedCompanySlugs([]);
 
     try {
-      const response = await searchJobs(query);
+      const response = await searchJobs(query, selectedCompanySlugs);
       setSearchResponse(response);
       setSubmittedQuery(response.query);
+      setSubmittedCompanySlugs(response.companySlugs ?? []);
     } catch (error) {
       if (error instanceof SearchRequestError) {
         setErrorMessage(error.message);
@@ -37,6 +85,13 @@ const App = () => {
   const hasSearched = submittedQuery !== null;
   const results = searchResponse?.results ?? [];
 
+  const submittedCompanyNames =
+    submittedCompanySlugs.length === 0
+      ? "All companies"
+      : submittedCompanySlugs
+          .map((slug) => companies.find((company) => company.slug === slug)?.name ?? slug)
+          .join(", ");
+
   return (
     <main className="app">
       <header className="app__header">
@@ -47,6 +102,40 @@ const App = () => {
       </header>
 
       <form className="search-form" onSubmit={handleSubmit}>
+        <fieldset className="company-filter">
+          <legend className="company-filter__legend">Target companies</legend>
+          {isLoadingCompanies ? (
+            <p className="company-filter__message">Loading companies…</p>
+          ) : null}
+
+          {!isLoadingCompanies && companiesErrorMessage ? (
+            <p className="company-filter__message company-filter__message--error" role="alert">
+              {companiesErrorMessage}
+            </p>
+          ) : null}
+
+          {!isLoadingCompanies && !companiesErrorMessage && companies.length > 0 ? (
+            <ul className="company-filter__list">
+              {companies.map((company) => (
+                <li key={company.id}>
+                  <label className="company-filter__option">
+                    <input
+                      type="checkbox"
+                      checked={selectedCompanySlugs.includes(company.slug)}
+                      onChange={() => handleCompanyToggle(company.slug)}
+                    />
+                    <span>{company.name}</span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+
+          {!isLoadingCompanies && !companiesErrorMessage && companies.length === 0 ? (
+            <p className="company-filter__message">No companies available.</p>
+          ) : null}
+        </fieldset>
+
         <label className="search-form__label" htmlFor="search-query">
           Role query
         </label>
@@ -75,19 +164,24 @@ const App = () => {
           </p>
         ) : null}
 
-        {!isLoading && hasSearched && !errorMessage && results.length === 0 ? (
-          <p className="search-status__message">
-            No results for &ldquo;{submittedQuery}&rdquo;.
-          </p>
+        {!isLoading && hasSearched && !errorMessage ? (
+          <div className="search-summary">
+            <p className="search-summary__line">
+              <span className="search-summary__label">Query:</span> &ldquo;{submittedQuery}&rdquo;
+            </p>
+            <p className="search-summary__line">
+              <span className="search-summary__label">Companies:</span> {submittedCompanyNames}
+            </p>
+            <p className="search-summary__line">
+              <span className="search-summary__label">Results:</span> {results.length}
+            </p>
+          </div>
         ) : null}
       </section>
 
       {!isLoading && !errorMessage && results.length > 0 ? (
         <section className="search-results">
-          <h2 className="search-results__heading">
-            {results.length} result{results.length === 1 ? "" : "s"} for &ldquo;
-            {submittedQuery}&rdquo;
-          </h2>
+          <h2 className="search-results__heading visually-hidden">Search results</h2>
           <ul className="search-results__list">
             {results.map((result) => (
               <li key={result.job.id}>

@@ -7,10 +7,13 @@ import type { SearchResponse } from "../search/search.types.js";
 type JobWithCompany = Parameters<typeof toJobResponse>[0];
 
 export const searchService = {
-  async search(query: string): Promise<SearchResponse> {
+  async search(query: string, options?: { companySlugs?: string[] }): Promise<SearchResponse> {
     const trimmedQuery = query.trim();
     const normalizedQuery = buildQuerySearchText(trimmedQuery);
-    const jobs: JobWithCompany[] = await jobRepository.findOpenWithCompany();
+    const companySlugs = options?.companySlugs;
+    const jobs: JobWithCompany[] = await jobRepository.findOpenWithCompany(
+      companySlugs && companySlugs.length > 0 ? { companySlugs } : undefined,
+    );
 
     const results = jobs
       .map((job) => {
@@ -39,6 +42,7 @@ export const searchService = {
 
     return {
       query: trimmedQuery,
+      ...(companySlugs && companySlugs.length > 0 ? { companySlugs } : {}),
       results,
     };
   },

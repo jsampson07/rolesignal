@@ -32,5 +32,6 @@ export type SearchResultItem = {
 
 export type SearchResponse = {
   query: string;
+  companySlugs?: string[];
   results: SearchResultItem[];
 };
