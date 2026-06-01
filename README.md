@@ -1,0 +1,232 @@
+# RoleSignal
+
+RoleSignal is a company-focused job intelligence platform. It helps job seekers find relevant roles at target companies even when career pages use inconsistent titles and weak filters.
+
+This repository is a TypeScript monorepo with a React frontend, Express API, PostgreSQL database, and a deterministic search engine that ranks jobs against role intent and explains each result.
+
+**What works today (Phase 1):** seeded companies and jobs, REST API endpoints, explainable search ranking, and a basic search UI.
+
+**What comes later:** company-targeted filtering, saved searches, authentication, external ATS ingestion, and background ingestion workers. See [docs/ROADMAP.md](docs/ROADMAP.md).
+
+## Tech stack
+
+- **Frontend:** React, TypeScript, Vite
+- **Backend:** Node.js, Express, TypeScript
+- **Database:** PostgreSQL, Prisma
+- **Testing:** Vitest (API search ranking tests)
+- **Local infrastructure:** Docker Compose (PostgreSQL and Redis)
+
+Redis and a worker app exist in the repo for future background jobs. They are not required for the Phase 1 demo.
+
+## Prerequisites
+
+- Node.js (LTS recommended)
+- [pnpm](https://pnpm.io/) 9.x (see `packageManager` in `package.json`)
+- Docker and Docker Compose
+
+## Local setup
+
+From the repository root:
+
+```bash
+cp .env.example .env
+docker compose up -d
+pnpm install
+pnpm db:generate
+pnpm db:migrate
+pnpm db:seed
+```
+
+The seed script loads **4 companies** and **14 open jobs** with titles designed to exercise entry-level, senior, and sales search behavior.
+
+Start the API and web app in separate terminals:
+
+```bash
+pnpm --filter @rolesignal/api dev
+pnpm --filter @rolesignal/web dev
+```
+
+Or run all workspace dev scripts in parallel:
+
+```bash
+pnpm dev
+```
+
+Default URLs:
+
+- **API:** `http://localhost:4000` (configurable via `API_PORT` in `.env`)
+- **Web UI:** `http://localhost:5173` (Vite default)
+
+The web app proxies `/search` to the API during local development. Set `VITE_API_BASE_URL` in `apps/web/.env` if you need the frontend to call the API directly.
+
+## Demo walkthrough
+
+1. Open `http://localhost:5173`.
+2. Search for one of the demo queries below.
+3. Review ranked results. Each result includes a numeric score, matched signals, and penalties.
+
+### Demo queries
+
+| Query | What to expect |
+| --- | --- |
+| `entry level software engineer` | Entry-level software engineering titles (for example, *New Grad Software Engineer*, *Software Engineer I*) rank above senior IC, management, and sales roles. |
+| `senior software engineer` | *Senior Software Engineer* ranks above entry-level software engineering titles. |
+| `sales engineer` | *Sales Engineer* ranks above generic software engineering titles that only overlap on words like "engineer". |
+
+You can also try the same queries against the API directly:
+
+```bash
+curl -s "http://localhost:4000/search?query=entry%20level%20software%20engineer"
+curl -s "http://localhost:4000/search?query=senior%20software%20engineer"
+curl -s "http://localhost:4000/search?query=sales%20engineer"
+```
+
+## API reference
+
+Base URL: `http://localhost:4000`
+
+### `GET /health`
+
+Health check.
+
+**Response `200`:**
+
+```json
+{ "status": "ok" }
+```
+
+### `GET /companies`
+
+List seeded companies.
+
+**Response `200`:**
+
+```json
+{
+  "companies": [
+    {
+      "id": "...",
+      "name": "Lumina Software",
+      "slug": "lumina-software",
+      "websiteUrl": "https://lumina-software.example",
+      "createdAt": "...",
+      "updatedAt": "..."
+    }
+  ]
+}
+```
+
+### `GET /jobs`
+
+List open seeded jobs with nested company summary.
+
+**Response `200`:**
+
+```json
+{
+  "jobs": [
+    {
+      "id": "...",
+      "companyId": "...",
+      "title": "New Grad Software Engineer",
+      "description": "...",
+      "location": "San Francisco, CA",
+      "jobUrl": "...",
+      "roleFamily": "software_engineering",
+      "seniority": "entry",
+      "employmentType": "full_time",
+      "status": "open",
+      "firstSeenAt": "...",
+      "lastSeenAt": "...",
+      "createdAt": "...",
+      "updatedAt": "...",
+      "company": {
+        "id": "...",
+        "name": "Lumina Software",
+        "slug": "lumina-software",
+        "websiteUrl": "https://lumina-software.example"
+      }
+    }
+  ]
+}
+```
+
+### `GET /search?query=...`
+
+Rank all open jobs against a natural-language query.
+
+**Query parameters:**
+
+- `query` (required) — non-empty search string
+
+**Response `200`:**
+
+```json
+{
+  "query": "entry level software engineer",
+  "results": [
+    {
+      "job": { "...": "..." },
+      "score": 42,
+      "matchedSignals": ["query overlap: software, engineer"],
+      "penalties": ["title contains senior"]
+    }
+  ]
+}
+```
+
+Results are sorted by score descending. When scores tie, titles are ordered alphabetically.
+
+**Response `400`:**
+
+```json
+{ "error": "query is required" }
+```
+
+## How search scoring works
+
+Search is deterministic rule-based scoring, not embeddings or LLM ranking.
+
+1. **Query normalization** — The query is trimmed, lowercased, punctuation is removed, and whitespace is collapsed before matching.
+2. **Role family intent** — The engine infers whether the query targets software engineering, sales engineering, or another focus. A sales query treats generic "engineer" overlap differently from a software engineering query.
+3. **Seniority intent** — The engine detects entry-level, senior IC, and management signals in the query (for example, "entry", "senior", "manager").
+4. **Matched signals** — Positive evidence is recorded in `matchedSignals` (title/metadata matches, query token overlap, role-family alignment).
+5. **Penalties** — Mismatches reduce the score and are listed in `penalties` (for example, a senior title when the query asks for entry level).
+6. **Ranked results** — Each open job receives a score from 0–100. All jobs are returned, ordered highest score first.
+
+Every result includes the explanation fields so you can see why a job ranked where it did.
+
+## Running tests
+
+```bash
+pnpm --filter @rolesignal/api test
+```
+
+Vitest covers deterministic ranking behavior for entry-level software engineer, senior software engineer, and sales engineer queries.
+
+## Current limitations
+
+- **Seeded data only** — Results come from the local seed dataset, not live ATS feeds.
+- **No company-targeted filtering yet** — Search runs across all seeded jobs; watchlist-style filtering is planned next.
+- **No saved searches or alerts**
+- **No authentication**
+- **No ingestion workers in use** — External ATS connectors and scheduled ingestion are future work.
+- **Search UI scope** — The frontend currently implements search only; company and job list endpoints are API-accessible via curl or future UI work.
+
+## Project structure
+
+```text
+apps/api      Express API, search engine, Vitest tests
+apps/web      React search UI
+apps/worker   Background worker scaffold (future ingestion jobs)
+packages/shared
+prisma        Schema, migrations, seed data
+docs          Project spec, architecture, roadmap
+```
+
+## Further reading
+
+- [docs/PROJECT_SPEC.md](docs/PROJECT_SPEC.md) — product problem and MVP scope
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — system layout and layering
+- [docs/ROADMAP.md](docs/ROADMAP.md) — phased delivery plan
+- [AGENTS.md](AGENTS.md) — engineering conventions for contributors and AI assistants
