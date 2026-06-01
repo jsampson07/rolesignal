@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 
+import { buildQuerySearchText } from "../normalize.js";
+import { parseQueryIntent } from "../scoreJob.js";
+import { filterRelevantResults, MIN_RELEVANCE_SCORE } from "../relevance.js";
 import { findRanked, mockJob, rankJobs } from "./testHelpers.js";
 
 describe("search ranking invariants", () => {
@@ -199,6 +202,96 @@ describe("search ranking invariants", () => {
 
       expect(sales.score).toBeGreaterThan(bestNonSalesScore);
       expect(sales.score - bestNonSalesScore).toBeGreaterThanOrEqual(3);
+    });
+  });
+
+  describe('"engineering" broad category query', () => {
+    const engineeringJobs = [
+      mockJob({
+        title: "Software Engineer I",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+      }),
+      mockJob({
+        title: "Staff Engineer",
+        roleFamily: "software_engineering",
+        seniority: "staff",
+      }),
+      mockJob({
+        title: "Director of Engineering",
+        roleFamily: "engineering_management",
+        seniority: "director",
+      }),
+      mockJob({
+        title: "Data Engineer I",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+      }),
+    ];
+
+    const unrelatedJob = mockJob({
+      title: "Data Analyst",
+      roleFamily: "data",
+      seniority: "mid",
+    });
+
+    it("includes engineering-related roles above the relevance cutoff", () => {
+      const relevant = filterRelevantResults(
+        rankJobs("engineering", [...engineeringJobs, unrelatedJob]),
+      );
+      const relevantTitles = relevant.map((result) => result.job.title);
+
+      for (const job of engineeringJobs) {
+        expect(relevantTitles).toContain(job.title);
+      }
+    });
+
+    it("excludes unrelated roles like Data Analyst", () => {
+      const relevant = filterRelevantResults(
+        rankJobs("engineering", [...engineeringJobs, unrelatedJob]),
+      );
+      const analyst = findRanked(relevant, "Data Analyst");
+
+      expect(analyst).toBeUndefined();
+      expect(findRanked(rankJobs("engineering", [unrelatedJob]), "Data Analyst")!.score).toBeLessThan(
+        MIN_RELEVANCE_SCORE,
+      );
+    });
+
+    it("does not imply entry-level intent", () => {
+      const intent = parseQueryIntent(buildQuerySearchText("engineering"));
+
+      expect(intent.isBroadCategoryQuery).toBe(true);
+      expect(intent.wantsEntryLevel).toBe(false);
+
+      const ranked = rankJobs("engineering", engineeringJobs);
+      const entryScore = findRanked(ranked, "Software Engineer I")!.score;
+      const staffScore = findRanked(ranked, "Staff Engineer")!.score;
+      const directorScore = findRanked(ranked, "Director of Engineering")!.score;
+
+      expect(staffScore).toBeGreaterThanOrEqual(MIN_RELEVANCE_SCORE);
+      expect(directorScore).toBeGreaterThanOrEqual(MIN_RELEVANCE_SCORE);
+      expect(staffScore).toBeGreaterThanOrEqual(entryScore);
+      expect(directorScore).toBeGreaterThanOrEqual(entryScore);
+    });
+  });
+
+  describe("nonsense queries", () => {
+    it("returns no relevant matches for unrelated queries", () => {
+      const jobs = [
+        mockJob({
+          title: "New Grad Software Engineer",
+          roleFamily: "software_engineering",
+          seniority: "entry",
+        }),
+        mockJob({
+          title: "Senior Software Engineer",
+          roleFamily: "software_engineering",
+          seniority: "senior",
+        }),
+      ];
+
+      expect(filterRelevantResults(rankJobs("astronaut surgeon", jobs))).toEqual([]);
     });
   });
 });
