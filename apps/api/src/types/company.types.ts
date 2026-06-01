@@ -1,0 +1,15 @@
+export type CompanyResponse = {
+  id: string;
+  name: string;
+  slug: string;
+  websiteUrl: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+export type CompanySummary = {
+  id: string;
+  name: string;
+  slug: string;
+  websiteUrl: string | null;
+};
