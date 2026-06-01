@@ -37,7 +37,7 @@ pnpm db:migrate
 pnpm db:seed
 ```
 
-The seed script loads **4 companies** and **14 open jobs** with titles designed to exercise entry-level, senior, and sales search behavior.
+The seed script loads **8 fictional companies** and **35 open jobs** with titles designed to exercise entry-level, backend/platform, senior, sales, and near-miss search behavior.
 
 Start the API and web app in separate terminals:
 
@@ -70,17 +70,23 @@ The web app proxies `/search` to the API during local development. Set `VITE_API
 
 | Query | What to expect |
 | --- | --- |
-| `entry level software engineer` | Entry-level software engineering titles (for example, *New Grad Software Engineer*, *Software Engineer I*) rank above senior IC, management, and sales roles. |
-| `senior software engineer` | *Senior Software Engineer* ranks above entry-level software engineering titles. |
-| `sales engineer` | *Sales Engineer* ranks above generic software engineering titles that only overlap on words like "engineer". |
+| `entry level software engineer` | Entry-level software engineering titles (for example, *New Grad Software Engineer*, *Software Engineer I*, *Backend Engineer I*) rank above senior IC, management, sales, and non-SWE roles. |
+| `new grad software engineer` | New grad, university, early career, and rotational program titles surface near the top. |
+| `senior software engineer` | *Senior Software Engineer* and related senior IC titles rank above entry-level software engineering roles. |
+| `sales engineer` | *Sales Engineer*, *Solutions Engineer*, and related pre-sales titles rank above generic software engineering roles. |
+| `backend engineer` | Backend, platform, and infrastructure engineering titles rank above unrelated product, data, and sales roles. |
+| `astronaut surgeon` | No meaningful matches; results should be empty under the relevance cutoff. |
 
 You can also try the same queries against the API directly:
 
 ```bash
 curl -s "http://localhost:4000/search?query=entry%20level%20software%20engineer"
+curl -s "http://localhost:4000/search?query=new%20grad%20software%20engineer"
 curl -s "http://localhost:4000/search?query=senior%20software%20engineer"
 curl -s "http://localhost:4000/search?query=sales%20engineer"
-curl -s "http://localhost:4000/search?query=entry%20level%20software%20engineer&companySlugs=lumina-software,harbor-analytics"
+curl -s "http://localhost:4000/search?query=backend%20engineer"
+curl -s "http://localhost:4000/search?query=astronaut%20surgeon"
+curl -s "http://localhost:4000/search?query=entry%20level%20software%20engineer&companySlugs=lumina-software,harbor-analytics,cedar-networks"
 ```
 
 ## API reference
