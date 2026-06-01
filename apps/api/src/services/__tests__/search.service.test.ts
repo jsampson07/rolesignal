@@ -96,11 +96,43 @@ describe("searchService", () => {
     });
 
     expect(response.companySlugs).toEqual(["lumina-software"]);
-    expect(response.results).toHaveLength(2);
+    expect(response.results).toHaveLength(1);
+    expect(response.meta).toEqual({
+      resultCount: 1,
+      searchedCompanySlugs: ["lumina-software"],
+      searchedCompanyCount: 1,
+    });
     expect(response.results[0]?.job.title).toBe("New Grad Software Engineer");
-    expect(response.results[1]?.job.title).toBe("Senior Software Engineer");
-    expect(response.results[0]!.score).toBeGreaterThan(response.results[1]!.score);
     expect(response.results[0]?.matchedSignals.length).toBeGreaterThan(0);
+  });
+
+  it("returns empty results for a nonsense query with no meaningful matches", async () => {
+    vi.mocked(jobRepository.findOpenWithCompany).mockResolvedValue([
+      mockJobWithCompany({
+        id: "job-entry",
+        title: "New Grad Software Engineer",
+        companySlug: "lumina-software",
+        companyName: "Lumina Software",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+      }),
+      mockJobWithCompany({
+        id: "job-senior",
+        title: "Senior Software Engineer",
+        companySlug: "lumina-software",
+        companyName: "Lumina Software",
+        roleFamily: "software_engineering",
+        seniority: "senior",
+      }),
+    ]);
+
+    const response = await searchService.search("quantum physicist", {
+      companySlugs: ["lumina-software"],
+    });
+
+    expect(response.results).toEqual([]);
+    expect(response.meta.resultCount).toBe(0);
+    expect(response.meta.searchedCompanyCount).toBe(1);
   });
 
   it("returns an empty result set without companySlugs when the repository returns no jobs", async () => {
@@ -112,5 +144,41 @@ describe("searchService", () => {
 
     expect(response.companySlugs).toEqual(["unknown-company"]);
     expect(response.results).toEqual([]);
+    expect(response.meta).toEqual({
+      resultCount: 0,
+      searchedCompanySlugs: ["unknown-company"],
+      searchedCompanyCount: 1,
+    });
+  });
+
+  it("includes resultCount only in meta when searching all companies", async () => {
+    vi.mocked(jobRepository.findOpenWithCompany).mockResolvedValue([
+      mockJobWithCompany({
+        id: "job-entry",
+        title: "New Grad Software Engineer",
+        companySlug: "lumina-software",
+        companyName: "Lumina Software",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+      }),
+    ]);
+
+    const response = await searchService.search("entry level software engineer");
+
+    expect(response.companySlugs).toBeUndefined();
+    expect(response.meta).toEqual({ resultCount: 1 });
+    expect(response.meta.resultCount).toBe(response.results.length);
+  });
+
+  it("sets searchedCompanyCount to the number of requested slug filters", async () => {
+    vi.mocked(jobRepository.findOpenWithCompany).mockResolvedValue([]);
+
+    const response = await searchService.search("sales engineer", {
+      companySlugs: ["lumina-software", "harbor-analytics"],
+    });
+
+    expect(response.meta.searchedCompanyCount).toBe(2);
+    expect(response.meta.searchedCompanySlugs).toEqual(["lumina-software", "harbor-analytics"]);
+    expect(response.meta.resultCount).toBe(0);
   });
 });

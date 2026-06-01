@@ -16,7 +16,9 @@ export async function searchJobs(
   const trimmedQuery = query.trim();
 
   if (trimmedQuery.length === 0) {
-    throw new SearchRequestError("Enter a search query.");
+    throw new SearchRequestError(
+      'Search for a role first, like "software engineer" or "sales engineer."',
+    );
   }
 
   const params = new URLSearchParams({ query: trimmedQuery });

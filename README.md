@@ -175,11 +175,16 @@ Rank open jobs against a natural-language query. Optionally limit results to sel
       "matchedSignals": ["query overlap: software, engineer"],
       "penalties": ["title contains senior"]
     }
-  ]
+  ],
+  "meta": {
+    "resultCount": 1,
+    "searchedCompanySlugs": ["lumina-software", "harbor-analytics"],
+    "searchedCompanyCount": 2
+  }
 }
 ```
 
-Results are sorted by score descending. When scores tie, titles are ordered alphabetically. `companySlugs` is included only when a non-empty company filter was provided.
+Results are sorted by score descending. When scores tie, titles are ordered alphabetically. `companySlugs` is included only when a non-empty company filter was provided. `meta.resultCount` always matches `results.length`. When no company filter is applied, `meta` contains only `resultCount`.
 
 **Response `400`:**
 
@@ -196,7 +201,7 @@ Search is deterministic rule-based scoring, not embeddings or LLM ranking.
 3. **Seniority intent** — The engine detects entry-level, senior IC, and management signals in the query (for example, "entry", "senior", "manager").
 4. **Matched signals** — Positive evidence is recorded in `matchedSignals` (title/metadata matches, query token overlap, role-family alignment).
 5. **Penalties** — Mismatches reduce the score and are listed in `penalties` (for example, a senior title when the query asks for entry level).
-6. **Ranked results** — Each open job receives a score from 0–100. All jobs are returned, ordered highest score first.
+6. **Ranked results** — Each open job receives a score from 0–100. Jobs scoring below the relevance threshold are omitted. Remaining results are ordered highest score first.
 
 Every result includes the explanation fields so you can see why a job ranked where it did.
 

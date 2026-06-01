@@ -1,6 +1,7 @@
 import { toJobResponse } from "../mappers/job.mapper.js";
 import { jobRepository } from "../repositories/job.repository.js";
 import { buildQuerySearchText } from "../search/normalize.js";
+import { filterRelevantResults } from "../search/relevance.js";
 import { scoreJob } from "../search/scoreJob.js";
 import type { SearchResponse } from "../search/search.types.js";
 
@@ -15,35 +16,48 @@ export const searchService = {
       companySlugs && companySlugs.length > 0 ? { companySlugs } : undefined,
     );
 
-    const results = jobs
-      .map((job) => {
-        const scoring = scoreJob(normalizedQuery, {
-          title: job.title,
-          description: job.description,
-          roleFamily: job.roleFamily,
-          seniority: job.seniority,
-          location: job.location,
-        });
+    const results = filterRelevantResults(
+      jobs
+        .map((job) => {
+          const scoring = scoreJob(normalizedQuery, {
+            title: job.title,
+            description: job.description,
+            roleFamily: job.roleFamily,
+            seniority: job.seniority,
+            location: job.location,
+          });
 
-        return {
-          job: toJobResponse(job),
-          score: scoring.score,
-          matchedSignals: scoring.matchedSignals,
-          penalties: scoring.penalties,
-        };
-      })
-      .sort((left, right) => {
-        if (right.score !== left.score) {
-          return right.score - left.score;
-        }
+          return {
+            job: toJobResponse(job),
+            score: scoring.score,
+            matchedSignals: scoring.matchedSignals,
+            penalties: scoring.penalties,
+          };
+        })
+        .sort((left, right) => {
+          if (right.score !== left.score) {
+            return right.score - left.score;
+          }
 
-        return left.job.title.localeCompare(right.job.title);
-      });
+          return left.job.title.localeCompare(right.job.title);
+        }),
+    );
+
+    const hasCompanyFilter = Boolean(companySlugs && companySlugs.length > 0);
 
     return {
       query: trimmedQuery,
-      ...(companySlugs && companySlugs.length > 0 ? { companySlugs } : {}),
+      ...(hasCompanyFilter ? { companySlugs } : {}),
       results,
+      meta: {
+        resultCount: results.length,
+        ...(hasCompanyFilter
+          ? {
+              searchedCompanySlugs: companySlugs,
+              searchedCompanyCount: companySlugs!.length,
+            }
+          : {}),
+      },
     };
   },
 };

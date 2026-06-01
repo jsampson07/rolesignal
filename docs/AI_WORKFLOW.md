@@ -62,7 +62,6 @@ For each AI-assisted task:
 
 ## Good Cursor Prompt Pattern
 
-```text
 Read AGENTS.md and the relevant docs first.
 
 Task:
@@ -78,13 +77,10 @@ Before editing files, list:
 1. files you plan to change
 2. why each file is needed
 3. commands I should run after
-```
 
 ## Bad Cursor Prompt Pattern
 
-```text
 Build the whole app.
-```
 
 ## Personal Rule
 

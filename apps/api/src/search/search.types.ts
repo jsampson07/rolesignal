@@ -30,8 +30,15 @@ export type SearchResultItem = {
   penalties: string[];
 };
 
+export type SearchResponseMeta = {
+  resultCount: number;
+  searchedCompanySlugs?: string[];
+  searchedCompanyCount?: number;
+};
+
 export type SearchResponse = {
   query: string;
   companySlugs?: string[];
   results: SearchResultItem[];
+  meta: SearchResponseMeta;
 };
