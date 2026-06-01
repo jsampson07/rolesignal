@@ -7,4 +7,12 @@ export const jobRepository = {
       orderBy: [{ company: { name: "asc" } }, { title: "asc" }],
     });
   },
+
+  findOpenWithCompany() {
+    return prisma.job.findMany({
+      where: { status: "open" },
+      include: { company: true },
+      orderBy: [{ company: { name: "asc" } }, { title: "asc" }],
+    });
+  },
 };
