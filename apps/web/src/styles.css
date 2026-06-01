@@ -2,6 +2,7 @@
   font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   color: #0f172a;
   background: #f8fafc;
+  line-height: 1.5;
 }
 
 * {
@@ -12,8 +13,219 @@ body {
   margin: 0;
 }
 
-main {
-  margin: 4rem auto;
-  max-width: 40rem;
-  padding: 0 1rem;
+.app {
+  margin: 0 auto;
+  max-width: 48rem;
+  padding: 2.5rem 1rem 4rem;
+}
+
+.app__header {
+  margin-bottom: 2rem;
+}
+
+.app__header h1 {
+  margin: 0 0 0.5rem;
+  font-size: 2rem;
+  letter-spacing: -0.02em;
+}
+
+.app__subtitle {
+  margin: 0;
+  color: #475569;
+}
+
+.search-form {
+  display: grid;
+  gap: 0.5rem;
+  margin-bottom: 1.5rem;
+}
+
+.search-form__label {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: #334155;
+}
+
+.search-form__controls {
+  display: flex;
+  gap: 0.75rem;
+}
+
+.search-form__input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.75rem 0.875rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.5rem;
+  background: #fff;
+  font: inherit;
+}
+
+.search-form__input:focus {
+  outline: 2px solid #93c5fd;
+  outline-offset: 1px;
+  border-color: #60a5fa;
+}
+
+.search-form__button {
+  padding: 0.75rem 1.25rem;
+  border: none;
+  border-radius: 0.5rem;
+  background: #2563eb;
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.search-form__button:hover:not(:disabled) {
+  background: #1d4ed8;
+}
+
+.search-form__button:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+
+.search-status {
+  min-height: 1.5rem;
+  margin-bottom: 1.5rem;
+}
+
+.search-status__message {
+  margin: 0;
+  color: #475569;
+}
+
+.search-status__message--error {
+  color: #b91c1c;
+}
+
+.search-results__heading {
+  margin: 0 0 1rem;
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.search-results__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 1rem;
+}
+
+.result-card {
+  padding: 1.25rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.75rem;
+  background: #fff;
+}
+
+.result-card__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.25rem;
+}
+
+.result-card__title {
+  margin: 0;
+  font-size: 1.125rem;
+  line-height: 1.35;
+}
+
+.result-card__score {
+  flex-shrink: 0;
+  padding: 0.25rem 0.625rem;
+  border-radius: 999px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.result-card__company {
+  margin: 0 0 1rem;
+  color: #475569;
+  font-weight: 500;
+}
+
+.result-card__meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+  gap: 0.75rem;
+  margin: 0 0 1rem;
+}
+
+.result-card__meta div {
+  margin: 0;
+}
+
+.result-card__meta dt {
+  margin: 0 0 0.125rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #64748b;
+}
+
+.result-card__meta dd {
+  margin: 0;
+  color: #0f172a;
+}
+
+.signal-list {
+  margin-bottom: 0.75rem;
+}
+
+.signal-list__label {
+  display: block;
+  margin-bottom: 0.25rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.signal-list__empty {
+  color: #64748b;
+  font-size: 0.9375rem;
+}
+
+.signal-list__items {
+  margin: 0;
+  padding-left: 1.25rem;
+  color: #334155;
+}
+
+.signal-list--matched .signal-list__label {
+  color: #166534;
+}
+
+.signal-list--penalties .signal-list__label {
+  color: #b45309;
+}
+
+.result-card__link {
+  display: inline-block;
+  margin-top: 0.5rem;
+  color: #2563eb;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.result-card__link:hover {
+  text-decoration: underline;
+}
+
+@media (max-width: 640px) {
+  .search-form__controls {
+    flex-direction: column;
+  }
+
+  .result-card__header {
+    flex-direction: column;
+    align-items: flex-start;
+  }
 }

@@ -1,0 +1,40 @@
+export type CompanySummary = {
+  id: string;
+  name: string;
+  slug: string;
+  websiteUrl: string | null;
+};
+
+export type JobResponse = {
+  id: string;
+  companyId: string;
+  title: string;
+  description: string | null;
+  location: string | null;
+  jobUrl: string | null;
+  roleFamily: string | null;
+  seniority: string | null;
+  employmentType: string | null;
+  status: string;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  createdAt: string;
+  updatedAt: string;
+  company: CompanySummary;
+};
+
+export type SearchResultItem = {
+  job: JobResponse;
+  score: number;
+  matchedSignals: string[];
+  penalties: string[];
+};
+
+export type SearchResponse = {
+  query: string;
+  results: SearchResultItem[];
+};
+
+export type SearchErrorResponse = {
+  error: string;
+};
