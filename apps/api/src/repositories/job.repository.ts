@@ -8,9 +8,16 @@ export const jobRepository = {
     });
   },
 
-  findOpenWithCompany() {
+  findOpenWithCompany(options?: { companySlugs?: string[] }) {
+    const companySlugs = options?.companySlugs;
+
     return prisma.job.findMany({
-      where: { status: "open" },
+      where: {
+        status: "open",
+        ...(companySlugs && companySlugs.length > 0
+          ? { company: { slug: { in: companySlugs } } }
+          : {}),
+      },
       include: { company: true },
       orderBy: [{ company: { name: "asc" } }, { title: "asc" }],
     });

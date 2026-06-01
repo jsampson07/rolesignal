@@ -6,6 +6,7 @@ export default defineConfig({
   server: {
     proxy: {
       "/search": "http://localhost:4000",
+      "/companies": "http://localhost:4000",
     },
   },
 });

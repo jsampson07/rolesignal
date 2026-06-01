@@ -4,9 +4,9 @@ RoleSignal is a company-focused job intelligence platform. It helps job seekers 
 
 This repository is a TypeScript monorepo with a React frontend, Express API, PostgreSQL database, and a deterministic search engine that ranks jobs against role intent and explains each result.
 
-**What works today (Phase 1):** seeded companies and jobs, REST API endpoints, explainable search ranking, and a basic search UI.
+**What works today (Phase 1):** seeded companies and jobs, REST API endpoints, explainable search ranking, optional company-targeted filtering, and a basic search UI.
 
-**What comes later:** company-targeted filtering, saved searches, authentication, external ATS ingestion, and background ingestion workers. See [docs/ROADMAP.md](docs/ROADMAP.md).
+**What comes later:** saved searches, authentication, external ATS ingestion, and background ingestion workers. See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Tech stack
 
@@ -62,8 +62,9 @@ The web app proxies `/search` to the API during local development. Set `VITE_API
 ## Demo walkthrough
 
 1. Open `http://localhost:5173`.
-2. Search for one of the demo queries below.
-3. Review ranked results. Each result includes a numeric score, matched signals, and penalties.
+2. Optionally select one or more target companies.
+3. Search for one of the demo queries below.
+4. Review ranked results. Each result includes a numeric score, matched signals, and penalties.
 
 ### Demo queries
 
@@ -79,6 +80,7 @@ You can also try the same queries against the API directly:
 curl -s "http://localhost:4000/search?query=entry%20level%20software%20engineer"
 curl -s "http://localhost:4000/search?query=senior%20software%20engineer"
 curl -s "http://localhost:4000/search?query=sales%20engineer"
+curl -s "http://localhost:4000/search?query=entry%20level%20software%20engineer&companySlugs=lumina-software,harbor-analytics"
 ```
 
 ## API reference
@@ -151,19 +153,21 @@ List open seeded jobs with nested company summary.
 }
 ```
 
-### `GET /search?query=...`
+### `GET /search?query=...&companySlugs=...`
 
-Rank all open jobs against a natural-language query.
+Rank open jobs against a natural-language query. Optionally limit results to selected companies.
 
 **Query parameters:**
 
 - `query` (required) — non-empty search string
+- `companySlugs` (optional) — comma-separated company slugs (for example, `lumina-software,harbor-analytics`). When omitted, search runs across all seeded open jobs. Unknown slugs return an empty result set with `200`.
 
 **Response `200`:**
 
 ```json
 {
   "query": "entry level software engineer",
+  "companySlugs": ["lumina-software", "harbor-analytics"],
   "results": [
     {
       "job": { "...": "..." },
@@ -175,7 +179,7 @@ Rank all open jobs against a natural-language query.
 }
 ```
 
-Results are sorted by score descending. When scores tie, titles are ordered alphabetically.
+Results are sorted by score descending. When scores tie, titles are ordered alphabetically. `companySlugs` is included only when a non-empty company filter was provided.
 
 **Response `400`:**
 
@@ -207,11 +211,10 @@ Vitest covers deterministic ranking behavior for entry-level software engineer, 
 ## Current limitations
 
 - **Seeded data only** — Results come from the local seed dataset, not live ATS feeds.
-- **No company-targeted filtering yet** — Search runs across all seeded jobs; watchlist-style filtering is planned next.
 - **No saved searches or alerts**
 - **No authentication**
 - **No ingestion workers in use** — External ATS connectors and scheduled ingestion are future work.
-- **Search UI scope** — The frontend currently implements search only; company and job list endpoints are API-accessible via curl or future UI work.
+- **Search UI scope** — The frontend implements search and company-targeted filtering; the jobs list endpoint remains API-accessible via curl or future UI work.
 
 ## Project structure
 

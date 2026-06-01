@@ -32,9 +32,23 @@ export type SearchResultItem = {
 
 export type SearchResponse = {
   query: string;
+  companySlugs?: string[];
   results: SearchResultItem[];
 };
 
 export type SearchErrorResponse = {
   error: string;
+};
+
+export type CompanyResponse = {
+  id: string;
+  name: string;
+  slug: string;
+  websiteUrl: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type CompaniesResponse = {
+  companies: CompanyResponse[];
 };

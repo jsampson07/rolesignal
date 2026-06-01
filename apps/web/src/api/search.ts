@@ -9,14 +9,23 @@ export class SearchRequestError extends Error {
   }
 }
 
-export async function searchJobs(query: string): Promise<SearchResponse> {
+export async function searchJobs(
+  query: string,
+  companySlugs: string[] = [],
+): Promise<SearchResponse> {
   const trimmedQuery = query.trim();
 
   if (trimmedQuery.length === 0) {
     throw new SearchRequestError("Enter a search query.");
   }
 
-  const url = `${apiBaseUrl}/search?query=${encodeURIComponent(trimmedQuery)}`;
+  const params = new URLSearchParams({ query: trimmedQuery });
+
+  if (companySlugs.length > 0) {
+    params.set("companySlugs", companySlugs.join(","));
+  }
+
+  const url = `${apiBaseUrl}/search?${params.toString()}`;
   let response: Response;
 
   try {
