@@ -1,0 +1,34 @@
+import type { JobResponse } from "../types/job.types.js";
+
+export type QueryIntent = {
+  wantsSoftwareEngineering: boolean;
+  wantsEntryLevel: boolean;
+  explicitlyWantsSeniorPlus: boolean;
+  explicitlyWantsSales: boolean;
+};
+
+export type JobForScoring = {
+  title: string;
+  description: string | null;
+  roleFamily: string | null;
+  seniority: string | null;
+  location: string | null;
+};
+
+export type JobScoreResult = {
+  score: number;
+  matchedSignals: string[];
+  penalties: string[];
+};
+
+export type SearchResultItem = {
+  job: JobResponse;
+  score: number;
+  matchedSignals: string[];
+  penalties: string[];
+};
+
+export type SearchResponse = {
+  query: string;
+  results: SearchResultItem[];
+};
