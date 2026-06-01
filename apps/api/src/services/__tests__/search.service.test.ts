@@ -106,6 +106,33 @@ describe("searchService", () => {
     expect(response.results[0]?.matchedSignals.length).toBeGreaterThan(0);
   });
 
+  it("returns empty results for an unfiltered nonsense query with no meaningful matches", async () => {
+    vi.mocked(jobRepository.findOpenWithCompany).mockResolvedValue([
+      mockJobWithCompany({
+        id: "job-entry",
+        title: "New Grad Software Engineer",
+        companySlug: "lumina-software",
+        companyName: "Lumina Software",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+      }),
+      mockJobWithCompany({
+        id: "job-senior",
+        title: "Senior Software Engineer",
+        companySlug: "lumina-software",
+        companyName: "Lumina Software",
+        roleFamily: "software_engineering",
+        seniority: "senior",
+      }),
+    ]);
+
+    const response = await searchService.search("quantum physicist");
+
+    expect(response.companySlugs).toBeUndefined();
+    expect(response.results).toEqual([]);
+    expect(response.meta).toEqual({ resultCount: 0 });
+  });
+
   it("returns empty results for a nonsense query with no meaningful matches", async () => {
     vi.mocked(jobRepository.findOpenWithCompany).mockResolvedValue([
       mockJobWithCompany({
