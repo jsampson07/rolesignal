@@ -45,6 +45,20 @@ const companies = [
   },
 ] as const;
 
+/** Real company for manual Greenhouse ingestion testing; no pre-seeded jobs. */
+const ingestionDemoCompany = {
+  name: "Stripe",
+  slug: "stripe",
+  websiteUrl: "https://stripe.com",
+} as const;
+
+const greenhouseDemoSource = {
+  provider: "greenhouse" as const,
+  externalId: "stripe",
+  displayName: "Stripe Greenhouse board",
+  enabled: true,
+};
+
 type CompanySlug = (typeof companies)[number]["slug"];
 
 type SeedJob = {
@@ -495,8 +509,25 @@ async function main(): Promise<void> {
     });
   }
 
+  const stripeCompany = await prisma.company.create({
+    data: ingestionDemoCompany,
+  });
+
+  const stripeSource = await prisma.companySource.create({
+    data: {
+      companyId: stripeCompany.id,
+      provider: greenhouseDemoSource.provider,
+      externalId: greenhouseDemoSource.externalId,
+      displayName: greenhouseDemoSource.displayName,
+      enabled: greenhouseDemoSource.enabled,
+    },
+  });
+
   console.log(
-    `Seeded ${companies.length} companies and ${seedJobs.length} jobs.`,
+    `Seeded ${companies.length} fictional companies and ${seedJobs.length} hand-authored jobs.`,
+  );
+  console.log(
+    `Greenhouse demo source ready: slug=${ingestionDemoCompany.slug} companySourceId=${stripeSource.id}`,
   );
 }
 
