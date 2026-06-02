@@ -8,32 +8,106 @@ datasource db {
 }
 
 model Company {
-  id         String   @id @default(cuid())
+  id         String          @id @default(cuid())
   name       String
-  slug       String   @unique
+  slug       String          @unique
   websiteUrl String?
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  createdAt  DateTime        @default(now())
+  updatedAt  DateTime        @updatedAt
   jobs       Job[]
+  sources    CompanySource[]
+}
+
+model CompanySource {
+  id                  String         @id @default(cuid())
+  companyId           String
+  company             Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  provider            String
+  externalId          String
+  displayName         String?
+  enabled             Boolean        @default(true)
+  lastSuccessfulRunAt DateTime?
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
+  jobs                Job[]
+  ingestionRuns       IngestionRun[]
+  rawJobPosts         RawJobPost[]
+
+  @@unique([companyId, provider, externalId])
+  @@index([companyId])
+}
+
+model IngestionRun {
+  id              String           @id @default(cuid())
+  companySourceId String
+  companySource   CompanySource    @relation(fields: [companySourceId], references: [id], onDelete: Cascade)
+  status          String
+  startedAt       DateTime         @default(now())
+  finishedAt      DateTime?
+  jobsFetched     Int              @default(0)
+  jobsCreated     Int              @default(0)
+  jobsUpdated     Int              @default(0)
+  jobsClosed      Int              @default(0)
+  errorMessage    String?          @db.Text
+  triggeredBy     String
+  rawJobPosts     RawJobPost[]
+  connectorErrors ConnectorError[]
+
+  @@index([companySourceId])
+  @@index([startedAt])
+}
+
+model ConnectorError {
+  id             String       @id @default(cuid())
+  ingestionRunId String
+  ingestionRun   IngestionRun @relation(fields: [ingestionRunId], references: [id], onDelete: Cascade)
+  code           String
+  message        String       @db.Text
+  retryable      Boolean
+  rawContext     Json?
+  createdAt      DateTime     @default(now())
+
+  @@index([ingestionRunId])
+}
+
+model RawJobPost {
+  id              String        @id @default(cuid())
+  companySourceId String
+  companySource   CompanySource @relation(fields: [companySourceId], references: [id], onDelete: Cascade)
+  externalJobId   String
+  provider        String
+  payload         Json
+  fetchedAt       DateTime
+  ingestionRunId  String
+  ingestionRun    IngestionRun  @relation(fields: [ingestionRunId], references: [id], onDelete: Cascade)
+  createdAt       DateTime      @default(now())
+
+  @@index([companySourceId, externalJobId])
+  @@index([ingestionRunId])
 }
 
 model Job {
-  id             String   @id @default(cuid())
-  companyId      String
-  company        Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  title          String
-  description    String?  @db.Text
-  location       String?
-  jobUrl         String?
-  roleFamily     String?
-  seniority      String?
-  employmentType String?
-  status         String   @default("open")
-  firstSeenAt    DateTime @default(now())
-  lastSeenAt     DateTime @default(now())
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  id              String         @id @default(cuid())
+  companyId       String
+  company         Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  externalJobId   String?
+  companySourceId String?
+  companySource   CompanySource? @relation(fields: [companySourceId], references: [id], onDelete: SetNull)
+  title           String
+  description     String?        @db.Text
+  location        String?
+  jobUrl          String?
+  roleFamily      String?
+  seniority       String?
+  employmentType  String?
+  status          String         @default("open")
+  firstSeenAt     DateTime       @default(now())
+  lastSeenAt      DateTime       @default(now())
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
 
+  @@unique([companySourceId, externalJobId])
   @@index([companyId])
+  @@index([companySourceId])
   @@index([status])
 }
