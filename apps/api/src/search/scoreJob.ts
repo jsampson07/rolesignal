@@ -1,5 +1,13 @@
 import { buildJobSearchText, normalizeText } from "./normalize.js";
-import type { JobForScoring, JobScoreResult, QueryIntent } from "./search.types.js";
+import type {
+  EntryTitleSignalMatch,
+  EntryTitleSignalStrength,
+  JobForScoring,
+  JobScoreResult,
+  QueryIntent,
+  SeniorityTarget,
+} from "./search.types.js";
+import { SENIORITY_TARGETS } from "./search.types.js";
 
 const STOPWORDS = new Set([
   "a",
@@ -19,11 +27,13 @@ const STOPWORDS = new Set([
 
 const ENTRY_LEVEL_QUERY_TERMS = [
   "entry",
+  "entry level",
   "junior",
   "associate",
   "new grad",
   "new graduate",
   "early career",
+  "early talent",
   "university",
   "graduate",
   "campus",
@@ -75,6 +85,146 @@ const ENGINEERING_CATEGORY_TOKENS = new Set(["engineer", "engineering"]);
 const DATA_CATEGORY_TOKENS = new Set(["data"]);
 const SALES_CATEGORY_TOKENS = new Set(["sales"]);
 
+const SENIORITY_TARGET_PHRASES: Record<SeniorityTarget, readonly string[]> = {
+  entry: ["entry"],
+  junior: ["junior"],
+  associate: ["associate"],
+  senior: ["senior"],
+  staff: ["staff"],
+  principal: ["principal"],
+  manager: ["manager", "management"],
+  director: ["director"],
+};
+
+type EntryTitleSignalDefinition = EntryTitleSignalMatch & {
+  compoundQueryPoints: number;
+  titleOnlyQueryPoints: number;
+};
+
+const ENTRY_TITLE_SIGNALS: readonly EntryTitleSignalDefinition[] = [
+  {
+    phrase: "graduate software engineer",
+    strength: "explicit",
+    compoundQueryPoints: 25,
+    titleOnlyQueryPoints: 20,
+    label: "explicit entry title: graduate software engineer",
+  },
+  {
+    phrase: "university graduate",
+    strength: "explicit",
+    compoundQueryPoints: 25,
+    titleOnlyQueryPoints: 20,
+    label: "explicit entry title: university graduate",
+  },
+  {
+    phrase: "rotational program",
+    strength: "explicit",
+    compoundQueryPoints: 25,
+    titleOnlyQueryPoints: 20,
+    label: "explicit entry title: rotational program",
+  },
+  {
+    phrase: "new graduate",
+    strength: "explicit",
+    compoundQueryPoints: 25,
+    titleOnlyQueryPoints: 20,
+    label: "explicit entry title: new graduate",
+  },
+  {
+    phrase: "early career",
+    strength: "explicit",
+    compoundQueryPoints: 25,
+    titleOnlyQueryPoints: 20,
+    label: "explicit entry title: early career",
+  },
+  {
+    phrase: "early talent",
+    strength: "explicit",
+    compoundQueryPoints: 25,
+    titleOnlyQueryPoints: 20,
+    label: "explicit entry title: early talent",
+  },
+  {
+    phrase: "entry level",
+    strength: "explicit",
+    compoundQueryPoints: 25,
+    titleOnlyQueryPoints: 20,
+    label: "explicit entry title: entry level",
+  },
+  {
+    phrase: "new grad",
+    strength: "explicit",
+    compoundQueryPoints: 25,
+    titleOnlyQueryPoints: 20,
+    label: "explicit entry title: new grad",
+  },
+  {
+    phrase: "associate",
+    strength: "explicit",
+    compoundQueryPoints: 20,
+    titleOnlyQueryPoints: 15,
+    label: "explicit entry title: associate",
+  },
+  {
+    phrase: "junior",
+    strength: "explicit",
+    compoundQueryPoints: 20,
+    titleOnlyQueryPoints: 15,
+    label: "explicit entry title: junior",
+  },
+  {
+    phrase: "campus",
+    strength: "explicit",
+    compoundQueryPoints: 20,
+    titleOnlyQueryPoints: 15,
+    label: "explicit entry title: campus",
+  },
+  {
+    phrase: "software engineer i",
+    strength: "inferred",
+    compoundQueryPoints: 8,
+    titleOnlyQueryPoints: 5,
+    label: "inferred entry title: software engineer i",
+  },
+  {
+    phrase: "backend engineer i",
+    strength: "inferred",
+    compoundQueryPoints: 8,
+    titleOnlyQueryPoints: 5,
+    label: "inferred entry title: backend engineer i",
+  },
+  {
+    phrase: "swe i",
+    strength: "inferred",
+    compoundQueryPoints: 8,
+    titleOnlyQueryPoints: 5,
+    label: "inferred entry title: swe i",
+  },
+  {
+    phrase: "level 1",
+    strength: "inferred",
+    compoundQueryPoints: 8,
+    titleOnlyQueryPoints: 5,
+    label: "inferred entry title: level 1",
+  },
+  {
+    phrase: "engineer i",
+    strength: "inferred",
+    compoundQueryPoints: 8,
+    titleOnlyQueryPoints: 5,
+    label: "inferred entry title: engineer i",
+  },
+];
+
+const EXACT_TITLE_MATCH_POINTS = 50;
+const NEAR_EXACT_TITLE_PREFIX_POINTS = 35;
+const ORDERED_TITLE_TOKEN_COVERAGE_MAX_POINTS = 20;
+
+type BaseQueryIntent = Omit<
+  QueryIntent,
+  "isBroadCategoryQuery" | "isTitleOrSeniorityOnlyQuery" | "explicitSeniorityTargets"
+>;
+
 function containsAny(haystack: string, needles: string[]): boolean {
   return needles.some((needle) => haystack.includes(needle));
 }
@@ -117,7 +267,7 @@ function hasDataTitleSignals(normalizedTitle: string): boolean {
 
 function isBroadCategoryQuery(
   normalizedQuery: string,
-  intent: Omit<QueryIntent, "isBroadCategoryQuery">,
+  intent: BaseQueryIntent,
 ): boolean {
   if (
     intent.explicitlyWantsSales ||
@@ -134,6 +284,36 @@ function isBroadCategoryQuery(
 
   const meaningfulTokens = getMeaningfulQueryTokens(normalizedQuery);
   return meaningfulTokens.length >= 1 && meaningfulTokens.length <= 2;
+}
+
+function extractExplicitSeniorityTargets(
+  normalizedQuery: string,
+): SeniorityTarget[] {
+  const targets: SeniorityTarget[] = [];
+
+  for (const target of SENIORITY_TARGETS) {
+    const phrases = SENIORITY_TARGET_PHRASES[target];
+    if (phrases.some((phrase) => normalizedQuery.includes(phrase))) {
+      targets.push(target);
+    }
+  }
+
+  return targets;
+}
+
+function isTitleOrSeniorityOnlyQuery(
+  normalizedQuery: string,
+  intent: BaseQueryIntent,
+): boolean {
+  if (intent.wantsSoftwareEngineering || intent.explicitlyWantsSales) {
+    return false;
+  }
+
+  if (isCompoundRoleQuery(normalizedQuery)) {
+    return false;
+  }
+
+  return intent.wantsEntryLevel || intent.wantsManagement || intent.wantsSeniorIc;
 }
 
 export function parseQueryIntent(normalizedQuery: string): QueryIntent {
@@ -165,7 +345,12 @@ export function parseQueryIntent(normalizedQuery: string): QueryIntent {
 
   return {
     ...baseIntent,
+    explicitSeniorityTargets: extractExplicitSeniorityTargets(normalizedQuery),
     isBroadCategoryQuery: isBroadCategoryQuery(normalizedQuery, baseIntent),
+    isTitleOrSeniorityOnlyQuery: isTitleOrSeniorityOnlyQuery(
+      normalizedQuery,
+      baseIntent,
+    ),
   };
 }
 
@@ -195,6 +380,169 @@ function addPenalty(
 
 function titleContains(normalizedTitle: string, phrase: string): boolean {
   return normalizedTitle.includes(phrase);
+}
+
+function getTitleTokens(text: string): string[] {
+  return text.split(" ").filter(Boolean);
+}
+
+function hasWordBoundedPrefix(longer: string, prefix: string): boolean {
+  return (
+    longer.startsWith(prefix) &&
+    (longer.length === prefix.length || longer[prefix.length] === " ")
+  );
+}
+
+function getOrderedTitleTokenCoverage(
+  queryTokens: readonly string[],
+  titleTokens: readonly string[],
+): number {
+  if (queryTokens.length === 0) {
+    return 0;
+  }
+
+  let titleIndex = 0;
+  let matched = 0;
+
+  for (const queryToken of queryTokens) {
+    while (titleIndex < titleTokens.length && titleTokens[titleIndex] !== queryToken) {
+      titleIndex++;
+    }
+
+    if (titleIndex < titleTokens.length) {
+      matched++;
+      titleIndex++;
+    }
+  }
+
+  return matched / queryTokens.length;
+}
+
+function scoreTitleCloseness(
+  normalizedQuery: string,
+  normalizedTitle: string,
+  matchedSignals: string[],
+  score: number,
+): number {
+  if (!normalizedQuery || !normalizedTitle) {
+    return score;
+  }
+
+  if (normalizedTitle === normalizedQuery) {
+    return addSignal(matchedSignals, score, EXACT_TITLE_MATCH_POINTS, "exact title match");
+  }
+
+  if (
+    hasWordBoundedPrefix(normalizedTitle, normalizedQuery) ||
+    hasWordBoundedPrefix(normalizedQuery, normalizedTitle)
+  ) {
+    return addSignal(
+      matchedSignals,
+      score,
+      NEAR_EXACT_TITLE_PREFIX_POINTS,
+      "near-exact title prefix match",
+    );
+  }
+
+  const coverage = getOrderedTitleTokenCoverage(
+    getTitleTokens(normalizedQuery),
+    getTitleTokens(normalizedTitle),
+  );
+
+  if (coverage <= 0) {
+    return score;
+  }
+
+  const points = Math.round(coverage * ORDERED_TITLE_TOKEN_COVERAGE_MAX_POINTS);
+  if (points <= 0) {
+    return score;
+  }
+
+  return addSignal(
+    matchedSignals,
+    score,
+    points,
+    `ordered title token coverage (${Math.round(coverage * 100)}%)`,
+  );
+}
+
+function applyTitleClosenessToResult(
+  normalizedQuery: string,
+  jobTitle: string,
+  result: JobScoreResult,
+): JobScoreResult {
+  const normalizedTitle = normalizeText(jobTitle);
+  const score = scoreTitleCloseness(
+    normalizedQuery,
+    normalizedTitle,
+    result.matchedSignals,
+    result.score,
+  );
+
+  return {
+    ...result,
+    score: clampScore(score),
+  };
+}
+
+function findEntryTitleSignal(
+  normalizedTitle: string,
+): EntryTitleSignalDefinition | null {
+  const matches = ENTRY_TITLE_SIGNALS.filter((signal) =>
+    titleContains(normalizedTitle, signal.phrase),
+  );
+
+  if (matches.length === 0) {
+    return null;
+  }
+
+  const explicitMatches = matches.filter((signal) => signal.strength === "explicit");
+  const candidatePool = explicitMatches.length > 0 ? explicitMatches : matches;
+
+  return candidatePool.sort((left, right) => right.phrase.length - left.phrase.length)[0]!;
+}
+
+function applyEntryTitleSignalToScore(
+  normalizedTitle: string,
+  matchedSignals: string[],
+  score: number,
+  pointsKey: "compoundQueryPoints" | "titleOnlyQueryPoints",
+): { score: number; hasMatch: boolean; strength: EntryTitleSignalStrength | null } {
+  const signal = findEntryTitleSignal(normalizedTitle);
+
+  if (!signal) {
+    return { score, hasMatch: false, strength: null };
+  }
+
+  return {
+    score: addSignal(matchedSignals, score, signal[pointsKey], signal.label),
+    hasMatch: true,
+    strength: signal.strength,
+  };
+}
+
+function applyBackendEngineerRoleAlignmentSignal(
+  normalizedTitle: string,
+  intent: QueryIntent,
+  matchedSignals: string[],
+  score: number,
+  entryTitleStrength: EntryTitleSignalStrength | null,
+): number {
+  if (
+    !intent.wantsSoftwareEngineering ||
+    !intent.wantsEntryLevel ||
+    entryTitleStrength !== "inferred" ||
+    !titleContains(normalizedTitle, "backend engineer")
+  ) {
+    return score;
+  }
+
+  return addSignal(
+    matchedSignals,
+    score,
+    8,
+    "backend engineer role family alignment",
+  );
 }
 
 function buildTitleAndMetadataSearchText(job: JobForScoring): string {
@@ -256,30 +604,23 @@ function applyEntryTitlePenaltiesForSeniorIcQuery(
   penalties: string[],
   score: number,
 ): number {
-  if (titleContains(normalizedTitle, "new grad") || titleContains(normalizedTitle, "new graduate")) {
-    score = addPenalty(penalties, score, 20, "title contains new grad");
+  const entryTitleSignal = findEntryTitleSignal(normalizedTitle);
+  if (entryTitleSignal?.strength === "explicit") {
+    score = addPenalty(
+      penalties,
+      score,
+      20,
+      `${entryTitleSignal.label} mismatches senior query`,
+    );
+  } else if (entryTitleSignal?.strength === "inferred") {
+    score = addPenalty(
+      penalties,
+      score,
+      15,
+      `${entryTitleSignal.label} mismatches senior query`,
+    );
   }
-  if (
-    titleContains(normalizedTitle, "software engineer i") ||
-    titleContains(normalizedTitle, "engineer i")
-  ) {
-    score = addPenalty(penalties, score, 20, "title contains software engineer i");
-  }
-  if (titleContains(normalizedTitle, "university graduate")) {
-    score = addPenalty(penalties, score, 20, "title contains university graduate");
-  }
-  if (titleContains(normalizedTitle, "early career")) {
-    score = addPenalty(penalties, score, 20, "title contains early career");
-  }
-  if (titleContains(normalizedTitle, "associate")) {
-    score = addPenalty(penalties, score, 15, "title contains associate");
-  }
-  if (titleContains(normalizedTitle, "junior")) {
-    score = addPenalty(penalties, score, 15, "title contains junior");
-  }
-  if (titleContains(normalizedTitle, "campus") || titleContains(normalizedTitle, "swe")) {
-    score = addPenalty(penalties, score, 15, "title contains campus or swe");
-  }
+
   if (
     intent.wantsSoftwareEngineering &&
     titleContains(normalizedTitle, "backend engineer")
@@ -288,6 +629,252 @@ function applyEntryTitlePenaltiesForSeniorIcQuery(
   }
 
   return score;
+}
+
+function applyTitleOrSeniorityConflictPenalties(
+  normalizedQuery: string,
+  normalizedTitle: string,
+  job: JobForScoring,
+  intent: QueryIntent,
+  penalties: string[],
+  score: number,
+): number {
+  if (intent.wantsEntryLevel) {
+    if (job.seniority === "senior") {
+      score = addPenalty(penalties, score, 35, "senior seniority");
+    }
+    if (job.seniority === "staff" || job.seniority === "principal") {
+      score = addPenalty(penalties, score, 40, `${job.seniority} seniority`);
+    }
+    if (job.seniority === "manager" || job.seniority === "director") {
+      score = addPenalty(penalties, score, 45, `${job.seniority} seniority`);
+    }
+
+    if (titleContains(normalizedTitle, "senior")) {
+      score = addPenalty(penalties, score, 25, "title contains senior");
+    }
+    if (titleContains(normalizedTitle, "staff")) {
+      score = addPenalty(penalties, score, 25, "title contains staff");
+    }
+    if (titleContains(normalizedTitle, "principal")) {
+      score = addPenalty(penalties, score, 25, "title contains principal");
+    }
+    if (titleContains(normalizedTitle, "manager")) {
+      score = addPenalty(penalties, score, 25, "title contains manager");
+    }
+    if (titleContains(normalizedTitle, "director")) {
+      score = addPenalty(penalties, score, 25, "title contains director");
+    }
+  }
+
+  if (intent.explicitSeniorityTargets.includes("director")) {
+    if (job.seniority === "entry") {
+      score = addPenalty(
+        penalties,
+        score,
+        45,
+        "entry-level seniority mismatches director query",
+      );
+    }
+    if (job.seniority === "senior") {
+      score = addPenalty(
+        penalties,
+        score,
+        35,
+        "senior seniority mismatches director query",
+      );
+    }
+    if (job.seniority === "staff" || job.seniority === "principal") {
+      score = addPenalty(
+        penalties,
+        score,
+        40,
+        `${job.seniority} seniority mismatches director query`,
+      );
+    }
+    if (job.seniority === "manager") {
+      score = addPenalty(
+        penalties,
+        score,
+        25,
+        "manager seniority mismatches director query",
+      );
+    }
+  }
+
+  if (intent.wantsSeniorIc && !intent.wantsManagement) {
+    if (job.seniority === "entry") {
+      score = addPenalty(
+        penalties,
+        score,
+        30,
+        "entry-level seniority mismatches senior query",
+      );
+    }
+
+    score = applyEntryTitlePenaltiesForSeniorIcQuery(
+      normalizedTitle,
+      intent,
+      penalties,
+      score,
+    );
+
+    if (job.seniority === "manager" || job.seniority === "director") {
+      score = addPenalty(
+        penalties,
+        score,
+        35,
+        `${job.seniority} seniority mismatches individual-contributor senior query`,
+      );
+    }
+
+    if (
+      titleContains(normalizedTitle, "manager") ||
+      titleContains(normalizedTitle, "director")
+    ) {
+      score = addPenalty(penalties, score, 25, "title indicates management role");
+    }
+
+    if (
+      queryContains(normalizedQuery, "senior") &&
+      !queryContains(normalizedQuery, "staff") &&
+      (job.seniority === "staff" || job.seniority === "principal")
+    ) {
+      score = addPenalty(
+        penalties,
+        score,
+        15,
+        `${job.seniority} seniority is adjacent but not an exact senior match`,
+      );
+    }
+  }
+
+  return score;
+}
+
+function scoreTitleOrSeniorityOnlyJob(
+  normalizedQuery: string,
+  job: JobForScoring,
+  intent: QueryIntent,
+): JobScoreResult {
+  const normalizedTitle = normalizeText(job.title);
+  const matchedSignals: string[] = [];
+  const penalties: string[] = [];
+  const queryTokens = getMeaningfulQueryTokens(normalizedQuery);
+
+  let score = 0;
+  let hasRelevance = false;
+
+  const titleMatchedTokens: string[] = [];
+  for (const token of queryTokens) {
+    if (normalizedTitle.includes(token)) {
+      titleMatchedTokens.push(token);
+    }
+  }
+
+  if (titleMatchedTokens.length > 0) {
+    matchedSignals.push(`title overlap: ${titleMatchedTokens.join(", ")}`);
+    score += Math.min(titleMatchedTokens.length * 12, 24);
+    hasRelevance = true;
+  }
+
+  for (const target of intent.explicitSeniorityTargets) {
+    if (job.seniority === target) {
+      score = addSignal(
+        matchedSignals,
+        score,
+        25,
+        `${target} seniority matches query`,
+      );
+      hasRelevance = true;
+    }
+  }
+
+  if (intent.wantsEntryLevel) {
+    const entryTitle = applyEntryTitleSignalToScore(
+      normalizedTitle,
+      matchedSignals,
+      score,
+      "titleOnlyQueryPoints",
+    );
+    score = entryTitle.score;
+    if (entryTitle.hasMatch) {
+      hasRelevance = true;
+    }
+  }
+
+  if (intent.wantsManagement) {
+    for (const target of intent.explicitSeniorityTargets) {
+      if (
+        (target === "director" || target === "manager") &&
+        titleContains(normalizedTitle, target)
+      ) {
+        score = addSignal(
+          matchedSignals,
+          score,
+          15,
+          `title contains ${target}`,
+        );
+        hasRelevance = true;
+      }
+    }
+  }
+
+  if (intent.wantsSeniorIc && !intent.wantsManagement) {
+    if (queryContains(normalizedQuery, "senior") && job.seniority === "senior") {
+      score = addSignal(
+        matchedSignals,
+        score,
+        25,
+        "senior seniority matches query",
+      );
+      hasRelevance = true;
+    }
+    if (queryContains(normalizedQuery, "staff") && job.seniority === "staff") {
+      score = addSignal(
+        matchedSignals,
+        score,
+        15,
+        "staff seniority matches query",
+      );
+      hasRelevance = true;
+    }
+    if (
+      queryContains(normalizedQuery, "principal") &&
+      job.seniority === "principal"
+    ) {
+      score = addSignal(
+        matchedSignals,
+        score,
+        15,
+        "principal seniority matches query",
+      );
+      hasRelevance = true;
+    }
+    if (queryContains(normalizedQuery, "senior") && titleContains(normalizedTitle, "senior")) {
+      score = addSignal(matchedSignals, score, 10, "title contains senior");
+      hasRelevance = true;
+    }
+  }
+
+  score = applyTitleOrSeniorityConflictPenalties(
+    normalizedQuery,
+    normalizedTitle,
+    job,
+    intent,
+    penalties,
+    score,
+  );
+
+  if (!hasRelevance) {
+    score = addPenalty(penalties, score, 30, "no title or seniority match");
+  }
+
+  return {
+    score: clampScore(score),
+    matchedSignals,
+    penalties,
+  };
 }
 
 function scoreBroadCategoryJob(
@@ -457,8 +1044,21 @@ export function scoreJob(
   const intent = parseQueryIntent(normalizedQuery);
 
   if (intent.isBroadCategoryQuery) {
-    return scoreBroadCategoryJob(normalizedQuery, job);
+    return applyTitleClosenessToResult(
+      normalizedQuery,
+      job.title,
+      scoreBroadCategoryJob(normalizedQuery, job),
+    );
   }
+
+  if (intent.isTitleOrSeniorityOnlyQuery) {
+    return applyTitleClosenessToResult(
+      normalizedQuery,
+      job.title,
+      scoreTitleOrSeniorityOnlyJob(normalizedQuery, job, intent),
+    );
+  }
+
   const normalizedTitle = normalizeText(job.title);
   const jobSearchText = buildJobSearchText(job);
   const matchedSignals: string[] = [];
@@ -480,36 +1080,20 @@ export function scoreJob(
   }
 
   if (intent.wantsEntryLevel) {
-    if (titleContains(normalizedTitle, "new grad") || titleContains(normalizedTitle, "new graduate")) {
-      score = addSignal(matchedSignals, score, 15, "title contains new grad");
-    }
-    if (
-      titleContains(normalizedTitle, "software engineer i") ||
-      titleContains(normalizedTitle, "engineer i")
-    ) {
-      score = addSignal(matchedSignals, score, 15, "title contains software engineer i");
-    }
-    if (titleContains(normalizedTitle, "university graduate")) {
-      score = addSignal(matchedSignals, score, 15, "title contains university graduate");
-    }
-    if (titleContains(normalizedTitle, "early career")) {
-      score = addSignal(matchedSignals, score, 15, "title contains early career");
-    }
-    if (titleContains(normalizedTitle, "associate")) {
-      score = addSignal(matchedSignals, score, 10, "title contains associate");
-    }
-    if (titleContains(normalizedTitle, "junior")) {
-      score = addSignal(matchedSignals, score, 10, "title contains junior");
-    }
-    if (titleContains(normalizedTitle, "campus") || titleContains(normalizedTitle, "swe")) {
-      score = addSignal(matchedSignals, score, 10, "title contains campus or swe");
-    }
-    if (
-      intent.wantsSoftwareEngineering &&
-      titleContains(normalizedTitle, "backend engineer")
-    ) {
-      score = addSignal(matchedSignals, score, 10, "title contains backend engineer");
-    }
+    const entryTitle = applyEntryTitleSignalToScore(
+      normalizedTitle,
+      matchedSignals,
+      score,
+      "compoundQueryPoints",
+    );
+    score = entryTitle.score;
+    score = applyBackendEngineerRoleAlignmentSignal(
+      normalizedTitle,
+      intent,
+      matchedSignals,
+      score,
+      entryTitle.strength,
+    );
   }
 
   if (
@@ -744,9 +1328,9 @@ export function scoreJob(
     );
   }
 
-  return {
+  return applyTitleClosenessToResult(normalizedQuery, job.title, {
     score: clampScore(score),
     matchedSignals,
     penalties,
-  };
+  });
 }

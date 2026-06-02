@@ -105,6 +105,122 @@ describe("search ranking invariants", () => {
         expect(variantScore).toBeGreaterThan(Math.max(...excludedScores));
       }
     });
+
+    it("ranks explicit entry-oriented SWE titles above inferred Backend Engineer I", () => {
+      const explicitEntryJob = mockJob({
+        title: "Early Career Software Engineer",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+      });
+      const inferredEntryJob = mockJob({
+        title: "Backend Engineer I",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+      });
+
+      const ranked = rankJobs("entry level software engineer", [
+        explicitEntryJob,
+        inferredEntryJob,
+      ]);
+      const explicitScore = findRanked(ranked, "Early Career Software Engineer")!.score;
+      const inferredScore = findRanked(ranked, "Backend Engineer I")!.score;
+
+      expect(explicitScore).toBeGreaterThan(inferredScore);
+      expect(inferredScore).toBeGreaterThanOrEqual(MIN_RELEVANCE_SCORE);
+    });
+  });
+
+  describe("entry-intent software engineering query variants", () => {
+    const backendEngineerOne = mockJob({
+      title: "Backend Engineer I",
+      roleFamily: "software_engineering",
+      seniority: "entry",
+    });
+
+    const excludedJobs = [
+      mockJob({
+        title: "Senior Software Engineer",
+        roleFamily: "software_engineering",
+        seniority: "senior",
+      }),
+      mockJob({
+        title: "Staff Engineer",
+        roleFamily: "software_engineering",
+        seniority: "staff",
+      }),
+      mockJob({
+        title: "Principal Engineer",
+        roleFamily: "software_engineering",
+        seniority: "principal",
+      }),
+      mockJob({
+        title: "Engineering Manager",
+        roleFamily: "engineering_management",
+        seniority: "manager",
+      }),
+      mockJob({
+        title: "Director of Engineering",
+        roleFamily: "engineering_management",
+        seniority: "director",
+      }),
+    ];
+
+    it.each([
+      {
+        query: "entry level software engineer",
+        explicitTitle: "Early Career Software Engineer",
+      },
+      {
+        query: "new grad software engineer",
+        explicitTitle: "New Grad Software Engineer",
+      },
+      {
+        query: "early career software engineer",
+        explicitTitle: "Early Career Software Engineer",
+      },
+    ])(
+      'ranks explicit entry title above Backend Engineer I for "$query"',
+      ({ query, explicitTitle }) => {
+        const explicitEntryJob = mockJob({
+          title: explicitTitle,
+          roleFamily: "software_engineering",
+          seniority: "entry",
+        });
+
+        const ranked = rankJobs(query, [explicitEntryJob, backendEngineerOne]);
+        const explicitScore = findRanked(ranked, explicitTitle)!.score;
+        const inferredScore = findRanked(ranked, "Backend Engineer I")!.score;
+
+        expect(explicitScore).toBeGreaterThan(inferredScore);
+      },
+    );
+
+    it.each([
+      "entry level software engineer",
+      "new grad software engineer",
+      "early career software engineer",
+    ])("keeps Backend Engineer I relevant for %s", (query) => {
+      const relevant = filterRelevantResults(
+        rankJobs(query, [backendEngineerOne, ...excludedJobs]),
+      );
+
+      expect(relevant.map((result) => result.job.title)).toContain("Backend Engineer I");
+    });
+
+    it.each([
+      "entry level software engineer",
+      "new grad software engineer",
+      "early career software engineer",
+    ])("filters senior-plus roles for %s", (query) => {
+      const relevant = filterRelevantResults(
+        rankJobs(query, [backendEngineerOne, ...excludedJobs]),
+      );
+      const relevantTitles = relevant.map((result) => result.job.title);
+
+      for (const job of excludedJobs) {
+        expect(relevantTitles).not.toContain(job.title);
+      }
+    });
   });
 
   describe('"senior software engineer"', () => {
@@ -273,6 +389,249 @@ describe("search ranking invariants", () => {
       expect(directorScore).toBeGreaterThanOrEqual(MIN_RELEVANCE_SCORE);
       expect(staffScore).toBeGreaterThanOrEqual(entryScore);
       expect(directorScore).toBeGreaterThanOrEqual(entryScore);
+    });
+  });
+
+  describe('"director" title/seniority query', () => {
+    const staffDescription =
+      "Set technical direction for analytics infrastructure and partner with directors on roadmap planning.";
+
+    const jobs = [
+      mockJob({
+        title: "Director of Engineering",
+        roleFamily: "engineering_management",
+        seniority: "director",
+      }),
+      mockJob({
+        title: "Engineering Manager",
+        roleFamily: "engineering_management",
+        seniority: "manager",
+      }),
+      mockJob({
+        title: "Staff Engineer",
+        roleFamily: "software_engineering",
+        seniority: "staff",
+        description: staffDescription,
+      }),
+      mockJob({
+        title: "Software Engineer I",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+      }),
+    ];
+
+    it("includes Director of Engineering above the relevance cutoff", () => {
+      const relevant = filterRelevantResults(rankJobs("director", jobs));
+      const director = findRanked(relevant, "Director of Engineering");
+
+      expect(director).toBeDefined();
+      expect(director!.score).toBeGreaterThanOrEqual(MIN_RELEVANCE_SCORE);
+    });
+
+    it("ranks Director of Engineering above manager, staff, and entry roles", () => {
+      const ranked = rankJobs("director", jobs);
+      const director = findRanked(ranked, "Director of Engineering")!;
+      const manager = findRanked(ranked, "Engineering Manager")!;
+      const staff = findRanked(ranked, "Staff Engineer")!;
+      const entry = findRanked(ranked, "Software Engineer I")!;
+
+      expect(director.score).toBeGreaterThan(manager.score);
+      expect(director.score).toBeGreaterThan(staff.score);
+      expect(director.score).toBeGreaterThan(entry.score);
+    });
+
+    it("does not boost Staff Engineer from description-only director mentions", () => {
+      const ranked = rankJobs("director", jobs);
+      const staff = findRanked(ranked, "Staff Engineer")!;
+
+      expect(staff.score).toBeLessThan(MIN_RELEVANCE_SCORE);
+    });
+  });
+
+  describe('"entry level" title/seniority query', () => {
+    const explicitEntryJobs = [
+      mockJob({
+        title: "New Grad Software Engineer",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+      }),
+      mockJob({
+        title: "Early Career Software Engineer",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+      }),
+      mockJob({
+        title: "Early Talent Software Engineer",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+      }),
+      mockJob({
+        title: "Entry Level Software Engineer",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+      }),
+      mockJob({
+        title: "Associate Software Engineer",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+      }),
+      mockJob({
+        title: "Junior Backend Engineer",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+      }),
+      mockJob({
+        title: "University Graduate Software Engineer",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+      }),
+    ];
+
+    const genericEntryJob = mockJob({
+      title: "Software Engineer I",
+      roleFamily: "software_engineering",
+      seniority: "entry",
+    });
+
+    const excludedJobs = [
+      mockJob({
+        title: "Senior Software Engineer",
+        roleFamily: "software_engineering",
+        seniority: "senior",
+      }),
+      mockJob({
+        title: "Staff Engineer",
+        roleFamily: "software_engineering",
+        seniority: "staff",
+      }),
+      mockJob({
+        title: "Director of Engineering",
+        roleFamily: "engineering_management",
+        seniority: "director",
+      }),
+    ];
+
+    it("prioritizes explicit entry-oriented titles above generic Software Engineer I", () => {
+      const ranked = rankJobs("entry level", [
+        ...explicitEntryJobs,
+        genericEntryJob,
+      ]);
+      const genericScore = findRanked(ranked, "Software Engineer I")!.score;
+
+      for (const job of explicitEntryJobs) {
+        const explicitScore = findRanked(ranked, job.title)!.score;
+        expect(explicitScore).toBeGreaterThan(genericScore);
+      }
+    });
+
+    it("keeps senior, staff, and director roles below the relevance cutoff", () => {
+      const relevant = filterRelevantResults(
+        rankJobs("entry level", [...explicitEntryJobs, genericEntryJob, ...excludedJobs]),
+      );
+      const relevantTitles = relevant.map((result) => result.job.title);
+
+      for (const job of excludedJobs) {
+        expect(relevantTitles).not.toContain(job.title);
+      }
+    });
+  });
+
+  describe("title closeness ranking", () => {
+    it('ranks exact "Staff Engineer" above "Staff Software Engineer"', () => {
+      const jobs = [
+        mockJob({
+          title: "Staff Software Engineer",
+          roleFamily: "software_engineering",
+          seniority: "staff",
+        }),
+        mockJob({
+          title: "Staff Engineer",
+          roleFamily: "software_engineering",
+          seniority: "staff",
+        }),
+      ];
+
+      const ranked = rankJobs("Staff Engineer", jobs);
+
+      expect(ranked[0]?.job.title).toBe("Staff Engineer");
+      expect(findRanked(ranked, "Staff Engineer")!.score).toBeGreaterThan(
+        findRanked(ranked, "Staff Software Engineer")!.score,
+      );
+    });
+
+    it('ranks exact "Staff Software Engineer" above "Staff Engineer"', () => {
+      const jobs = [
+        mockJob({
+          title: "Staff Engineer",
+          roleFamily: "software_engineering",
+          seniority: "staff",
+        }),
+        mockJob({
+          title: "Staff Software Engineer",
+          roleFamily: "software_engineering",
+          seniority: "staff",
+        }),
+      ];
+
+      const ranked = rankJobs("Staff Software Engineer", jobs);
+
+      expect(ranked[0]?.job.title).toBe("Staff Software Engineer");
+      expect(findRanked(ranked, "Staff Software Engineer")!.score).toBeGreaterThan(
+        findRanked(ranked, "Staff Engineer")!.score,
+      );
+    });
+
+    it('ranks "Backend Engineer I" above generic software engineer roles for "Backend Engineer"', () => {
+      const jobs = [
+        mockJob({
+          title: "Software Engineer",
+          roleFamily: "software_engineering",
+          seniority: "mid",
+        }),
+        mockJob({
+          title: "Senior Software Engineer",
+          roleFamily: "software_engineering",
+          seniority: "senior",
+        }),
+        mockJob({
+          title: "Backend Engineer I",
+          roleFamily: "software_engineering",
+          seniority: "entry",
+        }),
+      ];
+
+      const ranked = rankJobs("Backend Engineer", jobs);
+      const backendOne = findRanked(ranked, "Backend Engineer I")!;
+      const software = findRanked(ranked, "Software Engineer")!;
+      const seniorSoftware = findRanked(ranked, "Senior Software Engineer")!;
+
+      expect(ranked[0]?.job.title).toBe("Backend Engineer I");
+      expect(backendOne.score).toBeGreaterThan(software.score);
+      expect(backendOne.score).toBeGreaterThan(seniorSoftware.score);
+    });
+
+    it('ranks exact "Entry Level Software Engineer" first for "entry level software engineer"', () => {
+      const jobs = [
+        mockJob({
+          title: "Backend Engineer I",
+          roleFamily: "software_engineering",
+          seniority: "entry",
+        }),
+        mockJob({
+          title: "Early Career Software Engineer",
+          roleFamily: "software_engineering",
+          seniority: "entry",
+        }),
+        mockJob({
+          title: "Entry Level Software Engineer",
+          roleFamily: "software_engineering",
+          seniority: "entry",
+        }),
+      ];
+
+      const ranked = rankJobs("entry level software engineer", jobs);
+
+      expect(ranked[0]?.job.title).toBe("Entry Level Software Engineer");
     });
   });
 
