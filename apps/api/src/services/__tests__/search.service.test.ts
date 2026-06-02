@@ -23,6 +23,8 @@ function mockJobWithCompany(overrides: {
   return {
     id: overrides.id,
     companyId: `company-${overrides.companySlug}`,
+    externalJobId: null,
+    companySourceId: null,
     title: overrides.title,
     description: overrides.description ?? null,
     location: "Remote US",
