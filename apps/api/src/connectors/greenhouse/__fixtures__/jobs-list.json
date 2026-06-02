@@ -1,0 +1,41 @@
+{
+  "jobs": [
+    {
+      "id": 4012345001,
+      "title": "Software Engineer I",
+      "updated_at": "2026-01-15T18:30:00-05:00",
+      "absolute_url": "https://boards.greenhouse.io/exampleco/jobs/4012345001",
+      "location": {
+        "name": "Remote, US"
+      },
+      "content": "<p>Build reliable backend services.</p>"
+    },
+    {
+      "id": 4012345002,
+      "title": "Senior Platform Engineer",
+      "updated_at": "2026-01-10T09:00:00-05:00",
+      "absolute_url": "https://boards.greenhouse.io/exampleco/jobs/4012345002",
+      "location": {
+        "name": "New York, NY"
+      }
+    },
+    {
+      "id": 4012345003,
+      "title": "Product Designer",
+      "updated_at": "2026-01-05T12:00:00-05:00",
+      "absolute_url": "https://boards.greenhouse.io/exampleco/jobs/4012345003",
+      "location": {
+        "name": "San Francisco, CA"
+      },
+      "content": "Lead design for core product flows.",
+      "metadata": [
+        {
+          "id": 9001,
+          "name": "Employment Type",
+          "value": "Full-time",
+          "value_type": "single_select"
+        }
+      ]
+    }
+  ]
+}
