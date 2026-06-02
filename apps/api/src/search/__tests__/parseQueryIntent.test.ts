@@ -17,6 +17,8 @@ describe("parseQueryIntent", () => {
       wantsSeniorIc: false,
       wantsManagement: false,
       isBroadCategoryQuery: false,
+      isTitleOrSeniorityOnlyQuery: false,
+      explicitSeniorityTargets: ["entry"],
     });
   });
 
@@ -29,6 +31,8 @@ describe("parseQueryIntent", () => {
       wantsSeniorIc: true,
       wantsManagement: false,
       isBroadCategoryQuery: false,
+      isTitleOrSeniorityOnlyQuery: false,
+      explicitSeniorityTargets: ["senior"],
     });
   });
 
@@ -41,6 +45,8 @@ describe("parseQueryIntent", () => {
       wantsSeniorIc: false,
       wantsManagement: false,
       isBroadCategoryQuery: false,
+      isTitleOrSeniorityOnlyQuery: false,
+      explicitSeniorityTargets: [],
     });
   });
 
@@ -53,6 +59,8 @@ describe("parseQueryIntent", () => {
       wantsSeniorIc: false,
       wantsManagement: false,
       isBroadCategoryQuery: false,
+      isTitleOrSeniorityOnlyQuery: false,
+      explicitSeniorityTargets: [],
     });
   });
 
@@ -65,6 +73,8 @@ describe("parseQueryIntent", () => {
       wantsSeniorIc: false,
       wantsManagement: false,
       isBroadCategoryQuery: true,
+      isTitleOrSeniorityOnlyQuery: false,
+      explicitSeniorityTargets: [],
     });
   });
 
@@ -73,5 +83,35 @@ describe("parseQueryIntent", () => {
     expect(intentFor("data").isBroadCategoryQuery).toBe(true);
     expect(intentFor("backend").wantsEntryLevel).toBe(false);
     expect(intentFor("data").wantsEntryLevel).toBe(false);
+    expect(intentFor("backend").isTitleOrSeniorityOnlyQuery).toBe(false);
+    expect(intentFor("data").isTitleOrSeniorityOnlyQuery).toBe(false);
+  });
+
+  it('classifies "director" as a title/seniority-only management query', () => {
+    expect(intentFor("director")).toEqual({
+      wantsSoftwareEngineering: false,
+      wantsEntryLevel: false,
+      explicitlyWantsSeniorPlus: true,
+      explicitlyWantsSales: false,
+      wantsSeniorIc: false,
+      wantsManagement: true,
+      isBroadCategoryQuery: false,
+      isTitleOrSeniorityOnlyQuery: true,
+      explicitSeniorityTargets: ["director"],
+    });
+  });
+
+  it('classifies "entry level" as a title/seniority-only entry query', () => {
+    expect(intentFor("entry level")).toEqual({
+      wantsSoftwareEngineering: false,
+      wantsEntryLevel: true,
+      explicitlyWantsSeniorPlus: false,
+      explicitlyWantsSales: false,
+      wantsSeniorIc: false,
+      wantsManagement: false,
+      isBroadCategoryQuery: false,
+      isTitleOrSeniorityOnlyQuery: true,
+      explicitSeniorityTargets: ["entry"],
+    });
   });
 });

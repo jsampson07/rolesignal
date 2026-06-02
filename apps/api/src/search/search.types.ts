@@ -1,5 +1,28 @@
 import type { JobResponse } from "../types/job.types.js";
 
+export const SENIORITY_TARGETS = [
+  "entry",
+  "junior",
+  "associate",
+  "senior",
+  "staff",
+  "principal",
+  "manager",
+  "director",
+] as const;
+
+export type SeniorityTarget = (typeof SENIORITY_TARGETS)[number];
+
+export const ENTRY_TITLE_SIGNAL_STRENGTHS = ["explicit", "inferred"] as const;
+
+export type EntryTitleSignalStrength = (typeof ENTRY_TITLE_SIGNAL_STRENGTHS)[number];
+
+export type EntryTitleSignalMatch = {
+  phrase: string;
+  strength: EntryTitleSignalStrength;
+  label: string;
+};
+
 export type QueryIntent = {
   wantsSoftwareEngineering: boolean;
   wantsEntryLevel: boolean;
@@ -8,6 +31,8 @@ export type QueryIntent = {
   wantsSeniorIc: boolean;
   wantsManagement: boolean;
   isBroadCategoryQuery: boolean;
+  isTitleOrSeniorityOnlyQuery: boolean;
+  explicitSeniorityTargets: readonly SeniorityTarget[];
 };
 
 export type JobForScoring = {
