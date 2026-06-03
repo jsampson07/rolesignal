@@ -185,6 +185,72 @@ Register or reuse a Greenhouse `CompanySource` for an existing company. Accepts 
 
 `outcome` is `"reused"` when a matching source already exists for the company.
 
+### `GET /companies/:companyId/sources`
+
+List registered ATS sources for a company (including disabled sources). Does not run ingestion.
+
+**Response `200`:**
+
+```json
+{
+  "sources": [
+    {
+      "id": "...",
+      "companyId": "...",
+      "provider": "greenhouse",
+      "externalId": "stripe",
+      "displayName": "Stripe Greenhouse board",
+      "enabled": true,
+      "lastSuccessfulRunAt": "...",
+      "createdAt": "...",
+      "updatedAt": "..."
+    }
+  ]
+}
+```
+
+**Response `404`:** company not found.
+
+### `GET /companies/:companyId/sources/:sourceId`
+
+Get one registered source by id within a company. A source id that belongs to another company returns `404`.
+
+**Response `200`:** same source object shape as a list item (top-level, not wrapped).
+
+**Response `404`:** company or source not found.
+
+### `PATCH /companies/:companyId/sources/:sourceId`
+
+Update editable source fields. Does not run ingestion.
+
+**Request body** (at least one field required):
+
+```json
+{
+  "enabled": false,
+  "displayName": "Stripe careers (Greenhouse)"
+}
+```
+
+- `enabled` (optional boolean)
+- `displayName` (optional string or `null`; empty string clears the label)
+
+**Response `200`:** updated source object (same shape as `GET` one source).
+
+**Response `400`:** missing or invalid body.
+
+**Response `404`:** company or source not found.
+
+Example (API default port `4000`, overridable with `API_PORT`):
+
+```bash
+curl -s "http://localhost:4000/companies/<companyId>/sources"
+curl -s "http://localhost:4000/companies/<companyId>/sources/<sourceId>"
+curl -s -X PATCH "http://localhost:4000/companies/<companyId>/sources/<sourceId>" \
+  -H "Content-Type: application/json" \
+  -d '{"enabled":false}'
+```
+
 ### `GET /search?query=...&companySlugs=...`
 
 Rank open jobs against a natural-language query. Optionally limit results to selected companies.
