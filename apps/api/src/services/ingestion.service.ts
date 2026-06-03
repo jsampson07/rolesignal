@@ -35,6 +35,38 @@ export type IngestCompanySourceResult = {
   jobsClosed: 0;
 };
 
+export type IngestionRunStatusResponse = {
+  id: string;
+  status: string;
+  triggeredBy: string;
+  startedAt: Date;
+  finishedAt: Date | null;
+  jobsFetched: number;
+  jobsCreated: number;
+  jobsUpdated: number;
+  jobsClosed: number;
+  errorMessage: string | null;
+  companySource: {
+    id: string;
+    provider: string;
+    externalId: string;
+    displayName: string | null;
+    company: {
+      id: string;
+      name: string;
+      slug: string;
+    };
+  };
+  connectorErrors: Array<{
+    id: string;
+    code: string;
+    message: string;
+    retryable: boolean;
+    rawContext: unknown;
+    createdAt: Date;
+  }>;
+};
+
 const ATS_PROVIDERS: readonly AtsProvider[] = ["greenhouse", "lever"];
 
 function isAtsProvider(value: string): value is AtsProvider {
@@ -202,7 +234,86 @@ async function failIngestionRun(
   throw new IngestionFailedError(ingestionRunId, fields.message);
 }
 
+function toIngestionRunStatusResponse(run: {
+  id: string;
+  status: string;
+  triggeredBy: string;
+  startedAt: Date;
+  finishedAt: Date | null;
+  jobsFetched: number;
+  jobsCreated: number;
+  jobsUpdated: number;
+  jobsClosed: number;
+  errorMessage: string | null;
+  companySource: {
+    id: string;
+    provider: string;
+    externalId: string;
+    displayName: string | null;
+    company: {
+      id: string;
+      name: string;
+      slug: string;
+    };
+  };
+  connectorErrors: Array<{
+    id: string;
+    code: string;
+    message: string;
+    retryable: boolean;
+    rawContext: unknown;
+    createdAt: Date;
+  }>;
+}): IngestionRunStatusResponse {
+  return {
+    id: run.id,
+    status: run.status,
+    triggeredBy: run.triggeredBy,
+    startedAt: run.startedAt,
+    finishedAt: run.finishedAt,
+    jobsFetched: run.jobsFetched,
+    jobsCreated: run.jobsCreated,
+    jobsUpdated: run.jobsUpdated,
+    jobsClosed: run.jobsClosed,
+    errorMessage: run.errorMessage,
+    companySource: {
+      id: run.companySource.id,
+      provider: run.companySource.provider,
+      externalId: run.companySource.externalId,
+      displayName: run.companySource.displayName,
+      company: {
+        id: run.companySource.company.id,
+        name: run.companySource.company.name,
+        slug: run.companySource.company.slug,
+      },
+    },
+    connectorErrors: run.connectorErrors.map((error) => ({
+      id: error.id,
+      code: error.code,
+      message: error.message,
+      retryable: error.retryable,
+      rawContext: error.rawContext,
+      createdAt: error.createdAt,
+    })),
+  };
+}
+
 export const ingestionService = {
+  async getIngestionRunById(
+    ingestionRunId: string,
+  ): Promise<IngestionRunStatusResponse> {
+    const run = await ingestionRunRepository.getIngestionRunById(ingestionRunId);
+
+    if (run === null) {
+      throw new IngestionServiceError(
+        "INGESTION_RUN_NOT_FOUND",
+        `Ingestion run "${ingestionRunId}" was not found`,
+      );
+    }
+
+    return toIngestionRunStatusResponse(run);
+  },
+
   async ingestCompanySource(
     companySourceId: string,
     options?: IngestCompanySourceOptions,

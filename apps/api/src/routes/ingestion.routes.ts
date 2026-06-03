@@ -8,6 +8,26 @@ import { ingestionService } from "../services/ingestion.service.js";
 
 const ingestionRouter = Router();
 
+ingestionRouter.get("/runs/:ingestionRunId", async (req, res) => {
+  const { ingestionRunId } = req.params;
+
+  try {
+    const run = await ingestionService.getIngestionRunById(ingestionRunId);
+    res.status(200).json(run);
+  } catch (error) {
+    if (
+      error instanceof IngestionServiceError &&
+      error.code === "INGESTION_RUN_NOT_FOUND"
+    ) {
+      res.status(404).json({ error: error.message });
+      return;
+    }
+
+    console.error(`GET /ingestion/runs/${ingestionRunId} failed:`, error);
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
 ingestionRouter.post("/sources/:companySourceId/run", async (req, res) => {
   const { companySourceId } = req.params;
 

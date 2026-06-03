@@ -23,7 +23,19 @@ export type MarkIngestionRunFailedInput = {
   finishedAt?: Date;
 } & Partial<IngestionRunCounts>;
 
+const ingestionRunDetailInclude = {
+  companySource: { include: { company: true } },
+  connectorErrors: { orderBy: { createdAt: "asc" as const } },
+} as const;
+
 export const ingestionRunRepository = {
+  getIngestionRunById(id: string) {
+    return prisma.ingestionRun.findUnique({
+      where: { id },
+      include: ingestionRunDetailInclude,
+    });
+  },
+
   createIngestionRun(input: CreateIngestionRunInput) {
     return prisma.ingestionRun.create({
       data: {
