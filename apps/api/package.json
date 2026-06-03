@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./ingestion": "./src/public/ingestion.ts"
+    "./ingestion": "./src/public/ingestion.ts",
+    "./repositories": "./src/public/repositories.ts"
   },
   "scripts": {
     "dev": "tsx watch src/index.ts",
