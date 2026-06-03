@@ -1,6 +1,7 @@
 export type IngestionServiceErrorCode =
   | "COMPANY_SOURCE_NOT_FOUND"
-  | "COMPANY_SOURCE_DISABLED";
+  | "COMPANY_SOURCE_DISABLED"
+  | "INGESTION_RUN_NOT_FOUND";
 
 export class IngestionServiceError extends Error {
   readonly code: IngestionServiceErrorCode;

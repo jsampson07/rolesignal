@@ -30,6 +30,7 @@ vi.mock("../../repositories/company-source.repository.js", () => ({
 
 vi.mock("../../repositories/ingestion-run.repository.js", () => ({
   ingestionRunRepository: {
+    getIngestionRunById: vi.fn(),
     createIngestionRun: vi.fn(),
     markIngestionRunSucceeded: vi.fn(),
     markIngestionRunFailed: vi.fn(),
@@ -111,6 +112,7 @@ describe("ingestionService", () => {
   beforeEach(() => {
     vi.mocked(companySourceRepository.getCompanySourceById).mockReset();
     vi.mocked(getConnector).mockReset();
+    vi.mocked(ingestionRunRepository.getIngestionRunById).mockReset();
     vi.mocked(ingestionRunRepository.createIngestionRun).mockReset();
     vi.mocked(ingestionRunRepository.markIngestionRunSucceeded).mockReset();
     vi.mocked(ingestionRunRepository.markIngestionRunFailed).mockReset();
@@ -357,5 +359,72 @@ describe("ingestionService", () => {
     expect(rawJobPostRepository.createRawJobPosts).toHaveBeenNthCalledWith(2, [
       expect.objectContaining({ ingestionRunId: "run_2" }),
     ]);
+  });
+
+  describe("getIngestionRunById", () => {
+    const ingestionRunRecord = {
+      id: "run_1",
+      companySourceId: companySource.id,
+      status: "success",
+      startedAt: now,
+      finishedAt: now,
+      jobsFetched: 12,
+      jobsCreated: 8,
+      jobsUpdated: 4,
+      jobsClosed: 0,
+      errorMessage: null,
+      triggeredBy: "manual",
+      companySource,
+      connectorErrors: [],
+    };
+
+    it("returns mapped ingestion run status when the run exists", async () => {
+      vi.mocked(ingestionRunRepository.getIngestionRunById).mockResolvedValue(
+        ingestionRunRecord,
+      );
+
+      const result = await ingestionService.getIngestionRunById("run_1");
+
+      expect(ingestionRunRepository.getIngestionRunById).toHaveBeenCalledWith("run_1");
+      expect(result).toEqual({
+        id: "run_1",
+        status: "success",
+        triggeredBy: "manual",
+        startedAt: now,
+        finishedAt: now,
+        jobsFetched: 12,
+        jobsCreated: 8,
+        jobsUpdated: 4,
+        jobsClosed: 0,
+        errorMessage: null,
+        companySource: {
+          id: companySource.id,
+          provider: companySource.provider,
+          externalId: companySource.externalId,
+          displayName: companySource.displayName,
+          company: {
+            id: companySource.company.id,
+            name: companySource.company.name,
+            slug: companySource.company.slug,
+          },
+        },
+        connectorErrors: [],
+      });
+    });
+
+    it("throws when the ingestion run is not found", async () => {
+      vi.mocked(ingestionRunRepository.getIngestionRunById).mockResolvedValue(null);
+
+      await expect(ingestionService.getIngestionRunById("missing_run")).rejects.toMatchObject(
+        {
+          name: "IngestionServiceError",
+          code: "INGESTION_RUN_NOT_FOUND",
+        },
+      );
+
+      expect(ingestionRunRepository.getIngestionRunById).toHaveBeenCalledWith(
+        "missing_run",
+      );
+    });
   });
 });
