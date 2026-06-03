@@ -1,0 +1,24 @@
+export type CompanySourceResponse = {
+  id: string;
+  companyId: string;
+  provider: string;
+  externalId: string;
+  displayName: string | null;
+  enabled: boolean;
+  lastSuccessfulRunAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type CompanySourcesResponse = {
+  sources: CompanySourceResponse[];
+};
+
+export type UpdateCompanySourceRequest = {
+  enabled?: boolean;
+  displayName?: string | null;
+};
+
+export type ApiErrorResponse = {
+  error: string;
+};
