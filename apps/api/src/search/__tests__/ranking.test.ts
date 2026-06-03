@@ -635,6 +635,206 @@ describe("search ranking invariants", () => {
     });
   });
 
+  describe("ingested taxonomy compound-query regressions", () => {
+    const entryLevelSweQueries = [
+      "entry level software engineer",
+      "software engineer entry level",
+    ] as const;
+
+    const strongEntryJobs = [
+      mockJob({
+        title: "New Grad Software Engineer",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+      }),
+      mockJob({
+        title: "Software Engineer, Intern",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+      }),
+      mockJob({
+        title: "Entry Level Software Engineer",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+      }),
+    ];
+
+    const genericMidSweJobs = [
+      mockJob({
+        title: "Software Engineer IC-02",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+      }),
+      mockJob({
+        title: "Software Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+      }),
+      mockJob({
+        title: "Full Stack Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+      }),
+    ];
+
+    it.each(entryLevelSweQueries)(
+      "ranks entry/new-grad/intern SWE roles above generic mid SWE roles for %s",
+      (query) => {
+        const ranked = rankJobs(query, [...strongEntryJobs, ...genericMidSweJobs]);
+
+        const entryScores = strongEntryJobs.map(
+          (job) => findRanked(ranked, job.title)!.score,
+        );
+        const midScores = genericMidSweJobs.map(
+          (job) => findRanked(ranked, job.title)!.score,
+        );
+
+        expect(Math.min(...entryScores)).toBeGreaterThan(Math.max(...midScores));
+      },
+    );
+
+    it.each(entryLevelSweQueries)(
+      "treats Software Engineer, Intern as a strong entry-level SWE match for %s",
+      (query) => {
+        const relevant = filterRelevantResults(
+          rankJobs(query, [
+            mockJob({
+              title: "Software Engineer, Intern",
+              roleFamily: "software_engineering",
+              seniority: "entry",
+            }),
+            mockJob({
+              title: "Software Engineer IC-02",
+              roleFamily: "software_engineering",
+              seniority: "mid",
+            }),
+          ]),
+        );
+
+        const intern = findRanked(relevant, "Software Engineer, Intern");
+        const ic02 = findRanked(relevant, "Software Engineer IC-02");
+
+        expect(intern).toBeDefined();
+        expect(intern!.score).toBeGreaterThanOrEqual(MIN_RELEVANCE_SCORE);
+        expect(ic02).toBeUndefined();
+      },
+    );
+
+    it.each(entryLevelSweQueries)(
+      "does not treat Software Engineer IC-02 as a strong entry-level match for %s",
+      (query) => {
+        const ranked = rankJobs(query, [
+          mockJob({
+            title: "Software Engineer IC-02",
+            roleFamily: "software_engineering",
+            seniority: "mid",
+          }),
+          ...strongEntryJobs,
+        ]);
+        const ic02 = findRanked(ranked, "Software Engineer IC-02")!;
+
+        expect(filterRelevantResults([ic02])).toEqual([]);
+        for (const job of strongEntryJobs) {
+          expect(findRanked(ranked, job.title)!.score).toBeGreaterThan(ic02.score);
+        }
+      },
+    );
+
+    it("does not let plain Software Engineer outrank entry roles for software engineer entry level", () => {
+      const ranked = rankJobs("software engineer entry level", [
+        ...strongEntryJobs,
+        mockJob({
+          title: "Software Engineer",
+          roleFamily: "software_engineering",
+          seniority: "mid",
+        }),
+      ]);
+      const plainScore = findRanked(ranked, "Software Engineer")!.score;
+
+      for (const job of strongEntryJobs) {
+        expect(findRanked(ranked, job.title)!.score).toBeGreaterThan(plainScore);
+      }
+      expect(filterRelevantResults([{ score: plainScore, job: ranked[0]!.job }])).toEqual([]);
+    });
+
+    it("filters the same generic mid SWE titles for both entry-level SWE query orders", () => {
+      const jobs = [...strongEntryJobs, ...genericMidSweJobs];
+      const canonicalRelevant = filterRelevantResults(
+        rankJobs("entry level software engineer", jobs),
+      ).map((result) => result.job.title);
+      const reversedRelevant = filterRelevantResults(
+        rankJobs("software engineer entry level", jobs),
+      ).map((result) => result.job.title);
+
+      expect(reversedRelevant).toEqual(canonicalRelevant);
+      for (const job of genericMidSweJobs) {
+        expect(canonicalRelevant).not.toContain(job.title);
+        expect(reversedRelevant).not.toContain(job.title);
+      }
+    });
+
+    it("still treats Software Engineer I as entry-aligned for entry-level SWE queries", () => {
+      const engineerOne = mockJob({
+        title: "Software Engineer I",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+      });
+
+      for (const query of entryLevelSweQueries) {
+        const relevant = filterRelevantResults(rankJobs(query, [engineerOne]));
+        expect(relevant.map((result) => result.job.title)).toContain("Software Engineer I");
+      }
+    });
+
+    it("ranks Director of Engineering above generic IC engineering roles for director engineer", () => {
+      const directorQuery = "director engineer";
+      const ranked = rankJobs(directorQuery, [
+        mockJob({
+          title: "Director of Engineering",
+          roleFamily: "engineering_management",
+          seniority: "director",
+        }),
+        mockJob({
+          title: "Full Stack Engineer, Ecosystem",
+          roleFamily: "software_engineering",
+          seniority: "mid",
+        }),
+        mockJob({
+          title: "Full Stack Engineer",
+          roleFamily: "software_engineering",
+          seniority: "mid",
+        }),
+      ]);
+
+      const director = findRanked(ranked, "Director of Engineering")!;
+      const ecosystem = findRanked(ranked, "Full Stack Engineer, Ecosystem")!;
+      const fullStack = findRanked(ranked, "Full Stack Engineer")!;
+
+      expect(director.score).toBeGreaterThan(ecosystem.score);
+      expect(director.score).toBeGreaterThan(fullStack.score);
+    });
+
+    it("does not treat Full Stack Engineer, Ecosystem as a strong director engineer match", () => {
+      const relevant = filterRelevantResults(
+        rankJobs("director engineer", [
+          mockJob({
+            title: "Director of Engineering",
+            roleFamily: "engineering_management",
+            seniority: "director",
+          }),
+          mockJob({
+            title: "Full Stack Engineer, Ecosystem",
+            roleFamily: "software_engineering",
+            seniority: "mid",
+          }),
+        ]),
+      );
+
+      expect(findRanked(relevant, "Director of Engineering")).toBeDefined();
+      expect(findRanked(relevant, "Full Stack Engineer, Ecosystem")).toBeUndefined();
+    });
+  });
+
   describe("nonsense queries", () => {
     it("returns no relevant matches for unrelated queries", () => {
       const jobs = [
