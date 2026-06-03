@@ -22,6 +22,12 @@ describe("parseQueryIntent", () => {
     });
   });
 
+  it('detects the same entry-level software engineering intent for "software engineer entry level"', () => {
+    expect(intentFor("software engineer entry level")).toEqual(
+      intentFor("entry level software engineer"),
+    );
+  });
+
   it('detects senior software engineering intent for "senior software engineer"', () => {
     expect(intentFor("senior software engineer")).toEqual({
       wantsSoftwareEngineering: true,

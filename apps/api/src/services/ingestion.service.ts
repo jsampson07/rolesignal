@@ -16,6 +16,7 @@ import {
   type UpsertIngestedJobInput,
 } from "../repositories/job-ingestion.repository.js";
 import { rawJobPostRepository } from "../repositories/raw-job-post.repository.js";
+import { normalizeIngestedJobTaxonomy } from "../job-taxonomy/normalize-ingested-job-taxonomy.js";
 import {
   IngestionFailedError,
   IngestionServiceError,
@@ -125,6 +126,12 @@ function mapNormalizedJobToUpsertInput(
   job: NormalizedExternalJob,
   lastSeenAt: Date,
 ): UpsertIngestedJobInput {
+  const employmentType = normalizeEmploymentType(job.employmentType);
+  const taxonomy = normalizeIngestedJobTaxonomy({
+    title: job.title,
+    employmentType,
+  });
+
   return {
     companyId: source.companyId,
     companySourceId: source.id,
@@ -133,9 +140,9 @@ function mapNormalizedJobToUpsertInput(
     description: job.description,
     location: job.location,
     jobUrl: toNullableJobUrl(job.jobUrl),
-    roleFamily: null,
-    seniority: null,
-    employmentType: normalizeEmploymentType(job.employmentType),
+    roleFamily: taxonomy.roleFamily,
+    seniority: taxonomy.seniority,
+    employmentType,
     status: "open",
     lastSeenAt,
   };
