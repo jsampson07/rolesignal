@@ -5,6 +5,7 @@ vi.mock("../../services/ingestion.service.js", () => ({
   ingestionService: {
     ingestCompanySource: vi.fn(),
     getIngestionRunById: vi.fn(),
+    listIngestionRunsForCompanySource: vi.fn(),
   },
 }));
 
@@ -33,7 +34,9 @@ import type { EnqueueIngestionResult } from "../../services/ingestion-enqueue.se
 import { ingestionService } from "../../services/ingestion.service.js";
 import type {
   IngestCompanySourceResult,
+  IngestionRunListItem,
   IngestionRunStatusResponse,
+  ListIngestionRunsForCompanySourceResult,
 } from "../../services/ingestion.service.js";
 
 const app = createApp();
@@ -70,6 +73,35 @@ function mockIngestResult(
   };
 }
 
+function mockIngestionRunListItem(
+  overrides?: Partial<IngestionRunListItem>,
+): IngestionRunListItem {
+  return {
+    id: ingestionRunId,
+    status: "success",
+    triggeredBy: "api-enqueue",
+    startedAt: now,
+    finishedAt: now,
+    jobsFetched: 12,
+    jobsCreated: 8,
+    jobsUpdated: 4,
+    jobsClosed: 0,
+    errorMessage: null,
+    connectorErrors: [],
+    ...overrides,
+  };
+}
+
+function mockIngestionRunListResult(
+  overrides?: Partial<ListIngestionRunsForCompanySourceResult>,
+): ListIngestionRunsForCompanySourceResult {
+  return {
+    companySourceId,
+    runs: [mockIngestionRunListItem()],
+    ...overrides,
+  };
+}
+
 function mockIngestionRunStatus(
   overrides?: Partial<IngestionRunStatusResponse>,
 ): IngestionRunStatusResponse {
@@ -99,6 +131,94 @@ function mockIngestionRunStatus(
     ...overrides,
   };
 }
+
+describe("GET /ingestion/sources/:companySourceId/runs", () => {
+  beforeEach(() => {
+    vi.mocked(ingestionService.listIngestionRunsForCompanySource).mockReset();
+  });
+
+  it("returns 200 with recent ingestion runs on success", async () => {
+    const payload = mockIngestionRunListResult();
+    vi.mocked(ingestionService.listIngestionRunsForCompanySource).mockResolvedValue(
+      payload,
+    );
+
+    const response = await request(app).get(
+      `/ingestion/sources/${companySourceId}/runs`,
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual(JSON.parse(JSON.stringify(payload)));
+    expect(ingestionService.listIngestionRunsForCompanySource).toHaveBeenCalledWith(
+      companySourceId,
+      { limit: undefined },
+    );
+  });
+
+  it("returns 200 with an empty runs array when there is no history", async () => {
+    const payload = mockIngestionRunListResult({ runs: [] });
+    vi.mocked(ingestionService.listIngestionRunsForCompanySource).mockResolvedValue(
+      payload,
+    );
+
+    const response = await request(app).get(
+      `/ingestion/sources/${companySourceId}/runs`,
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ companySourceId, runs: [] });
+  });
+
+  it("passes a limit query parameter to the service", async () => {
+    const payload = mockIngestionRunListResult({ runs: [] });
+    vi.mocked(ingestionService.listIngestionRunsForCompanySource).mockResolvedValue(
+      payload,
+    );
+
+    const response = await request(app)
+      .get(`/ingestion/sources/${companySourceId}/runs`)
+      .query({ limit: "5" });
+
+    expect(response.status).toBe(200);
+    expect(ingestionService.listIngestionRunsForCompanySource).toHaveBeenCalledWith(
+      companySourceId,
+      { limit: "5" },
+    );
+  });
+
+  it("returns 404 when the company source is not found", async () => {
+    vi.mocked(ingestionService.listIngestionRunsForCompanySource).mockRejectedValue(
+      new IngestionServiceError(
+        "COMPANY_SOURCE_NOT_FOUND",
+        `Company source "${companySourceId}" was not found`,
+      ),
+    );
+
+    const response = await request(app).get(
+      `/ingestion/sources/${companySourceId}/runs`,
+    );
+
+    expect(response.status).toBe(404);
+    expect(response.body).toEqual({
+      error: `Company source "${companySourceId}" was not found`,
+    });
+  });
+
+  it("returns 500 with a generic error when the service throws unexpectedly", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(ingestionService.listIngestionRunsForCompanySource).mockRejectedValue(
+      new Error("database unavailable"),
+    );
+
+    const response = await request(app).get(
+      `/ingestion/sources/${companySourceId}/runs`,
+    );
+
+    expect(response.status).toBe(500);
+    expect(response.body).toEqual({ error: "Internal server error" });
+    errorSpy.mockRestore();
+  });
+});
 
 describe("GET /ingestion/runs/:ingestionRunId", () => {
   beforeEach(() => {

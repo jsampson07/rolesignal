@@ -16,7 +16,10 @@ import {
   IngestionFailedError,
   IngestionServiceError,
 } from "../ingestion.errors.js";
-import { ingestionService } from "../ingestion.service.js";
+import {
+  ingestionService,
+  resolveIngestionRunListLimit,
+} from "../ingestion.service.js";
 
 vi.mock("../../connectors/registry.js", () => ({
   getConnector: vi.fn(),
@@ -31,6 +34,7 @@ vi.mock("../../repositories/company-source.repository.js", () => ({
 vi.mock("../../repositories/ingestion-run.repository.js", () => ({
   ingestionRunRepository: {
     getIngestionRunById: vi.fn(),
+    listIngestionRunsByCompanySourceId: vi.fn(),
     createIngestionRun: vi.fn(),
     markIngestionRunSucceeded: vi.fn(),
     markIngestionRunFailed: vi.fn(),
@@ -359,6 +363,139 @@ describe("ingestionService", () => {
     expect(rawJobPostRepository.createRawJobPosts).toHaveBeenNthCalledWith(2, [
       expect.objectContaining({ ingestionRunId: "run_2" }),
     ]);
+  });
+
+  describe("listIngestionRunsForCompanySource", () => {
+    const ingestionRunRecord = {
+      id: "run_1",
+      companySourceId: companySource.id,
+      status: "failed",
+      startedAt: now,
+      finishedAt: now,
+      jobsFetched: 0,
+      jobsCreated: 0,
+      jobsUpdated: 0,
+      jobsClosed: 0,
+      errorMessage: "Board not found",
+      triggeredBy: "api-enqueue",
+      connectorErrors: [
+        {
+          id: "err_1",
+          ingestionRunId: "run_1",
+          code: "HTTP_404",
+          message: "Board not found",
+          retryable: false,
+          rawContext: { cause: "not found" },
+          createdAt: now,
+        },
+      ],
+    };
+
+    beforeEach(() => {
+      vi.mocked(companySourceRepository.getCompanySourceById).mockReset();
+      vi.mocked(ingestionRunRepository.listIngestionRunsByCompanySourceId).mockReset();
+    });
+
+    it("throws when the company source is not found", async () => {
+      vi.mocked(companySourceRepository.getCompanySourceById).mockResolvedValue(null);
+
+      await expect(
+        ingestionService.listIngestionRunsForCompanySource("missing_src"),
+      ).rejects.toMatchObject({
+        name: "IngestionServiceError",
+        code: "COMPANY_SOURCE_NOT_FOUND",
+      });
+
+      expect(
+        ingestionRunRepository.listIngestionRunsByCompanySourceId,
+      ).not.toHaveBeenCalled();
+    });
+
+    it("returns mapped runs for an existing company source without checking enabled", async () => {
+      vi.mocked(companySourceRepository.getCompanySourceById).mockResolvedValue({
+        ...companySource,
+        enabled: false,
+      });
+      vi.mocked(
+        ingestionRunRepository.listIngestionRunsByCompanySourceId,
+      ).mockResolvedValue([ingestionRunRecord]);
+
+      const result = await ingestionService.listIngestionRunsForCompanySource(
+        companySource.id,
+      );
+
+      expect(companySourceRepository.getCompanySourceById).toHaveBeenCalledWith(
+        companySource.id,
+      );
+      expect(
+        ingestionRunRepository.listIngestionRunsByCompanySourceId,
+      ).toHaveBeenCalledWith({
+        companySourceId: companySource.id,
+        limit: 20,
+      });
+      expect(result).toEqual({
+        companySourceId: companySource.id,
+        runs: [
+          {
+            id: "run_1",
+            status: "failed",
+            triggeredBy: "api-enqueue",
+            startedAt: now,
+            finishedAt: now,
+            jobsFetched: 0,
+            jobsCreated: 0,
+            jobsUpdated: 0,
+            jobsClosed: 0,
+            errorMessage: "Board not found",
+            connectorErrors: [
+              {
+                id: "err_1",
+                code: "HTTP_404",
+                message: "Board not found",
+                retryable: false,
+                createdAt: now,
+              },
+            ],
+          },
+        ],
+      });
+    });
+
+    it("passes a capped limit to the repository", async () => {
+      vi.mocked(companySourceRepository.getCompanySourceById).mockResolvedValue(
+        companySource,
+      );
+      vi.mocked(
+        ingestionRunRepository.listIngestionRunsByCompanySourceId,
+      ).mockResolvedValue([]);
+
+      await ingestionService.listIngestionRunsForCompanySource(companySource.id, {
+        limit: 250,
+      });
+
+      expect(
+        ingestionRunRepository.listIngestionRunsByCompanySourceId,
+      ).toHaveBeenCalledWith({
+        companySourceId: companySource.id,
+        limit: 100,
+      });
+    });
+  });
+
+  describe("resolveIngestionRunListLimit", () => {
+    it("defaults invalid limits to 20", () => {
+      expect(resolveIngestionRunListLimit(undefined)).toBe(20);
+      expect(resolveIngestionRunListLimit("abc")).toBe(20);
+      expect(resolveIngestionRunListLimit(0)).toBe(20);
+      expect(resolveIngestionRunListLimit(-3)).toBe(20);
+    });
+
+    it("caps valid limits at 100", () => {
+      expect(resolveIngestionRunListLimit(5)).toBe(5);
+      expect(resolveIngestionRunListLimit("25")).toBe(25);
+      expect(resolveIngestionRunListLimit(100)).toBe(100);
+      expect(resolveIngestionRunListLimit(101)).toBe(100);
+    });
   });
 
   describe("getIngestionRunById", () => {
