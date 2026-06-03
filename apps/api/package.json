@@ -2,6 +2,9 @@
   "name": "@rolesignal/api",
   "private": true,
   "type": "module",
+  "exports": {
+    "./ingestion": "./src/public/ingestion.ts"
+  },
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "build": "tsc -p tsconfig.json",

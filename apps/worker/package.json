@@ -7,12 +7,21 @@
     "build": "tsc -p tsconfig.json",
     "start": "node dist/index.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "dev-enqueue": "tsx src/dev-enqueue.ts",
     "lint": "echo 'No linter configured yet for @rolesignal/worker'",
     "format": "echo 'No formatter configured yet for @rolesignal/worker'"
+  },
+  "dependencies": {
+    "@rolesignal/api": "workspace:*",
+    "@rolesignal/ingestion-queue": "workspace:*",
+    "bullmq": "^5.34.5",
+    "dotenv": "^16.4.5"
   },
   "devDependencies": {
     "@types/node": "^22.10.1",
     "tsx": "^4.19.2",
-    "typescript": "^5.6.3"
+    "typescript": "^5.6.3",
+    "vitest": "^3.2.4"
   }
 }
