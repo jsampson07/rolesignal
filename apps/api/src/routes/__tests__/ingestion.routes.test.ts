@@ -8,11 +8,28 @@ vi.mock("../../services/ingestion.service.js", () => ({
   },
 }));
 
+vi.mock("../../services/ingestion-enqueue.service.js", () => ({
+  ingestionEnqueueService: {
+    enqueueCompanySourceIngestion: vi.fn(),
+  },
+  IngestionEnqueueUnavailableError: class IngestionEnqueueUnavailableError extends Error {
+    constructor(message: string) {
+      super(message);
+      this.name = "IngestionEnqueueUnavailableError";
+    }
+  },
+}));
+
 import { createApp } from "../../app.js";
 import {
   IngestionFailedError,
   IngestionServiceError,
 } from "../../services/ingestion.errors.js";
+import {
+  IngestionEnqueueUnavailableError,
+  ingestionEnqueueService,
+} from "../../services/ingestion-enqueue.service.js";
+import type { EnqueueIngestionResult } from "../../services/ingestion-enqueue.service.js";
 import { ingestionService } from "../../services/ingestion.service.js";
 import type {
   IngestCompanySourceResult,
@@ -24,6 +41,20 @@ const app = createApp();
 const companySourceId = "src_abc";
 const ingestionRunId = "run_1";
 const now = new Date("2026-06-02T12:00:00.000Z");
+
+function mockEnqueueResult(
+  overrides?: Partial<EnqueueIngestionResult>,
+): EnqueueIngestionResult {
+  return {
+    status: "queued",
+    queueName: "ingestion",
+    jobName: "ingest-company-source",
+    jobId: "job_1",
+    companySourceId,
+    triggeredBy: "api-enqueue",
+    ...overrides,
+  };
+}
 
 function mockIngestResult(
   overrides?: Partial<IngestCompanySourceResult>,
@@ -248,6 +279,131 @@ describe("POST /ingestion/sources/:companySourceId/run", () => {
       companySourceId,
       { triggeredBy: "manual" },
     );
+    errorSpy.mockRestore();
+  });
+});
+
+describe("POST /ingestion/sources/:companySourceId/enqueue", () => {
+  beforeEach(() => {
+    vi.mocked(ingestionEnqueueService.enqueueCompanySourceIngestion).mockReset();
+  });
+
+  it("returns 202 with queue metadata on success", async () => {
+    const payload = mockEnqueueResult();
+    vi.mocked(ingestionEnqueueService.enqueueCompanySourceIngestion).mockResolvedValue(
+      payload,
+    );
+
+    const response = await request(app).post(
+      `/ingestion/sources/${companySourceId}/enqueue`,
+    );
+
+    expect(response.status).toBe(202);
+    expect(response.body).toEqual(payload);
+    expect(ingestionEnqueueService.enqueueCompanySourceIngestion).toHaveBeenCalledWith(
+      companySourceId,
+      undefined,
+    );
+  });
+
+  it("passes a valid triggeredBy body override to the enqueue service", async () => {
+    const payload = mockEnqueueResult({ triggeredBy: "custom-trigger" });
+    vi.mocked(ingestionEnqueueService.enqueueCompanySourceIngestion).mockResolvedValue(
+      payload,
+    );
+
+    const response = await request(app)
+      .post(`/ingestion/sources/${companySourceId}/enqueue`)
+      .send({ triggeredBy: "custom-trigger" });
+
+    expect(response.status).toBe(202);
+    expect(response.body).toEqual(payload);
+    expect(ingestionEnqueueService.enqueueCompanySourceIngestion).toHaveBeenCalledWith(
+      companySourceId,
+      { triggeredBy: "custom-trigger" },
+    );
+  });
+
+  it("ignores invalid triggeredBy body values and uses the default", async () => {
+    const payload = mockEnqueueResult();
+    vi.mocked(ingestionEnqueueService.enqueueCompanySourceIngestion).mockResolvedValue(
+      payload,
+    );
+
+    const response = await request(app)
+      .post(`/ingestion/sources/${companySourceId}/enqueue`)
+      .send({ triggeredBy: 42 });
+
+    expect(response.status).toBe(202);
+    expect(ingestionEnqueueService.enqueueCompanySourceIngestion).toHaveBeenCalledWith(
+      companySourceId,
+      undefined,
+    );
+  });
+
+  it("returns 404 when the company source is not found", async () => {
+    vi.mocked(ingestionEnqueueService.enqueueCompanySourceIngestion).mockRejectedValue(
+      new IngestionServiceError(
+        "COMPANY_SOURCE_NOT_FOUND",
+        `Company source "${companySourceId}" was not found`,
+      ),
+    );
+
+    const response = await request(app).post(
+      `/ingestion/sources/${companySourceId}/enqueue`,
+    );
+
+    expect(response.status).toBe(404);
+    expect(response.body).toEqual({
+      error: `Company source "${companySourceId}" was not found`,
+    });
+  });
+
+  it("returns 409 when the company source is disabled", async () => {
+    vi.mocked(ingestionEnqueueService.enqueueCompanySourceIngestion).mockRejectedValue(
+      new IngestionServiceError(
+        "COMPANY_SOURCE_DISABLED",
+        `Company source "${companySourceId}" is disabled`,
+      ),
+    );
+
+    const response = await request(app).post(
+      `/ingestion/sources/${companySourceId}/enqueue`,
+    );
+
+    expect(response.status).toBe(409);
+    expect(response.body).toEqual({
+      error: `Company source "${companySourceId}" is disabled`,
+    });
+  });
+
+  it("returns 503 when the ingestion queue is unavailable", async () => {
+    vi.mocked(ingestionEnqueueService.enqueueCompanySourceIngestion).mockRejectedValue(
+      new IngestionEnqueueUnavailableError("Ingestion queue is unavailable"),
+    );
+
+    const response = await request(app).post(
+      `/ingestion/sources/${companySourceId}/enqueue`,
+    );
+
+    expect(response.status).toBe(503);
+    expect(response.body).toEqual({
+      error: "Ingestion queue is unavailable",
+    });
+  });
+
+  it("returns 500 with a generic error when the enqueue service throws unexpectedly", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(ingestionEnqueueService.enqueueCompanySourceIngestion).mockRejectedValue(
+      new Error("database unavailable"),
+    );
+
+    const response = await request(app).post(
+      `/ingestion/sources/${companySourceId}/enqueue`,
+    );
+
+    expect(response.status).toBe(500);
+    expect(response.body).toEqual({ error: "Internal server error" });
     errorSpy.mockRestore();
   });
 });

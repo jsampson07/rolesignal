@@ -35,25 +35,44 @@ From the repo root:
 pnpm --filter @rolesignal/worker dev
 ```
 
-## Enqueue a test job (local only)
+## Async ingestion via API + worker
 
-After seeding, note the Stripe `companySourceId` printed by `pnpm db:seed`. With the worker running in another terminal:
+After seeding, note a `companySourceId` printed by `pnpm db:seed`. Start the API and worker in separate terminals (Redis must be running):
 
 ```bash
-pnpm --filter @rolesignal/worker dev-enqueue -- <companySourceId>
+pnpm --filter @rolesignal/api dev
+pnpm --filter @rolesignal/worker dev
 ```
 
-Then verify the ingestion run:
+Enqueue ingestion asynchronously (returns immediately with queue metadata; the worker creates the ingestion run when it processes the job):
+
+```bash
+curl -s -X POST "http://localhost:4000/ingestion/sources/<companySourceId>/enqueue" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+Expect HTTP `202` with `jobId`, `queueName`, and `triggeredBy` (default `api-enqueue`). Watch the worker logs for `run=<ingestionRunId>`, then poll status:
 
 ```bash
 curl -s "http://localhost:4000/ingestion/runs/<ingestionRunId>"
 ```
 
-The manual API endpoint is unchanged and still runs ingestion synchronously:
+If Redis is down, the enqueue endpoint returns `503` with a clear error. The synchronous manual endpoint still works without Redis:
 
 ```bash
 curl -s -X POST "http://localhost:4000/ingestion/sources/<companySourceId>/run"
 ```
+
+## Enqueue a test job via CLI (local only)
+
+With the worker running in another terminal:
+
+```bash
+pnpm --filter @rolesignal/worker dev-enqueue -- <companySourceId>
+```
+
+This uses the same BullMQ queue as `POST /ingestion/sources/:companySourceId/enqueue`, with `triggeredBy: "dev-enqueue"`.
 
 ## Tests
 
