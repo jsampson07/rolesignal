@@ -6,4 +6,10 @@ export const companyRepository = {
       orderBy: { name: "asc" },
     });
   },
+
+  findById(id: string) {
+    return prisma.company.findUnique({
+      where: { id },
+    });
+  },
 };

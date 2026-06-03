@@ -17,4 +17,30 @@ export const companySourceRepository = {
       include: companyInclude,
     });
   },
+
+  findByCompanyProviderExternalId(params: {
+    companyId: string;
+    provider: string;
+    externalId: string;
+  }) {
+    return prisma.companySource.findUnique({
+      where: {
+        companyId_provider_externalId: {
+          companyId: params.companyId,
+          provider: params.provider,
+          externalId: params.externalId,
+        },
+      },
+    });
+  },
+
+  createCompanySource(data: {
+    companyId: string;
+    provider: string;
+    externalId: string;
+    displayName: string | null;
+    enabled: boolean;
+  }) {
+    return prisma.companySource.create({ data });
+  },
 };

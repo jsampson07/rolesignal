@@ -1,8 +1,11 @@
 import { Router } from "express";
 
 import { companyService } from "../services/company.service.js";
+import { companySourcesRouter } from "./company-sources.routes.js";
 
 const companiesRouter = Router();
+
+companiesRouter.use("/:companyId/sources", companySourcesRouter);
 
 companiesRouter.get("/", async (_req, res) => {
   try {

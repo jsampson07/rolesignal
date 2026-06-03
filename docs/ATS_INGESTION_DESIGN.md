@@ -243,7 +243,15 @@ Introduce a **`CompanySource`** model (name aligns with ROADMAP `company_sources
 - One company may have **multiple sources** in the future (e.g. Greenhouse + Lever); MVP can assume **one active source per company**.
 - Validate `externalId` with Zod per provider before save.
 - **No secrets** in MVP Greenhouse public board API; store only board token slug.
-- CRUD: API routes `POST/GET/PATCH /companies/:slug/sources` (or `/company-sources`) in a later PR; not required for connector skeleton.
+- Full source CRUD (`GET/PATCH`, slug-based routes) remains a later follow-up.
+
+**Greenhouse source registration (implemented):**
+
+- `POST /companies/:companyId/sources/register` with body `{ "input": "<board token or Greenhouse URL>" }`.
+- Parses bare board tokens, `boards.greenhouse.io/{token}` URLs, and `boards-api.greenhouse.io/v1/boards/{token}/jobs` URLs.
+- Validates that the company exists; creates or reuses a row keyed by `(companyId, provider, externalId)`.
+- Returns `outcome: "created" | "reused"` plus source fields. Reuse does not mutate `enabled`, `displayName`, or `lastSuccessfulRunAt`.
+- Does not trigger ingestion automatically; use existing ingestion endpoints with the returned `id`.
 
 **Linking companies:**
 
