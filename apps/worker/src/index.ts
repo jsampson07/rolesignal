@@ -1,8 +1,14 @@
 import "./env.js";
 
 import { createIngestionWorker } from "./create-ingestion-worker.js";
+import {
+  parseIngestionSchedulerConfig,
+  startScheduledIngestion,
+  type ScheduledIngestionHandle,
+} from "./scheduled-ingestion.js";
 
 const redisUrl = process.env.REDIS_URL ?? "redis://localhost:6379";
+const schedulerConfig = parseIngestionSchedulerConfig(process.env);
 
 console.log("[worker] starting ingestion worker");
 console.log(`[worker] redis url: ${redisUrl}`);
@@ -11,6 +17,19 @@ console.log(
 );
 
 const worker = createIngestionWorker(redisUrl);
+
+let schedulerHandle: ScheduledIngestionHandle | null = null;
+
+if (schedulerConfig.enabled) {
+  schedulerHandle = startScheduledIngestion({
+    redisUrl,
+    config: schedulerConfig,
+  });
+} else {
+  console.log(
+    "[worker] scheduled ingestion disabled (set INGESTION_SCHEDULER_ENABLED=true to enable)",
+  );
+}
 
 worker.on("completed", (job) => {
   console.log(`[worker] job ${job.id} completed (${job.name})`);
@@ -29,6 +48,9 @@ worker.on("error", (error) => {
 
 async function shutdown(signal: string): Promise<void> {
   console.log(`[worker] received ${signal}, shutting down...`);
+  if (schedulerHandle !== null) {
+    await schedulerHandle.stop();
+  }
   await worker.close();
   process.exit(0);
 }

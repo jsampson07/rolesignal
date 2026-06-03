@@ -1,6 +1,6 @@
 # Ingestion worker
 
-Background BullMQ consumer for company-source ingestion jobs. This app does **not** start the Express API or HTTP server. It imports only `@rolesignal/api/ingestion` (the ingestion service layer).
+Background BullMQ consumer for company-source ingestion jobs. This app does **not** start the Express API or HTTP server. It imports `@rolesignal/api/ingestion` (ingestion service) and, when scheduled ingestion is enabled, `@rolesignal/api/repositories` (enabled company sources).
 
 ## Prerequisites
 
@@ -34,6 +34,35 @@ From the repo root:
 ```bash
 pnpm --filter @rolesignal/worker dev
 ```
+
+Scheduled ingestion is **opt-in**. Root `pnpm dev` does not enqueue periodic jobs unless you explicitly set `INGESTION_SCHEDULER_ENABLED=true` in `.env` or the shell environment.
+
+## Scheduled ingestion (opt-in)
+
+The worker can periodically enqueue ingestion jobs for all enabled `CompanySource` records. Jobs use `triggeredBy: "scheduled"` and are processed by the same BullMQ worker as manual/API enqueue jobs.
+
+Environment variables (see root `.env.example`):
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `INGESTION_SCHEDULER_ENABLED` | `false` | Set to `true` to enable the scheduler |
+| `INGESTION_SCHEDULER_INTERVAL_MS` | `3600000` (1 hour) | Tick interval in milliseconds (minimum `60000`) |
+
+Example local test with a 1-minute interval:
+
+```bash
+INGESTION_SCHEDULER_ENABLED=true \
+INGESTION_SCHEDULER_INTERVAL_MS=60000 \
+pnpm --filter @rolesignal/worker dev
+```
+
+Watch worker logs for `[scheduler]` lines and completed ingestion runs. Poll run status via the API:
+
+```bash
+curl -s "http://localhost:4000/ingestion/sources/<companySourceId>/runs"
+```
+
+Invalid or sub-minimum interval values fall back to the default with a warning. Scheduler ticks do not overlap: if a tick is still running when the next interval fires, that interval is skipped.
 
 ## Async ingestion via API + worker
 
