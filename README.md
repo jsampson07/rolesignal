@@ -159,6 +159,32 @@ List open seeded jobs with nested company summary.
 }
 ```
 
+### `POST /companies/:companyId/sources/register`
+
+Register or reuse a Greenhouse `CompanySource` for an existing company. Accepts a bare board token (for example, `stripe`) or a recognized Greenhouse board/API URL. Does not run ingestion.
+
+**Request body:**
+
+```json
+{ "input": "https://boards.greenhouse.io/stripe" }
+```
+
+**Response `200`:**
+
+```json
+{
+  "id": "...",
+  "companyId": "...",
+  "provider": "greenhouse",
+  "externalId": "stripe",
+  "displayName": "Stripe Greenhouse board",
+  "enabled": true,
+  "outcome": "created"
+}
+```
+
+`outcome` is `"reused"` when a matching source already exists for the company.
+
 ### `GET /search?query=...&companySlugs=...`
 
 Rank open jobs against a natural-language query. Optionally limit results to selected companies.
