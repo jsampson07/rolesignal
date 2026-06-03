@@ -17,6 +17,7 @@ import {
 } from "../repositories/job-ingestion.repository.js";
 import { rawJobPostRepository } from "../repositories/raw-job-post.repository.js";
 import { normalizeIngestedJobTaxonomy } from "../job-taxonomy/normalize-ingested-job-taxonomy.js";
+import { JOB_STATUS_OPEN } from "../types/job-status.js";
 import {
   IngestionFailedError,
   IngestionServiceError,
@@ -33,7 +34,7 @@ export type IngestCompanySourceResult = {
   jobsFetched: number;
   jobsCreated: number;
   jobsUpdated: number;
-  jobsClosed: 0;
+  jobsClosed: number;
 };
 
 export const DEFAULT_INGESTION_RUN_LIST_LIMIT = 20;
@@ -190,7 +191,7 @@ function mapNormalizedJobToUpsertInput(
     roleFamily: taxonomy.roleFamily,
     seniority: taxonomy.seniority,
     employmentType,
-    status: "open",
+    status: JOB_STATUS_OPEN,
     lastSeenAt,
   };
 }
@@ -476,7 +477,11 @@ export const ingestionService = {
 
       const lastSeenAt = fetchResult.fetchedAt;
 
+      const seenExternalJobIds: string[] = [];
+
       for (const job of fetchResult.jobs) {
+        seenExternalJobIds.push(job.externalJobId);
+
         const existing = await jobIngestionRepository.findJobByExternalIdentity(
           source.id,
           job.externalJobId,
@@ -493,12 +498,18 @@ export const ingestionService = {
         }
       }
 
+      const jobsClosed = await jobIngestionRepository.closeOpenJobsNotInFetch({
+        companySourceId: source.id,
+        seenExternalJobIds,
+        closedAt: lastSeenAt,
+      });
+
       await ingestionRunRepository.markIngestionRunSucceeded({
         id: run.id,
         jobsFetched,
         jobsCreated,
         jobsUpdated,
-        jobsClosed: 0,
+        jobsClosed,
       });
 
       return {
@@ -507,7 +518,7 @@ export const ingestionService = {
         jobsFetched,
         jobsCreated,
         jobsUpdated,
-        jobsClosed: 0,
+        jobsClosed,
       };
     } catch (error) {
       if (error instanceof IngestionFailedError) {

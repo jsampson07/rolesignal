@@ -33,6 +33,7 @@ function mockJobWithCompany(overrides: {
     seniority: overrides.seniority,
     employmentType: "full_time",
     status: "open",
+    closedAt: null,
     firstSeenAt: now,
     lastSeenAt: now,
     createdAt: now,

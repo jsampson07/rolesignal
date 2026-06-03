@@ -1,4 +1,5 @@
 import { prisma } from "../db/prisma.js";
+import { JOB_STATUS_OPEN } from "../types/job-status.js";
 
 export const jobRepository = {
   findAllWithCompany() {
@@ -13,7 +14,7 @@ export const jobRepository = {
 
     return prisma.job.findMany({
       where: {
-        status: "open",
+        status: JOB_STATUS_OPEN,
         ...(companySlugs && companySlugs.length > 0
           ? { company: { slug: { in: companySlugs } } }
           : {}),
