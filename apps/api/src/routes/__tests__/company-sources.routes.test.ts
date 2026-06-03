@@ -7,13 +7,47 @@ vi.mock("../../services/company-source-registration.service.js", () => ({
   },
 }));
 
+vi.mock("../../services/company-source-management.service.js", () => ({
+  companySourceManagementService: {
+    listCompanySources: vi.fn(),
+    getCompanySource: vi.fn(),
+    updateCompanySource: vi.fn(),
+  },
+  parseUpdateCompanySourceBody: vi.fn(),
+}));
+
 import { createApp } from "../../app.js";
+import { CompanySourceManagementError } from "../../services/company-source-management.errors.js";
+import {
+  companySourceManagementService,
+  parseUpdateCompanySourceBody,
+} from "../../services/company-source-management.service.js";
+import type { CompanySourceResponse } from "../../types/company-source.types.js";
 import { CompanySourceRegistrationError } from "../../services/company-source-registration.errors.js";
 import { companySourceRegistrationService } from "../../services/company-source-registration.service.js";
 import type { RegisterCompanySourceResult } from "../../services/company-source-registration.service.js";
 
 const app = createApp();
 const companyId = "company_stripe";
+const sourceId = "src_abc";
+const now = new Date("2026-06-02T12:00:00.000Z");
+
+function mockCompanySourceResponse(
+  overrides?: Partial<CompanySourceResponse>,
+): CompanySourceResponse {
+  return {
+    id: sourceId,
+    companyId,
+    provider: "greenhouse",
+    externalId: "stripe",
+    displayName: "Stripe Greenhouse board",
+    enabled: true,
+    lastSuccessfulRunAt: now,
+    createdAt: now,
+    updatedAt: now,
+    ...overrides,
+  };
+}
 
 function mockRegisterResult(
   overrides?: Partial<RegisterCompanySourceResult>,
@@ -133,6 +167,165 @@ describe("POST /companies/:companyId/sources/register", () => {
     const response = await request(app)
       .post(`/companies/${companyId}/sources/register`)
       .send({ input: "stripe" });
+
+    expect(response.status).toBe(500);
+    expect(response.body).toEqual({ error: "Internal server error" });
+    errorSpy.mockRestore();
+  });
+});
+
+describe("GET /companies/:companyId/sources", () => {
+  beforeEach(() => {
+    vi.mocked(companySourceManagementService.listCompanySources).mockReset();
+  });
+
+  it("returns 200 with sources on success", async () => {
+    const source = mockCompanySourceResponse();
+    vi.mocked(companySourceManagementService.listCompanySources).mockResolvedValue([source]);
+
+    const response = await request(app).get(`/companies/${companyId}/sources`);
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({
+      sources: [JSON.parse(JSON.stringify(source))],
+    });
+    expect(companySourceManagementService.listCompanySources).toHaveBeenCalledWith(companyId);
+  });
+
+  it("returns 404 when the company is not found", async () => {
+    vi.mocked(companySourceManagementService.listCompanySources).mockRejectedValue(
+      new CompanySourceManagementError(
+        "COMPANY_NOT_FOUND",
+        `Company "${companyId}" was not found`,
+      ),
+    );
+
+    const response = await request(app).get(`/companies/${companyId}/sources`);
+
+    expect(response.status).toBe(404);
+    expect(response.body).toEqual({
+      error: `Company "${companyId}" was not found`,
+    });
+  });
+
+  it("returns 500 when the service throws unexpectedly", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(companySourceManagementService.listCompanySources).mockRejectedValue(
+      new Error("database unavailable"),
+    );
+
+    const response = await request(app).get(`/companies/${companyId}/sources`);
+
+    expect(response.status).toBe(500);
+    expect(response.body).toEqual({ error: "Internal server error" });
+    errorSpy.mockRestore();
+  });
+});
+
+describe("GET /companies/:companyId/sources/:sourceId", () => {
+  beforeEach(() => {
+    vi.mocked(companySourceManagementService.getCompanySource).mockReset();
+  });
+
+  it("returns 200 with the source on success", async () => {
+    const source = mockCompanySourceResponse();
+    vi.mocked(companySourceManagementService.getCompanySource).mockResolvedValue(source);
+
+    const response = await request(app).get(`/companies/${companyId}/sources/${sourceId}`);
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual(JSON.parse(JSON.stringify(source)));
+    expect(companySourceManagementService.getCompanySource).toHaveBeenCalledWith(
+      companyId,
+      sourceId,
+    );
+  });
+
+  it("returns 404 when the source is not found", async () => {
+    vi.mocked(companySourceManagementService.getCompanySource).mockRejectedValue(
+      new CompanySourceManagementError(
+        "COMPANY_SOURCE_NOT_FOUND",
+        `Company source "${sourceId}" was not found`,
+      ),
+    );
+
+    const response = await request(app).get(`/companies/${companyId}/sources/${sourceId}`);
+
+    expect(response.status).toBe(404);
+    expect(response.body).toEqual({
+      error: `Company source "${sourceId}" was not found`,
+    });
+  });
+});
+
+describe("PATCH /companies/:companyId/sources/:sourceId", () => {
+  beforeEach(() => {
+    vi.mocked(parseUpdateCompanySourceBody).mockReset();
+    vi.mocked(companySourceManagementService.updateCompanySource).mockReset();
+  });
+
+  it("returns 200 with the updated source on success", async () => {
+    const source = mockCompanySourceResponse({ enabled: false });
+    vi.mocked(parseUpdateCompanySourceBody).mockReturnValue({ enabled: false });
+    vi.mocked(companySourceManagementService.updateCompanySource).mockResolvedValue(source);
+
+    const response = await request(app)
+      .patch(`/companies/${companyId}/sources/${sourceId}`)
+      .send({ enabled: false });
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual(JSON.parse(JSON.stringify(source)));
+    expect(companySourceManagementService.updateCompanySource).toHaveBeenCalledWith(
+      companyId,
+      sourceId,
+      { enabled: false },
+    );
+  });
+
+  it("returns 400 when the request body has no editable fields", async () => {
+    vi.mocked(parseUpdateCompanySourceBody).mockReturnValue(null);
+
+    const response = await request(app)
+      .patch(`/companies/${companyId}/sources/${sourceId}`)
+      .send({});
+
+    expect(response.status).toBe(400);
+    expect(response.body).toEqual({
+      error:
+        'Request body must include at least one of "enabled" (boolean) or "displayName" (string or null)',
+    });
+    expect(companySourceManagementService.updateCompanySource).not.toHaveBeenCalled();
+  });
+
+  it("returns 404 when the source is not found", async () => {
+    vi.mocked(parseUpdateCompanySourceBody).mockReturnValue({ enabled: false });
+    vi.mocked(companySourceManagementService.updateCompanySource).mockRejectedValue(
+      new CompanySourceManagementError(
+        "COMPANY_SOURCE_NOT_FOUND",
+        `Company source "${sourceId}" was not found`,
+      ),
+    );
+
+    const response = await request(app)
+      .patch(`/companies/${companyId}/sources/${sourceId}`)
+      .send({ enabled: false });
+
+    expect(response.status).toBe(404);
+    expect(response.body).toEqual({
+      error: `Company source "${sourceId}" was not found`,
+    });
+  });
+
+  it("returns 500 when the service throws unexpectedly", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(parseUpdateCompanySourceBody).mockReturnValue({ enabled: false });
+    vi.mocked(companySourceManagementService.updateCompanySource).mockRejectedValue(
+      new Error("database unavailable"),
+    );
+
+    const response = await request(app)
+      .patch(`/companies/${companyId}/sources/${sourceId}`)
+      .send({ enabled: false });
 
     expect(response.status).toBe(500);
     expect(response.body).toEqual({ error: "Internal server error" });
