@@ -36,6 +36,53 @@ export type IngestCompanySourceResult = {
   jobsClosed: 0;
 };
 
+export const DEFAULT_INGESTION_RUN_LIST_LIMIT = 20;
+export const MAX_INGESTION_RUN_LIST_LIMIT = 100;
+
+export type IngestionRunListConnectorErrorSummary = {
+  id: string;
+  code: string;
+  message: string;
+  retryable: boolean;
+  createdAt: Date;
+};
+
+export type IngestionRunListItem = {
+  id: string;
+  status: string;
+  triggeredBy: string;
+  startedAt: Date;
+  finishedAt: Date | null;
+  jobsFetched: number;
+  jobsCreated: number;
+  jobsUpdated: number;
+  jobsClosed: number;
+  errorMessage: string | null;
+  connectorErrors: IngestionRunListConnectorErrorSummary[];
+};
+
+export type ListIngestionRunsForCompanySourceResult = {
+  companySourceId: string;
+  runs: IngestionRunListItem[];
+};
+
+export type ListIngestionRunsForCompanySourceOptions = {
+  limit?: unknown;
+};
+
+export function resolveIngestionRunListLimit(limit?: unknown): number {
+  if (limit === undefined) {
+    return DEFAULT_INGESTION_RUN_LIST_LIMIT;
+  }
+
+  const parsed = typeof limit === "number" ? limit : Number(limit);
+  if (!Number.isInteger(parsed) || parsed <= 0) {
+    return DEFAULT_INGESTION_RUN_LIST_LIMIT;
+  }
+
+  return Math.min(parsed, MAX_INGESTION_RUN_LIST_LIMIT);
+}
+
 export type IngestionRunStatusResponse = {
   id: string;
   status: string;
@@ -241,6 +288,46 @@ async function failIngestionRun(
   throw new IngestionFailedError(ingestionRunId, fields.message);
 }
 
+function toIngestionRunListItem(run: {
+  id: string;
+  status: string;
+  triggeredBy: string;
+  startedAt: Date;
+  finishedAt: Date | null;
+  jobsFetched: number;
+  jobsCreated: number;
+  jobsUpdated: number;
+  jobsClosed: number;
+  errorMessage: string | null;
+  connectorErrors: Array<{
+    id: string;
+    code: string;
+    message: string;
+    retryable: boolean;
+    createdAt: Date;
+  }>;
+}): IngestionRunListItem {
+  return {
+    id: run.id,
+    status: run.status,
+    triggeredBy: run.triggeredBy,
+    startedAt: run.startedAt,
+    finishedAt: run.finishedAt,
+    jobsFetched: run.jobsFetched,
+    jobsCreated: run.jobsCreated,
+    jobsUpdated: run.jobsUpdated,
+    jobsClosed: run.jobsClosed,
+    errorMessage: run.errorMessage,
+    connectorErrors: run.connectorErrors.map((error) => ({
+      id: error.id,
+      code: error.code,
+      message: error.message,
+      retryable: error.retryable,
+      createdAt: error.createdAt,
+    })),
+  };
+}
+
 function toIngestionRunStatusResponse(run: {
   id: string;
   status: string;
@@ -319,6 +406,30 @@ export const ingestionService = {
     }
 
     return toIngestionRunStatusResponse(run);
+  },
+
+  async listIngestionRunsForCompanySource(
+    companySourceId: string,
+    options?: ListIngestionRunsForCompanySourceOptions,
+  ): Promise<ListIngestionRunsForCompanySourceResult> {
+    const source = await companySourceRepository.getCompanySourceById(companySourceId);
+    if (source === null) {
+      throw new IngestionServiceError(
+        "COMPANY_SOURCE_NOT_FOUND",
+        `Company source "${companySourceId}" was not found`,
+      );
+    }
+
+    const limit = resolveIngestionRunListLimit(options?.limit);
+    const runs = await ingestionRunRepository.listIngestionRunsByCompanySourceId({
+      companySourceId: source.id,
+      limit,
+    });
+
+    return {
+      companySourceId: source.id,
+      runs: runs.map(toIngestionRunListItem),
+    };
   },
 
   async ingestCompanySource(

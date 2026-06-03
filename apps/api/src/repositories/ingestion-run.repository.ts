@@ -28,7 +28,25 @@ const ingestionRunDetailInclude = {
   connectorErrors: { orderBy: { createdAt: "asc" as const } },
 } as const;
 
+const ingestionRunListInclude = {
+  connectorErrors: { orderBy: { createdAt: "asc" as const } },
+} as const;
+
+export type ListIngestionRunsByCompanySourceIdInput = {
+  companySourceId: string;
+  limit: number;
+};
+
 export const ingestionRunRepository = {
+  listIngestionRunsByCompanySourceId(input: ListIngestionRunsByCompanySourceIdInput) {
+    return prisma.ingestionRun.findMany({
+      where: { companySourceId: input.companySourceId },
+      orderBy: { startedAt: "desc" },
+      take: input.limit,
+      include: ingestionRunListInclude,
+    });
+  },
+
   getIngestionRunById(id: string) {
     return prisma.ingestionRun.findUnique({
       where: { id },

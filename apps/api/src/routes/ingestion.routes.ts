@@ -26,6 +26,32 @@ function parseTriggeredBy(body: unknown): string | undefined {
 
 const ingestionRouter = Router();
 
+ingestionRouter.get("/sources/:companySourceId/runs", async (req, res) => {
+  const { companySourceId } = req.params;
+
+  try {
+    const result = await ingestionService.listIngestionRunsForCompanySource(
+      companySourceId,
+      { limit: req.query.limit },
+    );
+    res.status(200).json(result);
+  } catch (error) {
+    if (
+      error instanceof IngestionServiceError &&
+      error.code === "COMPANY_SOURCE_NOT_FOUND"
+    ) {
+      res.status(404).json({ error: error.message });
+      return;
+    }
+
+    console.error(
+      `GET /ingestion/sources/${companySourceId}/runs failed:`,
+      error,
+    );
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
 ingestionRouter.get("/runs/:ingestionRunId", async (req, res) => {
   const { ingestionRunId } = req.params;
 
