@@ -13,3 +13,9 @@ export type CompanySummary = {
   slug: string;
   websiteUrl: string | null;
 };
+
+export type CreateCompanyInput = {
+  name: string;
+  slug?: string;
+  websiteUrl?: string | null;
+};

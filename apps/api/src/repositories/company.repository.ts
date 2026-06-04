@@ -12,4 +12,20 @@ export const companyRepository = {
       where: { id },
     });
   },
+
+  findBySlug(slug: string) {
+    return prisma.company.findUnique({
+      where: { slug },
+    });
+  },
+
+  create(data: { name: string; slug: string; websiteUrl?: string | null }) {
+    return prisma.company.create({
+      data: {
+        name: data.name,
+        slug: data.slug,
+        websiteUrl: data.websiteUrl ?? null,
+      },
+    });
+  },
 };

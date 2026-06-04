@@ -1,11 +1,77 @@
 import { Router } from "express";
 
 import { companyService } from "../services/company.service.js";
+import { CompanyError } from "../services/company.errors.js";
+import type { CreateCompanyInput } from "../types/company.types.js";
 import { companySourcesRouter } from "./company-sources.routes.js";
 
 const companiesRouter = Router();
 
 companiesRouter.use("/:companyId/sources", companySourcesRouter);
+
+function parseCreateCompanyBody(body: unknown): CreateCompanyInput | null {
+  if (body === null || typeof body !== "object") {
+    return null;
+  }
+
+  const record = body as {
+    name?: unknown;
+    slug?: unknown;
+    websiteUrl?: unknown;
+  };
+
+  if (typeof record.name !== "string") {
+    return null;
+  }
+
+  const name = record.name.trim();
+  if (name.length === 0) {
+    return null;
+  }
+
+  const parsed: CreateCompanyInput = { name };
+
+  if (record.slug !== undefined) {
+    if (typeof record.slug !== "string") {
+      return null;
+    }
+
+    const slug = record.slug.trim();
+    if (slug.length > 0) {
+      parsed.slug = slug;
+    }
+  }
+
+  if (record.websiteUrl !== undefined) {
+    if (record.websiteUrl === null) {
+      parsed.websiteUrl = null;
+    } else if (typeof record.websiteUrl === "string") {
+      const websiteUrl = record.websiteUrl.trim();
+      parsed.websiteUrl = websiteUrl.length > 0 ? websiteUrl : null;
+    } else {
+      return null;
+    }
+  }
+
+  return parsed;
+}
+
+function respondToCompanyError(error: unknown, res: import("express").Response): void {
+  if (error instanceof CompanyError) {
+    if (error.code === "INVALID_INPUT") {
+      res.status(400).json({ error: error.message });
+      return;
+    }
+
+    if (error.code === "DUPLICATE_SLUG") {
+      res.status(409).json({ error: error.message });
+      return;
+    }
+  }
+
+  console.error("POST /companies failed:", error);
+  res.status(500).json({ error: "Internal server error" });
+}
 
 companiesRouter.get("/", async (_req, res) => {
   try {
@@ -14,6 +80,24 @@ companiesRouter.get("/", async (_req, res) => {
   } catch (error) {
     console.error("GET /companies failed:", error);
     res.status(500).json({ error: "Internal server error" });
+  }
+});
+
+companiesRouter.post("/", async (req, res) => {
+  const body = parseCreateCompanyBody(req.body);
+
+  if (body === null) {
+    res.status(400).json({
+      error: 'Request body must include a non-empty "name" string',
+    });
+    return;
+  }
+
+  try {
+    const company = await companyService.createCompany(body);
+    res.status(201).json({ company });
+  } catch (error) {
+    respondToCompanyError(error, res);
   }
 });
 
