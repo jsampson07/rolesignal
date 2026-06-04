@@ -59,3 +59,17 @@ export type CompanyResponse = {
 export type CompaniesResponse = {
   companies: CompanyResponse[];
 };
+
+export type CreateCompanyRequest = {
+  name: string;
+  slug?: string;
+  websiteUrl?: string | null;
+};
+
+export type CreateCompanyResponse = {
+  company: CompanyResponse;
+};
+
+export type ApiErrorResponse = {
+  error: string;
+};

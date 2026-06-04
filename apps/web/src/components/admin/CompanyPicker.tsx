@@ -28,7 +28,7 @@ export function CompanyPicker({
       ) : null}
 
       {!isLoading && !errorMessage && companies.length === 0 ? (
-        <p className="admin-panel__message">No companies available.</p>
+        <p className="admin-panel__message">No companies yet. Create one below.</p>
       ) : null}
 
       {!isLoading && !errorMessage && companies.length > 0 ? (
