@@ -73,7 +73,8 @@ companySourcesRouter.post<{ companyId: string }>("/register", async (req, res) =
 
       if (
         error.code === "INVALID_SOURCE_INPUT" ||
-        error.code === "UNSUPPORTED_PROVIDER"
+        error.code === "UNSUPPORTED_PROVIDER" ||
+        error.code === "SOURCE_VERIFICATION_FAILED"
       ) {
         res.status(400).json({ error: error.message });
         return;

@@ -1,7 +1,11 @@
 export type CompanySourceRegistrationErrorCode =
   | "COMPANY_NOT_FOUND"
   | "INVALID_SOURCE_INPUT"
-  | "UNSUPPORTED_PROVIDER";
+  | "UNSUPPORTED_PROVIDER"
+  | "SOURCE_VERIFICATION_FAILED";
+
+export const GREENHOUSE_SOURCE_VERIFICATION_ERROR_MESSAGE =
+  "Unable to verify this Greenhouse source. Please check the board token or URL.";
 
 export class CompanySourceRegistrationError extends Error {
   readonly code: CompanySourceRegistrationErrorCode;

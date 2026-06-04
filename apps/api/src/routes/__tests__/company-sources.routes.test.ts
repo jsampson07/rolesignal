@@ -140,6 +140,24 @@ describe("POST /companies/:companyId/sources/register", () => {
     });
   });
 
+  it("returns 400 when Greenhouse source verification fails", async () => {
+    vi.mocked(companySourceRegistrationService.registerGreenhouseSource).mockRejectedValue(
+      new CompanySourceRegistrationError(
+        "SOURCE_VERIFICATION_FAILED",
+        "Unable to verify this Greenhouse source. Please check the board token or URL.",
+      ),
+    );
+
+    const response = await request(app)
+      .post(`/companies/${companyId}/sources/register`)
+      .send({ input: "nonexistentboardxyz123" });
+
+    expect(response.status).toBe(400);
+    expect(response.body).toEqual({
+      error: "Unable to verify this Greenhouse source. Please check the board token or URL.",
+    });
+  });
+
   it("returns 400 for unsupported provider input", async () => {
     vi.mocked(companySourceRegistrationService.registerGreenhouseSource).mockRejectedValue(
       new CompanySourceRegistrationError(

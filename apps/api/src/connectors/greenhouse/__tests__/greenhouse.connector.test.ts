@@ -6,6 +6,7 @@ import fixture from "../__fixtures__/jobs-list.json" with { type: "json" };
 import {
   createGreenhouseConnector,
   validateGreenhouseConfig,
+  verifyGreenhouseBoard,
 } from "../greenhouse.connector.js";
 
 const validConfig: CompanySourceConfig = {
@@ -131,6 +132,61 @@ describe("createGreenhouseConnector.fetchJobs", () => {
     const connector = createGreenhouseConnector({ fetchFn });
 
     await expect(connector.fetchJobs(validConfig)).rejects.toMatchObject({
+      name: "AtsConnectorError",
+      code: "PARSE_ERROR",
+      retryable: false,
+    });
+  });
+});
+
+describe("verifyGreenhouseBoard", () => {
+  it("accepts a valid jobs list response without mapping jobs", async () => {
+    const fetchFn = vi.fn().mockResolvedValue(mockFetchResponse(fixture));
+    await expect(verifyGreenhouseBoard("exampleco", { fetchFn })).resolves.toBeUndefined();
+    expect(fetchFn).toHaveBeenCalledWith(
+      "https://boards-api.greenhouse.io/v1/boards/exampleco/jobs?content=true",
+      {
+        method: "GET",
+        headers: {
+          Accept: "application/json",
+        },
+      },
+    );
+  });
+
+  it("accepts an empty jobs array (e.g. boards like test that return 200 with no postings)", async () => {
+    const fetchFn = vi
+      .fn()
+      .mockResolvedValue(mockFetchResponse({ jobs: [], meta: { total: 0 } }));
+    await expect(verifyGreenhouseBoard("test", { fetchFn })).resolves.toBeUndefined();
+  });
+
+  it("rejects HTTP 404 responses for nonexistent boards", async () => {
+    const fetchFn = vi
+      .fn()
+      .mockResolvedValue(mockFetchResponse({ status: 404, error: "Job not found" }, 404));
+
+    await expect(verifyGreenhouseBoard("nonexistentboardxyz123", { fetchFn })).rejects.toMatchObject({
+      name: "AtsConnectorError",
+      code: "HTTP_404",
+      retryable: false,
+    });
+  });
+
+  it("rejects network failures", async () => {
+    const fetchFn = vi.fn().mockRejectedValue(new Error("connection reset"));
+
+    await expect(verifyGreenhouseBoard("exampleco", { fetchFn })).rejects.toMatchObject({
+      name: "AtsConnectorError",
+      code: "NETWORK_ERROR",
+      retryable: true,
+    });
+  });
+
+  it("rejects responses without a jobs array", async () => {
+    const fetchFn = vi.fn().mockResolvedValue(mockFetchResponse({ jobs: "bad" }));
+
+    await expect(verifyGreenhouseBoard("exampleco", { fetchFn })).rejects.toMatchObject({
       name: "AtsConnectorError",
       code: "PARSE_ERROR",
       retryable: false,

@@ -83,11 +83,11 @@ function isRetryableHttpStatus(status: number): boolean {
   return status === 429 || status === 502 || status === 503;
 }
 
-async function fetchGreenhouseJobsList(
-  source: CompanySourceConfig,
+async function fetchGreenhouseJobsListByExternalId(
+  externalId: string,
   fetchFn: FetchFn,
 ): Promise<GreenhouseJobsListResponse> {
-  const url = buildGreenhouseJobsUrl(source.externalId);
+  const url = buildGreenhouseJobsUrl(externalId);
 
   let response: Response;
   try {
@@ -100,7 +100,7 @@ async function fetchGreenhouseJobsList(
   } catch (error) {
     throw new AtsConnectorError({
       code: "NETWORK_ERROR",
-      message: `Failed to fetch Greenhouse jobs for board "${source.externalId}"`,
+      message: `Failed to fetch Greenhouse jobs for board "${externalId}"`,
       retryable: true,
       cause: error,
     });
@@ -109,7 +109,7 @@ async function fetchGreenhouseJobsList(
   if (!response.ok) {
     throw new AtsConnectorError({
       code: `HTTP_${response.status}`,
-      message: `Greenhouse jobs request failed with status ${response.status} for board "${source.externalId}"`,
+      message: `Greenhouse jobs request failed with status ${response.status} for board "${externalId}"`,
       retryable: isRetryableHttpStatus(response.status),
     });
   }
@@ -135,6 +135,22 @@ async function fetchGreenhouseJobsList(
   }
 
   return payload as GreenhouseJobsListResponse;
+}
+
+/** Lightweight board check for source registration; does not map jobs or persist data. */
+export async function verifyGreenhouseBoard(
+  externalId: string,
+  deps?: { fetchFn?: FetchFn },
+): Promise<void> {
+  const fetchFn = deps?.fetchFn ?? globalThis.fetch.bind(globalThis);
+  await fetchGreenhouseJobsListByExternalId(externalId, fetchFn);
+}
+
+async function fetchGreenhouseJobsList(
+  source: CompanySourceConfig,
+  fetchFn: FetchFn,
+): Promise<GreenhouseJobsListResponse> {
+  return fetchGreenhouseJobsListByExternalId(source.externalId, fetchFn);
 }
 
 async function fetchJobsWithFetchFn(

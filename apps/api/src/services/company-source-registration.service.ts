@@ -1,8 +1,13 @@
+import { AtsConnectorError } from "../connectors/errors.js";
+import { verifyGreenhouseBoard } from "../connectors/greenhouse/greenhouse.connector.js";
 import { companyRepository } from "../repositories/company.repository.js";
 import { companySourceRepository } from "../repositories/company-source.repository.js";
 import { parseGreenhouseSourceInput } from "../source-discovery/greenhouse-source-input.js";
 import { InvalidGreenhouseSourceInputError } from "../source-discovery/greenhouse-source-input.errors.js";
-import { CompanySourceRegistrationError } from "./company-source-registration.errors.js";
+import {
+  CompanySourceRegistrationError,
+  GREENHOUSE_SOURCE_VERIFICATION_ERROR_MESSAGE,
+} from "./company-source-registration.errors.js";
 
 export type RegisterCompanySourceInput = {
   companyId: string;
@@ -83,6 +88,19 @@ export const companySourceRegistrationService = {
 
     if (existing !== null) {
       return toRegistrationResult(existing, "reused");
+    }
+
+    try {
+      await verifyGreenhouseBoard(parsed.externalId);
+    } catch (error) {
+      if (error instanceof AtsConnectorError) {
+        throw new CompanySourceRegistrationError(
+          "SOURCE_VERIFICATION_FAILED",
+          GREENHOUSE_SOURCE_VERIFICATION_ERROR_MESSAGE,
+        );
+      }
+
+      throw error;
     }
 
     const created = await companySourceRepository.createCompanySource({

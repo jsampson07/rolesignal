@@ -13,9 +13,15 @@ vi.mock("../../repositories/company-source.repository.js", () => ({
   },
 }));
 
+vi.mock("../../connectors/greenhouse/greenhouse.connector.js", () => ({
+  verifyGreenhouseBoard: vi.fn(),
+}));
+
+import { AtsConnectorError } from "../../connectors/errors.js";
+import { verifyGreenhouseBoard } from "../../connectors/greenhouse/greenhouse.connector.js";
 import { companyRepository } from "../../repositories/company.repository.js";
 import { companySourceRepository } from "../../repositories/company-source.repository.js";
-import { CompanySourceRegistrationError } from "../company-source-registration.errors.js";
+import { GREENHOUSE_SOURCE_VERIFICATION_ERROR_MESSAGE } from "../company-source-registration.errors.js";
 import { companySourceRegistrationService } from "../company-source-registration.service.js";
 
 const companyId = "company_stripe";
@@ -45,6 +51,8 @@ describe("companySourceRegistrationService.registerGreenhouseSource", () => {
     vi.mocked(companyRepository.findById).mockReset();
     vi.mocked(companySourceRepository.findByCompanyProviderExternalId).mockReset();
     vi.mocked(companySourceRepository.createCompanySource).mockReset();
+    vi.mocked(verifyGreenhouseBoard).mockReset();
+    vi.mocked(verifyGreenhouseBoard).mockResolvedValue(undefined);
   });
 
   it("throws when the company does not exist", async () => {
@@ -60,6 +68,7 @@ describe("companySourceRegistrationService.registerGreenhouseSource", () => {
       code: "COMPANY_NOT_FOUND",
     });
 
+    expect(verifyGreenhouseBoard).not.toHaveBeenCalled();
     expect(companySourceRepository.createCompanySource).not.toHaveBeenCalled();
   });
 
@@ -74,6 +83,8 @@ describe("companySourceRegistrationService.registerGreenhouseSource", () => {
     ).rejects.toMatchObject({
       code: "INVALID_SOURCE_INPUT",
     });
+
+    expect(verifyGreenhouseBoard).not.toHaveBeenCalled();
   });
 
   it("throws for unsupported provider URLs", async () => {
@@ -87,9 +98,11 @@ describe("companySourceRegistrationService.registerGreenhouseSource", () => {
     ).rejects.toMatchObject({
       code: "UNSUPPORTED_PROVIDER",
     });
+
+    expect(verifyGreenhouseBoard).not.toHaveBeenCalled();
   });
 
-  it("reuses an existing company source without mutating it", async () => {
+  it("reuses an existing company source without calling Greenhouse verification", async () => {
     vi.mocked(companyRepository.findById).mockResolvedValue(company);
     vi.mocked(companySourceRepository.findByCompanyProviderExternalId).mockResolvedValue(
       existingSource,
@@ -109,10 +122,11 @@ describe("companySourceRegistrationService.registerGreenhouseSource", () => {
       enabled: false,
       outcome: "reused",
     });
+    expect(verifyGreenhouseBoard).not.toHaveBeenCalled();
     expect(companySourceRepository.createCompanySource).not.toHaveBeenCalled();
   });
 
-  it("creates a new company source with a default display name", async () => {
+  it("verifies Greenhouse and creates a new company source with a default display name", async () => {
     vi.mocked(companyRepository.findById).mockResolvedValue(company);
     vi.mocked(companySourceRepository.findByCompanyProviderExternalId).mockResolvedValue(
       null,
@@ -130,6 +144,7 @@ describe("companySourceRegistrationService.registerGreenhouseSource", () => {
       input: "stripe",
     });
 
+    expect(verifyGreenhouseBoard).toHaveBeenCalledWith("stripe");
     expect(companySourceRepository.createCompanySource).toHaveBeenCalledWith({
       companyId,
       provider: "greenhouse",
@@ -146,5 +161,108 @@ describe("companySourceRegistrationService.registerGreenhouseSource", () => {
       enabled: true,
       outcome: "created",
     });
+  });
+
+  it("does not create a source when Greenhouse verification fails for a nonexistent board", async () => {
+    vi.mocked(companyRepository.findById).mockResolvedValue(company);
+    vi.mocked(companySourceRepository.findByCompanyProviderExternalId).mockResolvedValue(
+      null,
+    );
+    vi.mocked(verifyGreenhouseBoard).mockRejectedValue(
+      new AtsConnectorError({
+        code: "HTTP_404",
+        message: 'Greenhouse jobs request failed with status 404 for board "nonexistentboardxyz123"',
+        retryable: false,
+      }),
+    );
+
+    await expect(
+      companySourceRegistrationService.registerGreenhouseSource({
+        companyId,
+        input: "nonexistentboardxyz123",
+      }),
+    ).rejects.toMatchObject({
+      code: "SOURCE_VERIFICATION_FAILED",
+      message: GREENHOUSE_SOURCE_VERIFICATION_ERROR_MESSAGE,
+    });
+
+    expect(verifyGreenhouseBoard).toHaveBeenCalledWith("nonexistentboardxyz123");
+    expect(companySourceRepository.createCompanySource).not.toHaveBeenCalled();
+  });
+
+  it("does not create a source when Greenhouse verification fails due to a network error", async () => {
+    vi.mocked(companyRepository.findById).mockResolvedValue(company);
+    vi.mocked(companySourceRepository.findByCompanyProviderExternalId).mockResolvedValue(
+      null,
+    );
+    vi.mocked(verifyGreenhouseBoard).mockRejectedValue(
+      new AtsConnectorError({
+        code: "NETWORK_ERROR",
+        message: 'Failed to fetch Greenhouse jobs for board "stripe"',
+        retryable: true,
+      }),
+    );
+
+    await expect(
+      companySourceRegistrationService.registerGreenhouseSource({
+        companyId,
+        input: "stripe",
+      }),
+    ).rejects.toMatchObject({
+      code: "SOURCE_VERIFICATION_FAILED",
+      message: GREENHOUSE_SOURCE_VERIFICATION_ERROR_MESSAGE,
+    });
+
+    expect(companySourceRepository.createCompanySource).not.toHaveBeenCalled();
+  });
+
+  it("does not create a source when Greenhouse verification fails due to an invalid payload", async () => {
+    vi.mocked(companyRepository.findById).mockResolvedValue(company);
+    vi.mocked(companySourceRepository.findByCompanyProviderExternalId).mockResolvedValue(
+      null,
+    );
+    vi.mocked(verifyGreenhouseBoard).mockRejectedValue(
+      new AtsConnectorError({
+        code: "PARSE_ERROR",
+        message: 'Greenhouse jobs response must include a "jobs" array',
+        retryable: false,
+      }),
+    );
+
+    await expect(
+      companySourceRegistrationService.registerGreenhouseSource({
+        companyId,
+        input: "stripe",
+      }),
+    ).rejects.toMatchObject({
+      code: "SOURCE_VERIFICATION_FAILED",
+    });
+
+    expect(companySourceRepository.createCompanySource).not.toHaveBeenCalled();
+  });
+
+  it("creates a source when verification accepts a zero-job board response", async () => {
+    vi.mocked(companyRepository.findById).mockResolvedValue(company);
+    vi.mocked(companySourceRepository.findByCompanyProviderExternalId).mockResolvedValue(
+      null,
+    );
+    vi.mocked(verifyGreenhouseBoard).mockResolvedValue(undefined);
+    vi.mocked(companySourceRepository.createCompanySource).mockResolvedValue({
+      ...existingSource,
+      id: "src_test_board",
+      externalId: "test",
+      displayName: "Stripe Greenhouse board",
+      enabled: true,
+      lastSuccessfulRunAt: null,
+    });
+
+    const result = await companySourceRegistrationService.registerGreenhouseSource({
+      companyId,
+      input: "test",
+    });
+
+    expect(verifyGreenhouseBoard).toHaveBeenCalledWith("test");
+    expect(companySourceRepository.createCompanySource).toHaveBeenCalled();
+    expect(result.outcome).toBe("created");
   });
 });
