@@ -24,6 +24,7 @@ import { CompanyPicker } from "../components/admin/CompanyPicker.js";
 import { CompanySourceList } from "../components/admin/CompanySourceList.js";
 import { CompanySourcePanel } from "../components/admin/CompanySourcePanel.js";
 import { CompanySourceRegisterForm } from "../components/admin/CompanySourceRegisterForm.js";
+import { IngestionRunDetailDrawer } from "../components/admin/IngestionRunDetailDrawer.js";
 import { IngestionRunsTable } from "../components/admin/IngestionRunsTable.js";
 import type {
   CompanySourceResponse,
@@ -104,6 +105,7 @@ export function IngestionAdminPage() {
   const [companyFormResetKey, setCompanyFormResetKey] = useState(0);
 
   const [runsPollingTarget, setRunsPollingTarget] = useState<RunsPollingTarget | null>(null);
+  const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const runsLoadInFlightRef = useRef(false);
 
   const loadCompanies = useCallback(async (options?: { isMounted?: () => boolean }) => {
@@ -249,6 +251,7 @@ export function IngestionAdminPage() {
 
   useEffect(() => {
     setRunsPollingTarget(null);
+    setSelectedRunId(null);
   }, [selectedCompanyId, selectedSourceId]);
 
   useEffect(() => {
@@ -474,6 +477,14 @@ export function IngestionAdminPage() {
     void loadRuns(selectedSourceId, { refreshing: true });
   };
 
+  const handleViewRunDetails = (runId: string) => {
+    setSelectedRunId(runId);
+  };
+
+  const handleCloseRunDetails = () => {
+    setSelectedRunId(null);
+  };
+
   return (
     <main className="app app--admin">
       <header className="app__header">
@@ -545,7 +556,10 @@ export function IngestionAdminPage() {
         isRefreshing={isRefreshingRuns}
         errorMessage={runsErrorMessage}
         onRefresh={handleRefreshRuns}
+        onViewDetails={handleViewRunDetails}
       />
+
+      <IngestionRunDetailDrawer runId={selectedRunId} onClose={handleCloseRunDetails} />
     </main>
   );
 }

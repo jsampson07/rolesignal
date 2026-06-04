@@ -1,5 +1,9 @@
 import type { ApiErrorResponse } from "../types/company-source.js";
-import type { EnqueueIngestionResponse, IngestionRunsResponse } from "../types/ingestion.js";
+import type {
+  EnqueueIngestionResponse,
+  IngestionRunDetail,
+  IngestionRunsResponse,
+} from "../types/ingestion.js";
 
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL ?? "";
 
@@ -46,6 +50,27 @@ export async function fetchIngestionRuns(
   }
 
   return (await response.json()) as IngestionRunsResponse;
+}
+
+export async function fetchIngestionRun(ingestionRunId: string): Promise<IngestionRunDetail> {
+  const url = `${apiBaseUrl}/ingestion/runs/${encodeURIComponent(ingestionRunId)}`;
+  let response: Response;
+
+  try {
+    response = await fetch(url);
+  } catch {
+    throw new IngestionRequestError("Could not reach the API. Is the backend running?");
+  }
+
+  if (!response.ok) {
+    const message = await readErrorMessage(
+      response,
+      `Failed to load ingestion run (${response.status}).`,
+    );
+    throw new IngestionRequestError(message);
+  }
+
+  return (await response.json()) as IngestionRunDetail;
 }
 
 export async function enqueueIngestion(
