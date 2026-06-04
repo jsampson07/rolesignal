@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useState } from "react";
 
 import { CompaniesRequestError, fetchCompanies } from "../api/companies.js";
 import { SearchRequestError, searchJobs } from "../api/search.js";
+import { CompanySelector } from "../components/CompanySelector.js";
 import { SearchResultCard } from "../components/SearchResultCard.js";
 import type { CompanyResponse, SearchResponse } from "../types/search.js";
 
@@ -83,12 +84,6 @@ export function SearchPage() {
     };
   }, []);
 
-  const handleCompanyToggle = (slug: string) => {
-    setSelectedCompanySlugs((current) =>
-      current.includes(slug) ? current.filter((value) => value !== slug) : [...current, slug],
-    );
-  };
-
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
@@ -143,20 +138,11 @@ export function SearchPage() {
           ) : null}
 
           {!isLoadingCompanies && !companiesErrorMessage && companies.length > 0 ? (
-            <ul className="company-filter__list">
-              {companies.map((company) => (
-                <li key={company.id}>
-                  <label className="company-filter__option">
-                    <input
-                      type="checkbox"
-                      checked={selectedCompanySlugs.includes(company.slug)}
-                      onChange={() => handleCompanyToggle(company.slug)}
-                    />
-                    <span>{company.name}</span>
-                  </label>
-                </li>
-              ))}
-            </ul>
+            <CompanySelector
+              companies={companies}
+              selectedSlugs={selectedCompanySlugs}
+              onSelectedSlugsChange={setSelectedCompanySlugs}
+            />
           ) : null}
 
           {!isLoadingCompanies && !companiesErrorMessage && companies.length === 0 ? (
