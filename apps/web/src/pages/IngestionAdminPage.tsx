@@ -6,12 +6,20 @@ import {
   registerCompanySource,
   updateCompanySource,
 } from "../api/company-sources.js";
-import { CompaniesRequestError, fetchCompanies } from "../api/companies.js";
+import {
+  CompaniesRequestError,
+  createCompany,
+  fetchCompanies,
+} from "../api/companies.js";
 import {
   enqueueIngestion,
   fetchIngestionRuns,
   IngestionRequestError,
 } from "../api/ingestion.js";
+import {
+  CompanyCreateForm,
+  type CompanyCreateFormValues,
+} from "../components/admin/CompanyCreateForm.js";
 import { CompanyPicker } from "../components/admin/CompanyPicker.js";
 import { CompanySourceList } from "../components/admin/CompanySourceList.js";
 import { CompanySourcePanel } from "../components/admin/CompanySourcePanel.js";
@@ -62,6 +70,43 @@ export function IngestionAdminPage() {
   const [registerSuccessMessage, setRegisterSuccessMessage] = useState<string | null>(null);
   const [registrationInputResetKey, setRegistrationInputResetKey] = useState(0);
 
+  const [isCreatingCompany, setIsCreatingCompany] = useState(false);
+  const [createCompanyErrorMessage, setCreateCompanyErrorMessage] = useState<string | null>(
+    null,
+  );
+  const [createCompanySuccessMessage, setCreateCompanySuccessMessage] = useState<
+    string | null
+  >(null);
+  const [companyFormResetKey, setCompanyFormResetKey] = useState(0);
+
+  const loadCompanies = useCallback(async (options?: { isMounted?: () => boolean }) => {
+    const isMounted = options?.isMounted ?? (() => true);
+
+    setIsLoadingCompanies(true);
+    setCompaniesErrorMessage(null);
+
+    try {
+      const response = await fetchCompanies();
+      if (isMounted()) {
+        setCompanies(response.companies);
+      }
+      return response.companies;
+    } catch (error) {
+      if (isMounted()) {
+        if (error instanceof CompaniesRequestError) {
+          setCompaniesErrorMessage(error.message);
+        } else {
+          setCompaniesErrorMessage("Something went wrong while loading companies.");
+        }
+      }
+      return null;
+    } finally {
+      if (isMounted()) {
+        setIsLoadingCompanies(false);
+      }
+    }
+  }, []);
+
   const loadSources = useCallback(
     async (
       companyId: string,
@@ -103,36 +148,12 @@ export function IngestionAdminPage() {
   useEffect(() => {
     let isMounted = true;
 
-    async function loadCompanies() {
-      setIsLoadingCompanies(true);
-      setCompaniesErrorMessage(null);
-
-      try {
-        const response = await fetchCompanies();
-        if (isMounted) {
-          setCompanies(response.companies);
-        }
-      } catch (error) {
-        if (isMounted) {
-          if (error instanceof CompaniesRequestError) {
-            setCompaniesErrorMessage(error.message);
-          } else {
-            setCompaniesErrorMessage("Something went wrong while loading companies.");
-          }
-        }
-      } finally {
-        if (isMounted) {
-          setIsLoadingCompanies(false);
-        }
-      }
-    }
-
-    void loadCompanies();
+    void loadCompanies({ isMounted: () => isMounted });
 
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [loadCompanies]);
 
   useEffect(() => {
     if (selectedCompanyId === null) {
@@ -202,13 +223,41 @@ export function IngestionAdminPage() {
   const selectedSource =
     sources.find((source) => source.id === selectedSourceId) ?? null;
 
-  const handleCompanySelect = (companyId: string) => {
-    setSelectedCompanyId(companyId.length > 0 ? companyId : null);
+  const clearCompanyScopedMessages = () => {
     setUpdateErrorMessage(null);
     setEnqueueMessage(null);
     setEnqueueErrorMessage(null);
     setRegisterErrorMessage(null);
     setRegisterSuccessMessage(null);
+  };
+
+  const handleCompanySelect = (companyId: string) => {
+    setSelectedCompanyId(companyId.length > 0 ? companyId : null);
+    clearCompanyScopedMessages();
+  };
+
+  const handleCreateCompany = async (values: CompanyCreateFormValues) => {
+    setIsCreatingCompany(true);
+    setCreateCompanyErrorMessage(null);
+    setCreateCompanySuccessMessage(null);
+
+    try {
+      const result = await createCompany(values);
+      setCreateCompanySuccessMessage(`Company created (${result.company.name}).`);
+      setCompanyFormResetKey((current) => current + 1);
+
+      await loadCompanies();
+      setSelectedCompanyId(result.company.id);
+      clearCompanyScopedMessages();
+    } catch (error) {
+      if (error instanceof CompaniesRequestError) {
+        setCreateCompanyErrorMessage(error.message);
+      } else {
+        setCreateCompanyErrorMessage("Something went wrong while creating the company.");
+      }
+    } finally {
+      setIsCreatingCompany(false);
+    }
   };
 
   const handleSourceSelect = (sourceId: string) => {
@@ -325,13 +374,23 @@ export function IngestionAdminPage() {
       </header>
 
       <div className="admin-layout">
-        <CompanyPicker
-          companies={companies}
-          selectedCompanyId={selectedCompanyId}
-          isLoading={isLoadingCompanies}
-          errorMessage={companiesErrorMessage}
-          onSelect={handleCompanySelect}
-        />
+        <div className="admin-layout__stack">
+          <CompanyCreateForm
+            isCreating={isCreatingCompany}
+            errorMessage={createCompanyErrorMessage}
+            successMessage={createCompanySuccessMessage}
+            formResetKey={companyFormResetKey}
+            onCreate={(values) => void handleCreateCompany(values)}
+          />
+
+          <CompanyPicker
+            companies={companies}
+            selectedCompanyId={selectedCompanyId}
+            isLoading={isLoadingCompanies}
+            errorMessage={companiesErrorMessage}
+            onSelect={handleCompanySelect}
+          />
+        </div>
 
         <div className="admin-layout__stack">
           <CompanySourceRegisterForm
