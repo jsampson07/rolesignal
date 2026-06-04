@@ -1,5 +1,6 @@
 import type { IngestionRunListItem } from "../../types/ingestion.js";
 import { formatDateTime } from "../../utils/formatDateTime.js";
+import { ingestionRunStatusClassName } from "../../utils/ingestionRunStatus.js";
 
 type IngestionRunsTableProps = {
   runs: IngestionRunListItem[];
@@ -8,25 +9,8 @@ type IngestionRunsTableProps = {
   isRefreshing: boolean;
   errorMessage: string | null;
   onRefresh: () => void;
+  onViewDetails: (runId: string) => void;
 };
-
-function statusClassName(status: string): string {
-  const normalized = status.toLowerCase();
-
-  if (normalized === "success" || normalized === "succeeded") {
-    return "admin-run-status admin-run-status--success";
-  }
-
-  if (normalized === "failed" || normalized === "failure") {
-    return "admin-run-status admin-run-status--failed";
-  }
-
-  if (normalized === "running" || normalized === "in_progress") {
-    return "admin-run-status admin-run-status--running";
-  }
-
-  return "admin-run-status";
-}
 
 export function IngestionRunsTable({
   runs,
@@ -35,6 +19,7 @@ export function IngestionRunsTable({
   isRefreshing,
   errorMessage,
   onRefresh,
+  onViewDetails,
 }: IngestionRunsTableProps) {
   return (
     <section className="admin-panel admin-panel--wide">
@@ -82,13 +67,14 @@ export function IngestionRunsTable({
                 <th scope="col">Started</th>
                 <th scope="col">Finished</th>
                 <th scope="col">Error</th>
+                <th scope="col">Actions</th>
               </tr>
             </thead>
             <tbody>
               {runs.map((run) => (
                 <tr key={run.id}>
                   <td>
-                    <span className={statusClassName(run.status)}>{run.status}</span>
+                    <span className={ingestionRunStatusClassName(run.status)}>{run.status}</span>
                   </td>
                   <td>{run.triggeredBy}</td>
                   <td>{run.jobsFetched}</td>
@@ -98,6 +84,15 @@ export function IngestionRunsTable({
                   <td>{formatDateTime(run.startedAt)}</td>
                   <td>{formatDateTime(run.finishedAt)}</td>
                   <td>{run.errorMessage ?? "—"}</td>
+                  <td>
+                    <button
+                      className="admin-button admin-button--secondary"
+                      type="button"
+                      onClick={() => onViewDetails(run.id)}
+                    >
+                      View details
+                    </button>
+                  </td>
                 </tr>
               ))}
             </tbody>
