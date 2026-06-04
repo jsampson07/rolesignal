@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import {
   CompanySourcesRequestError,
   fetchCompanySources,
+  registerCompanySource,
   updateCompanySource,
 } from "../api/company-sources.js";
 import { CompaniesRequestError, fetchCompanies } from "../api/companies.js";
@@ -14,10 +15,24 @@ import {
 import { CompanyPicker } from "../components/admin/CompanyPicker.js";
 import { CompanySourceList } from "../components/admin/CompanySourceList.js";
 import { CompanySourcePanel } from "../components/admin/CompanySourcePanel.js";
+import { CompanySourceRegisterForm } from "../components/admin/CompanySourceRegisterForm.js";
 import { IngestionRunsTable } from "../components/admin/IngestionRunsTable.js";
-import type { CompanySourceResponse } from "../types/company-source.js";
+import type {
+  CompanySourceResponse,
+  RegisterCompanySourceResponse,
+} from "../types/company-source.js";
 import type { IngestionRunListItem } from "../types/ingestion.js";
 import type { CompanyResponse } from "../types/search.js";
+
+function formatRegisterSuccessMessage(result: RegisterCompanySourceResponse): string {
+  const label = result.displayName ?? result.externalId;
+
+  if (result.outcome === "created") {
+    return `Greenhouse source registered (${label}).`;
+  }
+
+  return `Existing Greenhouse source reused (${label}).`;
+}
 
 export function IngestionAdminPage() {
   const [companies, setCompanies] = useState<CompanyResponse[]>([]);
@@ -41,6 +56,49 @@ export function IngestionAdminPage() {
   const [isEnqueueing, setIsEnqueueing] = useState(false);
   const [enqueueMessage, setEnqueueMessage] = useState<string | null>(null);
   const [enqueueErrorMessage, setEnqueueErrorMessage] = useState<string | null>(null);
+
+  const [isRegistering, setIsRegistering] = useState(false);
+  const [registerErrorMessage, setRegisterErrorMessage] = useState<string | null>(null);
+  const [registerSuccessMessage, setRegisterSuccessMessage] = useState<string | null>(null);
+  const [registrationInputResetKey, setRegistrationInputResetKey] = useState(0);
+
+  const loadSources = useCallback(
+    async (
+      companyId: string,
+      options?: { clearSelection?: boolean; isMounted?: () => boolean },
+    ) => {
+      const clearSelection = options?.clearSelection ?? false;
+      const isMounted = options?.isMounted ?? (() => true);
+
+      setIsLoadingSources(true);
+      setSourcesErrorMessage(null);
+
+      if (clearSelection) {
+        setSelectedSourceId(null);
+      }
+
+      try {
+        const response = await fetchCompanySources(companyId);
+        if (isMounted()) {
+          setSources(response.sources);
+        }
+      } catch (error) {
+        if (isMounted()) {
+          setSources([]);
+          if (error instanceof CompanySourcesRequestError) {
+            setSourcesErrorMessage(error.message);
+          } else {
+            setSourcesErrorMessage("Something went wrong while loading sources.");
+          }
+        }
+      } finally {
+        if (isMounted()) {
+          setIsLoadingSources(false);
+        }
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
     let isMounted = true;
@@ -86,38 +144,15 @@ export function IngestionAdminPage() {
 
     let isMounted = true;
 
-    async function loadSources() {
-      setIsLoadingSources(true);
-      setSourcesErrorMessage(null);
-      setSelectedSourceId(null);
-
-      try {
-        const response = await fetchCompanySources(selectedCompanyId!);
-        if (isMounted) {
-          setSources(response.sources);
-        }
-      } catch (error) {
-        if (isMounted) {
-          setSources([]);
-          if (error instanceof CompanySourcesRequestError) {
-            setSourcesErrorMessage(error.message);
-          } else {
-            setSourcesErrorMessage("Something went wrong while loading sources.");
-          }
-        }
-      } finally {
-        if (isMounted) {
-          setIsLoadingSources(false);
-        }
-      }
-    }
-
-    void loadSources();
+    void loadSources(selectedCompanyId, {
+      clearSelection: true,
+      isMounted: () => isMounted,
+    });
 
     return () => {
       isMounted = false;
     };
-  }, [selectedCompanyId]);
+  }, [selectedCompanyId, loadSources]);
 
   const loadRuns = useCallback(
     async (sourceId: string, options?: { refreshing?: boolean }) => {
@@ -172,6 +207,8 @@ export function IngestionAdminPage() {
     setUpdateErrorMessage(null);
     setEnqueueMessage(null);
     setEnqueueErrorMessage(null);
+    setRegisterErrorMessage(null);
+    setRegisterSuccessMessage(null);
   };
 
   const handleSourceSelect = (sourceId: string) => {
@@ -179,6 +216,33 @@ export function IngestionAdminPage() {
     setUpdateErrorMessage(null);
     setEnqueueMessage(null);
     setEnqueueErrorMessage(null);
+  };
+
+  const handleRegisterSource = async (input: string) => {
+    if (selectedCompanyId === null) {
+      return;
+    }
+
+    setIsRegistering(true);
+    setRegisterErrorMessage(null);
+    setRegisterSuccessMessage(null);
+
+    try {
+      const result = await registerCompanySource(selectedCompanyId, { input });
+      setRegisterSuccessMessage(formatRegisterSuccessMessage(result));
+      setRegistrationInputResetKey((current) => current + 1);
+
+      await loadSources(selectedCompanyId, { clearSelection: false });
+      setSelectedSourceId(result.id);
+    } catch (error) {
+      if (error instanceof CompanySourcesRequestError) {
+        setRegisterErrorMessage(error.message);
+      } else {
+        setRegisterErrorMessage("Something went wrong while registering the source.");
+      }
+    } finally {
+      setIsRegistering(false);
+    }
   };
 
   const applySourceUpdate = async (body: { enabled?: boolean; displayName?: string | null }) => {
@@ -269,14 +333,26 @@ export function IngestionAdminPage() {
           onSelect={handleCompanySelect}
         />
 
-        <CompanySourceList
-          sources={sources}
-          selectedSourceId={selectedSourceId}
-          selectedCompanyId={selectedCompanyId}
-          isLoading={isLoadingSources}
-          errorMessage={sourcesErrorMessage}
-          onSelect={handleSourceSelect}
-        />
+        <div className="admin-layout__stack">
+          <CompanySourceRegisterForm
+            selectedCompanyId={selectedCompanyId}
+            isLoadingSources={isLoadingSources}
+            isRegistering={isRegistering}
+            errorMessage={registerErrorMessage}
+            successMessage={registerSuccessMessage}
+            inputResetKey={registrationInputResetKey}
+            onRegister={(input) => void handleRegisterSource(input)}
+          />
+
+          <CompanySourceList
+            sources={sources}
+            selectedSourceId={selectedSourceId}
+            selectedCompanyId={selectedCompanyId}
+            isLoading={isLoadingSources}
+            errorMessage={sourcesErrorMessage}
+            onSelect={handleSourceSelect}
+          />
+        </div>
 
         <CompanySourcePanel
           source={selectedSource}

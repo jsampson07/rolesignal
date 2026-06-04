@@ -19,6 +19,22 @@ export type UpdateCompanySourceRequest = {
   displayName?: string | null;
 };
 
+export type RegisterCompanySourceRequest = {
+  input: string;
+};
+
+export type RegisterCompanySourceOutcome = "created" | "reused";
+
+export type RegisterCompanySourceResponse = {
+  id: string;
+  companyId: string;
+  provider: "greenhouse";
+  externalId: string;
+  displayName: string | null;
+  enabled: boolean;
+  outcome: RegisterCompanySourceOutcome;
+};
+
 export type ApiErrorResponse = {
   error: string;
 };

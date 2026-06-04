@@ -353,6 +353,11 @@ body {
   margin-bottom: 1rem;
 }
 
+.admin-layout__stack {
+  display: grid;
+  gap: 1rem;
+}
+
 .admin-panel {
   padding: 1rem;
   border: 1px solid #e2e8f0;
@@ -530,7 +535,8 @@ body {
   margin: 0;
 }
 
-.admin-display-name-form {
+.admin-display-name-form,
+.admin-register-form {
   display: grid;
   gap: 0.75rem;
 }

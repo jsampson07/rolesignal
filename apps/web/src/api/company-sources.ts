@@ -2,6 +2,8 @@ import type {
   ApiErrorResponse,
   CompanySourceResponse,
   CompanySourcesResponse,
+  RegisterCompanySourceRequest,
+  RegisterCompanySourceResponse,
   UpdateCompanySourceRequest,
 } from "../types/company-source.js";
 
@@ -75,4 +77,32 @@ export async function updateCompanySource(
   }
 
   return (await response.json()) as CompanySourceResponse;
+}
+
+export async function registerCompanySource(
+  companyId: string,
+  body: RegisterCompanySourceRequest,
+): Promise<RegisterCompanySourceResponse> {
+  const url = `${apiBaseUrl}/companies/${encodeURIComponent(companyId)}/sources/register`;
+  let response: Response;
+
+  try {
+    response = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    throw new CompanySourcesRequestError("Could not reach the API. Is the backend running?");
+  }
+
+  if (!response.ok) {
+    const message = await readErrorMessage(
+      response,
+      `Failed to register company source (${response.status}).`,
+    );
+    throw new CompanySourcesRequestError(message);
+  }
+
+  return (await response.json()) as RegisterCompanySourceResponse;
 }
