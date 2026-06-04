@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   CompanySourcesRequestError,
@@ -31,6 +31,30 @@ import type {
 } from "../types/company-source.js";
 import type { IngestionRunListItem } from "../types/ingestion.js";
 import type { CompanyResponse } from "../types/search.js";
+import { isTerminalIngestionRunStatus } from "../utils/ingestionRunStatus.js";
+
+const RUNS_POLL_INTERVAL_MS = 2000;
+const RUNS_POLL_MAX_DURATION_MS = 60_000;
+
+type RunsPollingTarget = {
+  sourceId: string;
+  baselineTopRunId: string | null;
+};
+
+function shouldStopRunsPolling(
+  fetchedRuns: IngestionRunListItem[] | null,
+  target: RunsPollingTarget,
+): boolean {
+  if (fetchedRuns === null || fetchedRuns.length === 0) {
+    return false;
+  }
+
+  const topRun = fetchedRuns[0];
+
+  return (
+    topRun.id !== target.baselineTopRunId && isTerminalIngestionRunStatus(topRun.status)
+  );
+}
 
 function formatRegisterSuccessMessage(result: RegisterCompanySourceResponse): string {
   const label = result.displayName ?? result.externalId;
@@ -78,6 +102,9 @@ export function IngestionAdminPage() {
     string | null
   >(null);
   const [companyFormResetKey, setCompanyFormResetKey] = useState(0);
+
+  const [runsPollingTarget, setRunsPollingTarget] = useState<RunsPollingTarget | null>(null);
+  const runsLoadInFlightRef = useRef(false);
 
   const loadCompanies = useCallback(async (options?: { isMounted?: () => boolean }) => {
     const isMounted = options?.isMounted ?? (() => true);
@@ -176,8 +203,12 @@ export function IngestionAdminPage() {
   }, [selectedCompanyId, loadSources]);
 
   const loadRuns = useCallback(
-    async (sourceId: string, options?: { refreshing?: boolean }) => {
+    async (
+      sourceId: string,
+      options?: { refreshing?: boolean; isMounted?: () => boolean },
+    ): Promise<IngestionRunListItem[] | null> => {
       const refreshing = options?.refreshing ?? false;
+      const isMounted = options?.isMounted ?? (() => true);
 
       if (refreshing) {
         setIsRefreshingRuns(true);
@@ -189,24 +220,36 @@ export function IngestionAdminPage() {
 
       try {
         const response = await fetchIngestionRuns(sourceId);
-        setRuns(response.runs);
-      } catch (error) {
-        setRuns([]);
-        if (error instanceof IngestionRequestError) {
-          setRunsErrorMessage(error.message);
-        } else {
-          setRunsErrorMessage("Something went wrong while loading ingestion runs.");
+        if (isMounted()) {
+          setRuns(response.runs);
         }
+        return response.runs;
+      } catch (error) {
+        if (isMounted()) {
+          setRuns([]);
+          if (error instanceof IngestionRequestError) {
+            setRunsErrorMessage(error.message);
+          } else {
+            setRunsErrorMessage("Something went wrong while loading ingestion runs.");
+          }
+        }
+        return null;
       } finally {
-        if (refreshing) {
-          setIsRefreshingRuns(false);
-        } else {
-          setIsLoadingRuns(false);
+        if (isMounted()) {
+          if (refreshing) {
+            setIsRefreshingRuns(false);
+          } else {
+            setIsLoadingRuns(false);
+          }
         }
       }
     },
     [],
   );
+
+  useEffect(() => {
+    setRunsPollingTarget(null);
+  }, [selectedCompanyId, selectedSourceId]);
 
   useEffect(() => {
     if (selectedSourceId === null) {
@@ -219,6 +262,70 @@ export function IngestionAdminPage() {
 
     void loadRuns(selectedSourceId);
   }, [selectedSourceId, loadRuns]);
+
+  useEffect(() => {
+    if (runsPollingTarget === null) {
+      return;
+    }
+
+    let isMounted = true;
+    const startedAt = Date.now();
+    const target = runsPollingTarget;
+
+    const stopPolling = () => {
+      if (isMounted) {
+        setRunsPollingTarget(null);
+      }
+    };
+
+    const poll = async () => {
+      if (!isMounted) {
+        return;
+      }
+
+      if (selectedSourceId !== target.sourceId) {
+        stopPolling();
+        return;
+      }
+
+      if (Date.now() - startedAt >= RUNS_POLL_MAX_DURATION_MS) {
+        stopPolling();
+        return;
+      }
+
+      if (runsLoadInFlightRef.current) {
+        return;
+      }
+
+      runsLoadInFlightRef.current = true;
+
+      try {
+        const fetchedRuns = await loadRuns(target.sourceId, {
+          refreshing: true,
+          isMounted: () => isMounted,
+        });
+
+        if (!isMounted) {
+          return;
+        }
+
+        if (shouldStopRunsPolling(fetchedRuns, target)) {
+          stopPolling();
+        }
+      } finally {
+        runsLoadInFlightRef.current = false;
+      }
+    };
+
+    const intervalId = window.setInterval(() => {
+      void poll();
+    }, RUNS_POLL_INTERVAL_MS);
+
+    return () => {
+      isMounted = false;
+      window.clearInterval(intervalId);
+    };
+  }, [runsPollingTarget, loadRuns, selectedSourceId]);
 
   const selectedSource =
     sources.find((source) => source.id === selectedSourceId) ?? null;
@@ -341,10 +448,13 @@ export function IngestionAdminPage() {
     setEnqueueMessage(null);
     setEnqueueErrorMessage(null);
 
+    const baselineTopRunId = runs[0]?.id ?? null;
+
     try {
       const result = await enqueueIngestion(selectedSourceId);
       setEnqueueMessage(`Ingestion queued (job ${result.jobId}).`);
       await loadRuns(selectedSourceId, { refreshing: true });
+      setRunsPollingTarget({ sourceId: selectedSourceId, baselineTopRunId });
     } catch (error) {
       if (error instanceof IngestionRequestError) {
         setEnqueueErrorMessage(error.message);
