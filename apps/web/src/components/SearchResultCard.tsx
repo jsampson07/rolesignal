@@ -1,83 +1,69 @@
+import { useRef } from "react";
+
 import type { SearchResultItem } from "../types/search.js";
+import {
+  buildMatchSummary,
+  formatCompanyLocation,
+  formatRoleContext,
+  getJobFreshnessBadge,
+  jobFreshnessClassName,
+} from "../utils/jobDisplay.js";
 
 type SearchResultCardProps = {
   result: SearchResultItem;
+  onViewDetails: (result: SearchResultItem, trigger: HTMLButtonElement | null) => void;
 };
 
-function formatOptional(value: string | null): string {
-  return value ?? "—";
-}
-
-function SignalList({
-  label,
-  items,
-  className,
-}: {
-  label: string;
-  items: string[];
-  className: string;
-}) {
-  if (items.length === 0) {
-    return (
-      <div className={`signal-list ${className}`}>
-        <span className="signal-list__label">{label}</span>
-        <span className="signal-list__empty">None</span>
-      </div>
-    );
-  }
-
-  return (
-    <div className={`signal-list ${className}`}>
-      <span className="signal-list__label">{label}</span>
-      <ul className="signal-list__items">
-        {items.map((item) => (
-          <li key={item}>{item}</li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-export function SearchResultCard({ result }: SearchResultCardProps) {
+export function SearchResultCard({ result, onViewDetails }: SearchResultCardProps) {
+  const viewDetailsRef = useRef<HTMLButtonElement>(null);
   const { job, score, matchedSignals, penalties } = result;
+  const freshnessBadge = getJobFreshnessBadge(job);
+  const matchSummary = buildMatchSummary(matchedSignals, penalties);
+  const roleContext = formatRoleContext(job.roleFamily, job.seniority);
 
   return (
-    <article className="result-card">
-      <div className="result-card__header">
-        <h2 className="result-card__title">{job.title}</h2>
-        <span className="result-card__score">Score: {score}</span>
+    <article className="result-card result-card--compact">
+      <div className="result-card__top">
+        <h3 className="result-card__title">{job.title}</h3>
+        <div className="result-card__badges">
+          <span className="job-badge job-badge--score">Match {score}</span>
+          {freshnessBadge ? (
+            <span className={jobFreshnessClassName(freshnessBadge.variant)}>
+              {freshnessBadge.label}
+            </span>
+          ) : null}
+        </div>
       </div>
 
-      <p className="result-card__company">{job.company.name}</p>
+      <p className="result-card__subtitle">
+        {formatCompanyLocation(job.company.name, job.location)}
+      </p>
 
-      <dl className="result-card__meta">
-        <div>
-          <dt>Location</dt>
-          <dd>{formatOptional(job.location)}</dd>
-        </div>
-        <div>
-          <dt>Role family</dt>
-          <dd>{formatOptional(job.roleFamily)}</dd>
-        </div>
-        <div>
-          <dt>Seniority</dt>
-          <dd>{formatOptional(job.seniority)}</dd>
-        </div>
-      </dl>
+      {roleContext ? <p className="result-card__context">{roleContext}</p> : null}
 
-      <SignalList label="Matched signals" items={matchedSignals} className="signal-list--matched" />
-      <SignalList label="Penalties" items={penalties} className="signal-list--penalties" />
+      <p className="result-card__summary">{matchSummary}</p>
 
-      {job.jobUrl ? (
-        <a
-          className="result-card__link"
-          href={job.jobUrl}
-          target="_blank"
-          rel="noopener noreferrer"
+      <div className="result-card__actions">
+        <button
+          ref={viewDetailsRef}
+          className="result-card__details-button"
+          type="button"
+          aria-haspopup="dialog"
+          onClick={() => onViewDetails(result, viewDetailsRef.current)}
         >
-          View job posting
-        </a>
-      ) : null}
+          View details
+        </button>
+        {job.jobUrl ? (
+          <a
+            className="result-card__link"
+            href={job.jobUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            View job posting
+          </a>
+        ) : null}
+      </div>
     </article>
   );
 }

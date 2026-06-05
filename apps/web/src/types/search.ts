@@ -18,6 +18,11 @@ export type JobResponse = {
   status: string;
   firstSeenAt: string;
   lastSeenAt: string;
+  closedAt: string | null;
+  reopenedAt: string | null;
+  missingRunCount: number;
+  externalJobId: string | null;
+  companySourceId: string | null;
   createdAt: string;
   updatedAt: string;
   company: CompanySummary;
