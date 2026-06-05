@@ -1,5 +1,9 @@
 import { prisma } from "../db/prisma.js";
-import { JOB_STATUS_CLOSED, JOB_STATUS_OPEN } from "../types/job-status.js";
+import {
+  JOB_MISSING_RUN_CLOSE_THRESHOLD,
+  JOB_STATUS_CLOSED,
+  JOB_STATUS_OPEN,
+} from "../types/job-status.js";
 
 export type UpsertIngestedJobInput = {
   companyId: string;
@@ -14,13 +18,28 @@ export type UpsertIngestedJobInput = {
   employmentType: string | null;
   status: typeof JOB_STATUS_OPEN;
   lastSeenAt: Date;
+  reopenedAt?: Date;
 };
 
-export type CloseOpenJobsNotInFetchInput = {
+export type RecordMissingJobsNotInSuccessfulFetchInput = {
   companySourceId: string;
   seenExternalJobIds: string[];
   closedAt: Date;
 };
+
+function buildMissingOpenJobsWhere(
+  companySourceId: string,
+  seenExternalJobIds: string[],
+) {
+  return {
+    companySourceId,
+    status: JOB_STATUS_OPEN,
+    externalJobId:
+      seenExternalJobIds.length > 0
+        ? { not: null, notIn: seenExternalJobIds }
+        : { not: null },
+  };
+}
 
 export const jobIngestionRepository = {
   findJobByExternalIdentity(companySourceId: string, externalJobId: string) {
@@ -41,6 +60,7 @@ export const jobIngestionRepository = {
       externalJobId,
       lastSeenAt,
       status,
+      reopenedAt,
       ...fields
     } = input;
 
@@ -58,6 +78,7 @@ export const jobIngestionRepository = {
         ...fields,
         status,
         closedAt: null,
+        missingRunCount: 0,
         firstSeenAt: lastSeenAt,
         lastSeenAt,
       },
@@ -66,26 +87,31 @@ export const jobIngestionRepository = {
         status,
         lastSeenAt,
         closedAt: null,
+        missingRunCount: 0,
+        ...(reopenedAt !== undefined ? { reopenedAt } : {}),
       },
     });
   },
 
-  async closeOpenJobsNotInFetch(
-    input: CloseOpenJobsNotInFetchInput,
+  async recordMissingJobsNotInSuccessfulFetch(
+    input: RecordMissingJobsNotInSuccessfulFetchInput,
   ): Promise<number> {
     const { companySourceId, seenExternalJobIds, closedAt } = input;
 
-    const where = {
-      companySourceId,
-      status: JOB_STATUS_OPEN,
-      externalJobId:
-        seenExternalJobIds.length > 0
-          ? { notIn: seenExternalJobIds }
-          : { not: null },
-    };
+    const where = buildMissingOpenJobsWhere(companySourceId, seenExternalJobIds);
+
+    await prisma.job.updateMany({
+      where,
+      data: {
+        missingRunCount: { increment: 1 },
+      },
+    });
 
     const result = await prisma.job.updateMany({
-      where,
+      where: {
+        ...where,
+        missingRunCount: { gte: JOB_MISSING_RUN_CLOSE_THRESHOLD },
+      },
       data: {
         status: JOB_STATUS_CLOSED,
         closedAt,

@@ -34,6 +34,8 @@ function mockJobWithCompany(overrides: {
     employmentType: "full_time",
     status: "open",
     closedAt: null,
+    missingRunCount: 0,
+    reopenedAt: null,
     firstSeenAt: now,
     lastSeenAt: now,
     createdAt: now,
