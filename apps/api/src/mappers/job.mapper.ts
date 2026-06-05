@@ -28,6 +28,11 @@ export function toJobResponse(job: {
   status: string;
   firstSeenAt: Date;
   lastSeenAt: Date;
+  closedAt: Date | null;
+  reopenedAt: Date | null;
+  missingRunCount: number;
+  externalJobId: string | null;
+  companySourceId: string | null;
   createdAt: Date;
   updatedAt: Date;
   company: {
@@ -50,6 +55,11 @@ export function toJobResponse(job: {
     status: job.status,
     firstSeenAt: job.firstSeenAt,
     lastSeenAt: job.lastSeenAt,
+    closedAt: job.closedAt,
+    reopenedAt: job.reopenedAt,
+    missingRunCount: job.missingRunCount,
+    externalJobId: job.externalJobId,
+    companySourceId: job.companySourceId,
     createdAt: job.createdAt,
     updatedAt: job.updatedAt,
     company: toCompanySummary(job.company),

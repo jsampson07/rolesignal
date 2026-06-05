@@ -1,10 +1,11 @@
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 
 import { CompaniesRequestError, fetchCompanies } from "../api/companies.js";
 import { SearchRequestError, searchJobs } from "../api/search.js";
 import { CompanySelector } from "../components/CompanySelector.js";
+import { JobDetailDrawer } from "../components/JobDetailDrawer.js";
 import { SearchResultCard } from "../components/SearchResultCard.js";
-import type { CompanyResponse, SearchResponse } from "../types/search.js";
+import type { CompanyResponse, SearchResponse, SearchResultItem } from "../types/search.js";
 
 function formatCompanyList(names: string[]): string {
   if (names.length === 0) {
@@ -49,6 +50,8 @@ export function SearchPage() {
   const [companiesErrorMessage, setCompaniesErrorMessage] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [selectedResult, setSelectedResult] = useState<SearchResultItem | null>(null);
+  const detailsTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     let isMounted = true;
@@ -90,6 +93,7 @@ export function SearchPage() {
     setIsLoading(true);
     setErrorMessage(null);
     setSearchResponse(null);
+    setSelectedResult(null);
 
     try {
       const response = await searchJobs(query, selectedCompanySlugs);
@@ -114,6 +118,20 @@ export function SearchPage() {
     searchResponse !== null
       ? buildSearchSummary(searchResponse.query, resultCount, companyScope)
       : null;
+
+  const handleViewDetails = (
+    result: SearchResultItem,
+    trigger: HTMLButtonElement | null,
+  ) => {
+    detailsTriggerRef.current = trigger;
+    setSelectedResult(result);
+  };
+
+  const handleCloseJobDetails = () => {
+    setSelectedResult(null);
+    detailsTriggerRef.current?.focus();
+    detailsTriggerRef.current = null;
+  };
 
   return (
     <main className="app">
@@ -195,12 +213,14 @@ export function SearchPage() {
           <ul className="search-results__list">
             {searchResponse.results.map((result) => (
               <li key={result.job.id}>
-                <SearchResultCard result={result} />
+                <SearchResultCard result={result} onViewDetails={handleViewDetails} />
               </li>
             ))}
           </ul>
         </section>
       ) : null}
+
+      <JobDetailDrawer result={selectedResult} onClose={handleCloseJobDetails} />
     </main>
   );
 }

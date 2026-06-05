@@ -33,6 +33,11 @@ function mockSearchResult(overrides?: Partial<SearchResponse>): SearchResponse {
           status: "open",
           firstSeenAt: now,
           lastSeenAt: now,
+          closedAt: null,
+          reopenedAt: null,
+          missingRunCount: 0,
+          externalJobId: null,
+          companySourceId: null,
           createdAt: now,
           updatedAt: now,
           company: {
