@@ -52,7 +52,7 @@ vi.mock("../../repositories/job-ingestion.repository.js", () => ({
   jobIngestionRepository: {
     findJobByExternalIdentity: vi.fn(),
     upsertIngestedJob: vi.fn(),
-    closeOpenJobsNotInFetch: vi.fn(),
+    recordMissingJobsNotInSuccessfulFetch: vi.fn(),
   },
 }));
 
@@ -125,7 +125,7 @@ describe("ingestionService", () => {
     vi.mocked(rawJobPostRepository.createRawJobPosts).mockReset();
     vi.mocked(jobIngestionRepository.findJobByExternalIdentity).mockReset();
     vi.mocked(jobIngestionRepository.upsertIngestedJob).mockReset();
-    vi.mocked(jobIngestionRepository.closeOpenJobsNotInFetch).mockReset();
+    vi.mocked(jobIngestionRepository.recordMissingJobsNotInSuccessfulFetch).mockReset();
     vi.mocked(connectorErrorRepository.createConnectorError).mockReset();
 
     vi.mocked(companySourceRepository.getCompanySourceById).mockResolvedValue(
@@ -160,7 +160,7 @@ describe("ingestionService", () => {
     });
     vi.mocked(rawJobPostRepository.createRawJobPosts).mockResolvedValue({ count: 1 });
     vi.mocked(jobIngestionRepository.findJobByExternalIdentity).mockResolvedValue(null);
-    vi.mocked(jobIngestionRepository.closeOpenJobsNotInFetch).mockResolvedValue(0);
+    vi.mocked(jobIngestionRepository.recordMissingJobsNotInSuccessfulFetch).mockResolvedValue(0);
     vi.mocked(jobIngestionRepository.upsertIngestedJob).mockResolvedValue({
       id: "job_1",
       companyId: companySource.companyId,
@@ -175,6 +175,8 @@ describe("ingestionService", () => {
       employmentType: "full_time",
       status: JOB_STATUS_OPEN,
       closedAt: null,
+      missingRunCount: 0,
+      reopenedAt: null,
       firstSeenAt: now,
       lastSeenAt: now,
       createdAt: now,
@@ -214,7 +216,9 @@ describe("ingestionService", () => {
       status: JOB_STATUS_OPEN,
       lastSeenAt: now,
     });
-    expect(jobIngestionRepository.closeOpenJobsNotInFetch).toHaveBeenCalledWith({
+    expect(
+      jobIngestionRepository.recordMissingJobsNotInSuccessfulFetch,
+    ).toHaveBeenCalledWith({
       companySourceId: companySource.id,
       seenExternalJobIds: ["101"],
       closedAt: now,
@@ -251,6 +255,8 @@ describe("ingestionService", () => {
       employmentType: "full_time",
       status: JOB_STATUS_OPEN,
       closedAt: null,
+      missingRunCount: 0,
+      reopenedAt: null,
       firstSeenAt: new Date("2026-01-01T00:00:00.000Z"),
       lastSeenAt: new Date("2026-01-01T00:00:00.000Z"),
       createdAt: new Date("2026-01-01T00:00:00.000Z"),
@@ -333,15 +339,21 @@ describe("ingestionService", () => {
       jobsClosed: 0,
     });
     expect(rawJobPostRepository.createRawJobPosts).not.toHaveBeenCalled();
-    expect(jobIngestionRepository.closeOpenJobsNotInFetch).not.toHaveBeenCalled();
+    expect(
+      jobIngestionRepository.recordMissingJobsNotInSuccessfulFetch,
+    ).not.toHaveBeenCalled();
   });
 
-  it("closes stale open jobs and reports jobsClosed on a successful run", async () => {
-    vi.mocked(jobIngestionRepository.closeOpenJobsNotInFetch).mockResolvedValue(2);
+  it("reports jobsClosed only for jobs that reached the closure threshold", async () => {
+    vi.mocked(jobIngestionRepository.recordMissingJobsNotInSuccessfulFetch).mockResolvedValue(
+      2,
+    );
 
     const result = await ingestionService.ingestCompanySource(companySource.id);
 
-    expect(jobIngestionRepository.closeOpenJobsNotInFetch).toHaveBeenCalledWith({
+    expect(
+      jobIngestionRepository.recordMissingJobsNotInSuccessfulFetch,
+    ).toHaveBeenCalledWith({
       companySourceId: companySource.id,
       seenExternalJobIds: ["101"],
       closedAt: now,
@@ -354,7 +366,7 @@ describe("ingestionService", () => {
     expect(result.jobsClosed).toBe(2);
   });
 
-  it("passes an empty seen set to closure when the fetch returns no jobs", async () => {
+  it("passes an empty seen set when the fetch returns no jobs", async () => {
     vi.mocked(getConnector).mockReturnValue(
       mockConnector({
         fetchJobs: vi.fn().mockResolvedValue({
@@ -363,20 +375,24 @@ describe("ingestionService", () => {
         }),
       }),
     );
-    vi.mocked(jobIngestionRepository.closeOpenJobsNotInFetch).mockResolvedValue(3);
+    vi.mocked(jobIngestionRepository.recordMissingJobsNotInSuccessfulFetch).mockResolvedValue(
+      0,
+    );
 
     const result = await ingestionService.ingestCompanySource(companySource.id);
 
-    expect(jobIngestionRepository.closeOpenJobsNotInFetch).toHaveBeenCalledWith({
+    expect(
+      jobIngestionRepository.recordMissingJobsNotInSuccessfulFetch,
+    ).toHaveBeenCalledWith({
       companySourceId: companySource.id,
       seenExternalJobIds: [],
       closedAt: now,
     });
-    expect(result.jobsClosed).toBe(3);
+    expect(result.jobsClosed).toBe(0);
     expect(result.jobsFetched).toBe(0);
   });
 
-  it("reopens a previously closed job via upsert with open status", async () => {
+  it("reopens a previously closed job with reopenedAt and reset lifecycle fields", async () => {
     vi.mocked(jobIngestionRepository.findJobByExternalIdentity).mockResolvedValue({
       id: "job_existing",
       companyId: companySource.companyId,
@@ -391,6 +407,8 @@ describe("ingestionService", () => {
       employmentType: "full_time",
       status: JOB_STATUS_CLOSED,
       closedAt: new Date("2026-05-01T00:00:00.000Z"),
+      missingRunCount: 3,
+      reopenedAt: null,
       firstSeenAt: new Date("2026-01-01T00:00:00.000Z"),
       lastSeenAt: new Date("2026-05-01T00:00:00.000Z"),
       createdAt: new Date("2026-01-01T00:00:00.000Z"),
@@ -403,8 +421,39 @@ describe("ingestionService", () => {
       expect.objectContaining({
         status: JOB_STATUS_OPEN,
         lastSeenAt: now,
+        reopenedAt: now,
       }),
     );
+  });
+
+  it("does not pass reopenedAt when the job was already open", async () => {
+    vi.mocked(jobIngestionRepository.findJobByExternalIdentity).mockResolvedValue({
+      id: "job_existing",
+      companyId: companySource.companyId,
+      companySourceId: companySource.id,
+      externalJobId: "101",
+      title: normalizedJob.title,
+      description: normalizedJob.description,
+      location: normalizedJob.location,
+      jobUrl: normalizedJob.jobUrl,
+      roleFamily: "software_engineering",
+      seniority: "entry",
+      employmentType: "full_time",
+      status: JOB_STATUS_OPEN,
+      closedAt: null,
+      missingRunCount: 0,
+      reopenedAt: null,
+      firstSeenAt: new Date("2026-01-01T00:00:00.000Z"),
+      lastSeenAt: new Date("2026-01-01T00:00:00.000Z"),
+      createdAt: new Date("2026-01-01T00:00:00.000Z"),
+      updatedAt: new Date("2026-01-01T00:00:00.000Z"),
+    });
+
+    await ingestionService.ingestCompanySource(companySource.id);
+
+    const upsertCall = vi.mocked(jobIngestionRepository.upsertIngestedJob).mock
+      .calls[0]?.[0];
+    expect(upsertCall).not.toHaveProperty("reopenedAt");
   });
 
   it("appends raw job posts per run instead of deduping to latest only", async () => {
