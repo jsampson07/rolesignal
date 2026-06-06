@@ -10,6 +10,10 @@ export function mockJob(
     roleFamily: null,
     seniority: null,
     location: null,
+    experienceMinYears: null,
+    experienceMaxYears: null,
+    experienceRequirementText: null,
+    experienceConfidence: null,
     ...overrides,
   };
 }

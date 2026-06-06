@@ -1,4 +1,5 @@
 import { buildJobSearchText, normalizeText } from "./normalize.js";
+import { applyExperienceAlignment } from "./scoreExperienceAlignment.js";
 import type {
   EntryTitleSignalMatch,
   EntryTitleSignalStrength,
@@ -39,6 +40,14 @@ const ENTRY_LEVEL_QUERY_TERMS = [
   "campus",
   "engineer i",
   "level i",
+];
+
+const NEW_GRAD_QUERY_TERMS = [
+  "new grad",
+  "new graduate",
+  "university",
+  "campus",
+  "graduate",
 ];
 
 const SENIOR_IC_QUERY_TERMS = ["senior", "staff", "principal"];
@@ -334,9 +343,13 @@ export function parseQueryIntent(normalizedQuery: string): QueryIntent {
     containsAny(normalizedQuery, ENTRY_LEVEL_QUERY_TERMS) &&
     !explicitlyWantsSeniorPlus;
 
+  const wantsExplicitNewGrad =
+    wantsEntryLevel && containsAny(normalizedQuery, NEW_GRAD_QUERY_TERMS);
+
   const baseIntent = {
     wantsSoftwareEngineering,
     wantsEntryLevel,
+    wantsExplicitNewGrad,
     explicitlyWantsSeniorPlus,
     explicitlyWantsSales,
     wantsSeniorIc,
@@ -509,18 +522,30 @@ function applyTitleClosenessToResult(
   result: JobScoreResult,
 ): JobScoreResult {
   const normalizedTitle = normalizeText(job.title);
-  const score = scoreTitleCloseness(
-    normalizedQuery,
-    normalizedTitle,
-    intent,
-    job,
-    result.matchedSignals,
-    result.score,
+  const scoreAfterTitleCloseness = clampScore(
+    scoreTitleCloseness(
+      normalizedQuery,
+      normalizedTitle,
+      intent,
+      job,
+      result.matchedSignals,
+      result.score,
+    ),
+  );
+
+  const score = clampScore(
+    applyExperienceAlignment(
+      job,
+      intent,
+      result.matchedSignals,
+      result.penalties,
+      scoreAfterTitleCloseness,
+    ),
   );
 
   return {
     ...result,
-    score: clampScore(score),
+    score,
   };
 }
 

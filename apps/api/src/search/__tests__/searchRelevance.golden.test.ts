@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import { GOLDEN_SEARCH_CASES } from "../__fixtures__/goldenSearchCases.js";
-import { FUTURE_GOLDEN_SEARCH_CASES } from "../__fixtures__/goldenSearchCases.future.js";
 import { filterRelevantResults, MIN_RELEVANCE_SCORE } from "../relevance.js";
 import {
   findRanked,
@@ -95,8 +94,3 @@ describe("golden search relevance", () => {
   );
 });
 
-describe("future: experience-aware ranking", () => {
-  for (const futureCase of FUTURE_GOLDEN_SEARCH_CASES) {
-    it.todo(`[${futureCase.id}] ${futureCase.summary}`);
-  }
-});

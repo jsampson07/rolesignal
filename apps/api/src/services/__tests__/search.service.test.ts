@@ -206,6 +206,44 @@ describe("searchService", () => {
     expect(response.meta.resultCount).toBe(response.results.length);
   });
 
+  it("passes stored experience fields into scoring for entry-level searches", async () => {
+    vi.mocked(jobRepository.findOpenWithCompany).mockResolvedValue([
+      {
+        ...mockJobWithCompany({
+          id: "job-stretch",
+          title: "Associate Software Engineer",
+          companySlug: "lumina-software",
+          companyName: "Lumina Software",
+          roleFamily: "software_engineering",
+          seniority: "entry",
+        }),
+        experienceMinYears: 3,
+        experienceMaxYears: null,
+        experienceRequirementText:
+          "3+ years of professional software engineering experience required",
+        experienceConfidence: "high",
+      },
+      mockJobWithCompany({
+        id: "job-new-grad",
+        title: "New Grad Software Engineer",
+        companySlug: "lumina-software",
+        companyName: "Lumina Software",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+      }),
+    ]);
+
+    const response = await searchService.search("entry level software engineer", {
+      companySlugs: ["lumina-software"],
+    });
+
+    expect(response.results).toHaveLength(2);
+    expect(response.results[0]?.job.title).toBe("New Grad Software Engineer");
+    expect(response.results[1]?.penalties).toContain(
+      "experience requirement is a possible stretch for entry-level intent",
+    );
+  });
+
   it("sets searchedCompanyCount to the number of requested slug filters", async () => {
     vi.mocked(jobRepository.findOpenWithCompany).mockResolvedValue([]);
 

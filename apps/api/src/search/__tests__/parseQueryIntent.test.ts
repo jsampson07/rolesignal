@@ -12,6 +12,7 @@ describe("parseQueryIntent", () => {
     expect(intentFor("entry level software engineer")).toEqual({
       wantsSoftwareEngineering: true,
       wantsEntryLevel: true,
+      wantsExplicitNewGrad: false,
       explicitlyWantsSeniorPlus: false,
       explicitlyWantsSales: false,
       wantsSeniorIc: false,
@@ -32,6 +33,7 @@ describe("parseQueryIntent", () => {
     expect(intentFor("senior software engineer")).toEqual({
       wantsSoftwareEngineering: true,
       wantsEntryLevel: false,
+      wantsExplicitNewGrad: false,
       explicitlyWantsSeniorPlus: true,
       explicitlyWantsSales: false,
       wantsSeniorIc: true,
@@ -46,6 +48,7 @@ describe("parseQueryIntent", () => {
     expect(intentFor("sales engineer")).toEqual({
       wantsSoftwareEngineering: false,
       wantsEntryLevel: false,
+      wantsExplicitNewGrad: false,
       explicitlyWantsSeniorPlus: false,
       explicitlyWantsSales: true,
       wantsSeniorIc: false,
@@ -60,6 +63,7 @@ describe("parseQueryIntent", () => {
     expect(intentFor("software engineer")).toEqual({
       wantsSoftwareEngineering: true,
       wantsEntryLevel: false,
+      wantsExplicitNewGrad: false,
       explicitlyWantsSeniorPlus: false,
       explicitlyWantsSales: false,
       wantsSeniorIc: false,
@@ -74,6 +78,7 @@ describe("parseQueryIntent", () => {
     expect(intentFor("engineering")).toEqual({
       wantsSoftwareEngineering: true,
       wantsEntryLevel: false,
+      wantsExplicitNewGrad: false,
       explicitlyWantsSeniorPlus: false,
       explicitlyWantsSales: false,
       wantsSeniorIc: false,
@@ -97,6 +102,7 @@ describe("parseQueryIntent", () => {
     expect(intentFor("director")).toEqual({
       wantsSoftwareEngineering: false,
       wantsEntryLevel: false,
+      wantsExplicitNewGrad: false,
       explicitlyWantsSeniorPlus: true,
       explicitlyWantsSales: false,
       wantsSeniorIc: false,
@@ -107,10 +113,24 @@ describe("parseQueryIntent", () => {
     });
   });
 
+  it('detects explicit new-grad intent for "new grad software engineer"', () => {
+    expect(intentFor("new grad software engineer")).toMatchObject({
+      wantsSoftwareEngineering: true,
+      wantsEntryLevel: true,
+      wantsExplicitNewGrad: true,
+    });
+  });
+
+  it('does not treat broader entry-level queries as explicit new-grad intent', () => {
+    expect(intentFor("entry level software engineer").wantsExplicitNewGrad).toBe(false);
+    expect(intentFor("junior backend engineer").wantsExplicitNewGrad).toBe(false);
+  });
+
   it('classifies "entry level" as a title/seniority-only entry query', () => {
     expect(intentFor("entry level")).toEqual({
       wantsSoftwareEngineering: false,
       wantsEntryLevel: true,
+      wantsExplicitNewGrad: false,
       explicitlyWantsSeniorPlus: false,
       explicitlyWantsSales: false,
       wantsSeniorIc: false,

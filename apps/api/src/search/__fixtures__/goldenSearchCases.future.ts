@@ -5,6 +5,7 @@ export type FutureGoldenSearchCase = GoldenSearchCase & {
   note: string;
 };
 
+// Promoted to GOLDEN_SEARCH_CASES in feat/entry-level-ranking-confidence.
 export const FUTURE_GOLDEN_SEARCH_CASES: readonly FutureGoldenSearchCase[] = [
   {
     id: "entry-level-associate-with-experience-requirement",
