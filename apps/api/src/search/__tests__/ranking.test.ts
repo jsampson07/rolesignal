@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { buildQuerySearchText } from "../normalize.js";
-import { parseQueryIntent } from "../scoreJob.js";
+import { parseQueryIntent, scoreJob } from "../scoreJob.js";
 import { filterRelevantResults, MIN_RELEVANCE_SCORE } from "../relevance.js";
 import { findRanked, mockJob, rankJobs } from "./testHelpers.js";
 
@@ -832,6 +832,65 @@ describe("search ranking invariants", () => {
 
       expect(findRanked(relevant, "Director of Engineering")).toBeDefined();
       expect(findRanked(relevant, "Full Stack Engineer, Ecosystem")).toBeUndefined();
+    });
+  });
+
+  describe("experience-aware entry-level ranking", () => {
+    it("ranks exact associate title above software engineer i even when the latter has stronger experience alignment", () => {
+      const ranked = rankJobs("associate software engineer", [
+        mockJob({
+          title: "Associate Software Engineer",
+          roleFamily: "software_engineering",
+          seniority: "entry",
+        }),
+        mockJob({
+          title: "Software Engineer I",
+          roleFamily: "software_engineering",
+          seniority: "entry",
+          experienceMinYears: 0,
+          experienceMaxYears: 2,
+          experienceConfidence: "high",
+        }),
+        mockJob({
+          title: "Associate Product Manager",
+          roleFamily: null,
+          seniority: "entry",
+        }),
+      ]);
+
+      const associate = findRanked(ranked, "Associate Software Engineer")!;
+      const engineerOne = findRanked(ranked, "Software Engineer I")!;
+      const productManager = findRanked(ranked, "Associate Product Manager")!;
+
+      expect(associate.score).toBeGreaterThan(engineerOne.score);
+      expect(associate.score).toBeGreaterThan(productManager.score);
+    });
+
+    it("scores unknown experience above a 3+ year stretch for the same associate title", () => {
+      const query = buildQuerySearchText("associate software engineer");
+      const unknownExperience = scoreJob(
+        query,
+        mockJob({
+          title: "Associate Software Engineer",
+          roleFamily: "software_engineering",
+          seniority: "entry",
+        }),
+      );
+      const stretchExperience = scoreJob(
+        query,
+        mockJob({
+          title: "Associate Software Engineer",
+          roleFamily: "software_engineering",
+          seniority: "entry",
+          experienceMinYears: 3,
+          experienceConfidence: "high",
+        }),
+      );
+
+      expect(unknownExperience.score).toBeGreaterThan(stretchExperience.score);
+      expect(stretchExperience.penalties).toContain(
+        "experience requirement is a possible stretch for entry-level intent",
+      );
     });
   });
 

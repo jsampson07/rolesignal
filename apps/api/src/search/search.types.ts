@@ -26,6 +26,7 @@ export type EntryTitleSignalMatch = {
 export type QueryIntent = {
   wantsSoftwareEngineering: boolean;
   wantsEntryLevel: boolean;
+  wantsExplicitNewGrad: boolean;
   explicitlyWantsSeniorPlus: boolean;
   explicitlyWantsSales: boolean;
   wantsSeniorIc: boolean;
@@ -41,6 +42,10 @@ export type JobForScoring = {
   roleFamily: string | null;
   seniority: string | null;
   location: string | null;
+  experienceMinYears?: number | null;
+  experienceMaxYears?: number | null;
+  experienceRequirementText?: string | null;
+  experienceConfidence?: string | null;
 };
 
 export type JobScoreResult = {

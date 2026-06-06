@@ -4,6 +4,10 @@ export type GoldenSearchJobFixture = {
   seniority: string | null;
   description?: string | null;
   location?: string | null;
+  experienceMinYears?: number | null;
+  experienceMaxYears?: number | null;
+  experienceRequirementText?: string | null;
+  experienceConfidence?: string | null;
 };
 
 export type GoldenOrderPair = readonly [higherTitle: string, lowerTitle: string];
@@ -423,6 +427,141 @@ export const GOLDEN_SEARCH_CASES: readonly GoldenSearchCase[] = [
       byTitle: {
         "Director of Engineering": {
           anySignals: ["director seniority matches query", "title overlap: director"],
+        },
+      },
+    },
+  },
+  {
+    id: "entry-level-associate-with-experience-requirement",
+    query: "entry level software engineer",
+    summary:
+      "Associate titles with stated years-of-experience requirements should rank below explicit entry titles but remain visible when otherwise relevant.",
+    jobs: [
+      {
+        title: "New Grad Software Engineer",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+      },
+      {
+        title: "Associate Software Engineer",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+        experienceMinYears: 3,
+        experienceMaxYears: null,
+        experienceRequirementText: "3+ years of professional software engineering experience required",
+        experienceConfidence: "high",
+      },
+      {
+        title: "Senior Software Engineer",
+        roleFamily: "software_engineering",
+        seniority: "senior",
+      },
+    ],
+    expectations: {
+      mustInclude: ["New Grad Software Engineer", "Associate Software Engineer"],
+      mustExclude: ["Senior Software Engineer"],
+      orderBefore: [["New Grad Software Engineer", "Associate Software Engineer"]],
+      byTitle: {
+        "Associate Software Engineer": {
+          allPenalties: [
+            "experience requirement is a possible stretch for entry-level intent",
+          ],
+        },
+      },
+    },
+  },
+  {
+    id: "new-grad-associate-with-heavy-experience-requirement",
+    query: "new grad software engineer",
+    summary:
+      "New-grad intent should heavily penalize or exclude associate titles that clearly require multi-year experience.",
+    jobs: [
+      {
+        title: "New Grad Software Engineer",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+      },
+      {
+        title: "Associate Software Engineer",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+        experienceMinYears: 5,
+        experienceMaxYears: null,
+        experienceRequirementText: "5+ years of software engineering experience required",
+        experienceConfidence: "high",
+      },
+    ],
+    expectations: {
+      mustInclude: ["New Grad Software Engineer"],
+      mustExclude: ["Associate Software Engineer"],
+      orderBefore: [["New Grad Software Engineer", "Associate Software Engineer"]],
+      byTitle: {
+        "Associate Software Engineer": {
+          allPenalties: ["experience requirement mismatches new-grad intent"],
+        },
+      },
+    },
+  },
+  {
+    id: "entry-level-associate-with-unknown-experience",
+    query: "entry level software engineer",
+    summary:
+      "Missing experience metadata should remain neutral and not exclude otherwise entry-aligned associate titles.",
+    jobs: [
+      {
+        title: "Associate Software Engineer",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+      },
+      {
+        title: "New Grad Software Engineer",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+      },
+      {
+        title: "Senior Software Engineer",
+        roleFamily: "software_engineering",
+        seniority: "senior",
+      },
+    ],
+    expectations: {
+      mustInclude: ["Associate Software Engineer", "New Grad Software Engineer"],
+      mustExclude: ["Senior Software Engineer"],
+      orderBefore: [["New Grad Software Engineer", "Associate Software Engineer"]],
+    },
+  },
+  {
+    id: "senior-query-ignores-experience-penalties",
+    query: "senior software engineer",
+    summary:
+      "Senior IC queries should not penalize high experience requirements on otherwise matching senior roles.",
+    jobs: [
+      {
+        title: "Senior Software Engineer",
+        roleFamily: "software_engineering",
+        seniority: "senior",
+        experienceMinYears: 5,
+        experienceMaxYears: null,
+        experienceRequirementText: "5+ years of software engineering experience required",
+        experienceConfidence: "high",
+      },
+      {
+        title: "New Grad Software Engineer",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+      },
+    ],
+    expectations: {
+      mustInclude: ["Senior Software Engineer"],
+      mustExclude: ["New Grad Software Engineer"],
+      orderBefore: [["Senior Software Engineer", "New Grad Software Engineer"]],
+      topResult: "Senior Software Engineer",
+      byTitle: {
+        "Senior Software Engineer": {
+          anySignals: ["senior seniority matches query"],
+        },
+        "New Grad Software Engineer": {
+          allPenalties: ["entry-level seniority mismatches senior query"],
         },
       },
     },

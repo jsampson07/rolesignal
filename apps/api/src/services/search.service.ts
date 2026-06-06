@@ -25,6 +25,10 @@ export const searchService = {
             roleFamily: job.roleFamily,
             seniority: job.seniority,
             location: job.location,
+            experienceMinYears: job.experienceMinYears,
+            experienceMaxYears: job.experienceMaxYears,
+            experienceRequirementText: job.experienceRequirementText,
+            experienceConfidence: job.experienceConfidence,
           });
 
           return {
