@@ -16,6 +16,10 @@ export type UpsertIngestedJobInput = {
   roleFamily: string | null;
   seniority: string | null;
   employmentType: string | null;
+  experienceMinYears: number | null;
+  experienceMaxYears: number | null;
+  experienceRequirementText: string | null;
+  experienceConfidence: string | null;
   status: typeof JOB_STATUS_OPEN;
   lastSeenAt: Date;
   reopenedAt?: Date;

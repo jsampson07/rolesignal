@@ -173,6 +173,10 @@ describe("ingestionService", () => {
       roleFamily: "software_engineering",
       seniority: "entry",
       employmentType: "full_time",
+      experienceMinYears: null,
+      experienceMaxYears: null,
+      experienceRequirementText: null,
+      experienceConfidence: null,
       status: JOB_STATUS_OPEN,
       closedAt: null,
       missingRunCount: 0,
@@ -213,6 +217,10 @@ describe("ingestionService", () => {
       roleFamily: "software_engineering",
       seniority: "entry",
       employmentType: "full_time",
+      experienceMinYears: null,
+      experienceMaxYears: null,
+      experienceRequirementText: null,
+      experienceConfidence: null,
       status: JOB_STATUS_OPEN,
       lastSeenAt: now,
     });
@@ -240,6 +248,41 @@ describe("ingestionService", () => {
     });
   });
 
+  it("extracts experience requirements from job descriptions during ingestion", async () => {
+    const experiencedJob: NormalizedExternalJob = {
+      ...normalizedJob,
+      externalJobId: "202",
+      title: "Associate Software Engineer",
+      description: "3+ years of professional software engineering experience required.",
+    };
+
+    vi.mocked(getConnector).mockReturnValue(
+      mockConnector({
+        fetchJobs: vi.fn().mockResolvedValue({
+          ...fetchResult,
+          jobs: [experiencedJob],
+          rawByExternalJobId: {
+            "202": { id: 202, title: experiencedJob.title },
+          },
+        }),
+      }),
+    );
+
+    await ingestionService.ingestCompanySource(companySource.id);
+
+    expect(jobIngestionRepository.upsertIngestedJob).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "Associate Software Engineer",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+        experienceMinYears: 3,
+        experienceMaxYears: null,
+        experienceConfidence: "high",
+        experienceRequirementText: expect.stringContaining("3+ years"),
+      }),
+    );
+  });
+
   it("counts re-ingested jobs as updates, not creates", async () => {
     vi.mocked(jobIngestionRepository.findJobByExternalIdentity).mockResolvedValue({
       id: "job_existing",
@@ -253,6 +296,10 @@ describe("ingestionService", () => {
       roleFamily: "software_engineering",
       seniority: "entry",
       employmentType: "full_time",
+      experienceMinYears: null,
+      experienceMaxYears: null,
+      experienceRequirementText: null,
+      experienceConfidence: null,
       status: JOB_STATUS_OPEN,
       closedAt: null,
       missingRunCount: 0,
@@ -267,6 +314,14 @@ describe("ingestionService", () => {
 
     expect(result.jobsCreated).toBe(0);
     expect(result.jobsUpdated).toBe(1);
+    expect(jobIngestionRepository.upsertIngestedJob).toHaveBeenCalledWith(
+      expect.objectContaining({
+        experienceMinYears: null,
+        experienceMaxYears: null,
+        experienceRequirementText: null,
+        experienceConfidence: null,
+      }),
+    );
     expect(ingestionRunRepository.markIngestionRunSucceeded).toHaveBeenCalledWith(
       expect.objectContaining({
         jobsCreated: 0,
@@ -405,6 +460,10 @@ describe("ingestionService", () => {
       roleFamily: "software_engineering",
       seniority: "entry",
       employmentType: "full_time",
+      experienceMinYears: null,
+      experienceMaxYears: null,
+      experienceRequirementText: null,
+      experienceConfidence: null,
       status: JOB_STATUS_CLOSED,
       closedAt: new Date("2026-05-01T00:00:00.000Z"),
       missingRunCount: 3,
@@ -439,6 +498,10 @@ describe("ingestionService", () => {
       roleFamily: "software_engineering",
       seniority: "entry",
       employmentType: "full_time",
+      experienceMinYears: null,
+      experienceMaxYears: null,
+      experienceRequirementText: null,
+      experienceConfidence: null,
       status: JOB_STATUS_OPEN,
       closedAt: null,
       missingRunCount: 0,
