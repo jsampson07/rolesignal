@@ -2,21 +2,26 @@
 
 RoleSignal is a company-focused job intelligence platform. It helps job seekers find relevant roles at target companies even when career pages use inconsistent titles and weak filters.
 
-This repository is a TypeScript monorepo with a React frontend, Express API, PostgreSQL database, and a deterministic search engine that ranks jobs against role intent and explains each result.
+This repository is a TypeScript monorepo with a React frontend, Express API, PostgreSQL database, BullMQ worker, and a deterministic search engine that ranks jobs against role intent and explains each result.
 
-**What works today (Phase 1):** seeded companies and jobs, REST API endpoints, explainable search ranking, optional company-targeted filtering, and a basic search UI.
+**What works today:**
 
-**What comes later:** saved searches, authentication, external ATS ingestion, and background ingestion workers. See [docs/ROADMAP.md](docs/ROADMAP.md).
+- **Search and ranking** — Seeded companies and jobs, explainable search with role-family and seniority intent, optional company-targeted filtering, and a search UI with job detail drawer.
+- **Company and source management** — Company CRUD, Greenhouse board registration, and source enable/disable via REST API.
+- **ATS ingestion** — Greenhouse connector fetches live postings, stores raw payloads, normalizes jobs, and records ingestion runs with connector errors.
+- **Job lifecycle tracking** — `firstSeenAt`, `lastSeenAt`, `closedAt`, `missingRunCount`, and reopen detection across repeated syncs.
+- **Background worker** — BullMQ consumer for async ingestion and opt-in scheduled sync of enabled sources.
+
+**What comes later:** saved searches, authentication, additional ATS connectors, and deployed infrastructure. See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Tech stack
 
-- **Frontend:** React, TypeScript, Vite
+- **Frontend:** React, TypeScript, Vite, React Router
 - **Backend:** Node.js, Express, TypeScript
 - **Database:** PostgreSQL, Prisma
-- **Testing:** Vitest (API search ranking tests)
+- **Queue / worker:** Redis, BullMQ
+- **Testing:** Vitest, Supertest (254 tests across API and worker)
 - **Local infrastructure:** Docker Compose (PostgreSQL and Redis)
-
-Redis and a worker app exist in the repo for future background jobs. They are not required for the Phase 1 demo.
 
 ## Prerequisites
 
@@ -37,7 +42,7 @@ pnpm db:migrate
 pnpm db:seed
 ```
 
-The seed script loads **8 fictional companies** and **35 open jobs** with titles designed to exercise entry-level, backend/platform, senior, sales, and near-miss search behavior.
+The seed script loads **8 fictional companies** and **35 hand-authored open jobs** designed to exercise entry-level, backend/platform, senior, sales, and near-miss search behavior. It also creates a **Stripe Greenhouse demo source** (no pre-seeded jobs) for manual or async ingestion testing. The seed output prints the `companySourceId` to use with ingestion endpoints.
 
 Start the API and web app in separate terminals:
 
@@ -46,10 +51,17 @@ pnpm --filter @rolesignal/api dev
 pnpm --filter @rolesignal/web dev
 ```
 
-Or run all workspace dev scripts in parallel:
+Or run all workspace dev scripts in parallel (includes the worker; Redis must be running):
 
 ```bash
 pnpm dev
+```
+
+To run search without the worker:
+
+```bash
+pnpm --filter @rolesignal/api dev
+pnpm --filter @rolesignal/web dev
 ```
 
 Default URLs:
@@ -59,12 +71,37 @@ Default URLs:
 
 The web app proxies `/search` to the API during local development. Set `VITE_API_BASE_URL` in `apps/web/.env` if you need the frontend to call the API directly.
 
+### Optional: run ingestion
+
+With Redis running, start the worker in a separate terminal:
+
+```bash
+pnpm --filter @rolesignal/worker dev
+```
+
+Trigger a synchronous Greenhouse fetch (no Redis required):
+
+```bash
+curl -s -X POST "http://localhost:4000/ingestion/sources/<companySourceId>/run"
+```
+
+Or enqueue async ingestion (requires Redis and the worker):
+
+```bash
+curl -s -X POST "http://localhost:4000/ingestion/sources/<companySourceId>/enqueue" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+See [apps/worker/README.md](apps/worker/README.md) for scheduled ingestion, CLI enqueue, and polling run status.
+
 ## Demo walkthrough
 
 1. Open `http://localhost:5173`.
-2. Optionally select one or more target companies.
+2. Optionally select one or more target companies using the searchable company selector.
 3. Search for one of the demo queries below.
-4. Review ranked results. Each result includes a numeric score, matched signals, and penalties.
+4. Review ranked results. Each card shows a numeric score, matched signals, and penalties.
+5. Click a result to open the job detail drawer with full metadata, lifecycle timestamps, and match explanation.
 
 ### Demo queries
 
@@ -105,7 +142,7 @@ Health check.
 
 ### `GET /companies`
 
-List seeded companies.
+List companies.
 
 **Response `200`:**
 
@@ -124,9 +161,44 @@ List seeded companies.
 }
 ```
 
+### `POST /companies`
+
+Create a company.
+
+**Request body:**
+
+```json
+{
+  "name": "Acme Corp",
+  "slug": "acme-corp",
+  "websiteUrl": "https://acme.example"
+}
+```
+
+- `name` (required) — non-empty string
+- `slug` (optional) — URL-safe identifier; auto-generated from name when omitted
+- `websiteUrl` (optional) — string or `null`
+
+**Response `201`:**
+
+```json
+{
+  "company": {
+    "id": "...",
+    "name": "Acme Corp",
+    "slug": "acme-corp",
+    "websiteUrl": "https://acme.example",
+    "createdAt": "...",
+    "updatedAt": "..."
+  }
+}
+```
+
+**Response `409`:** duplicate slug.
+
 ### `GET /jobs`
 
-List open seeded jobs with nested company summary.
+List open jobs with nested company summary.
 
 **Response `200`:**
 
@@ -146,6 +218,11 @@ List open seeded jobs with nested company summary.
       "status": "open",
       "firstSeenAt": "...",
       "lastSeenAt": "...",
+      "closedAt": null,
+      "reopenedAt": null,
+      "missingRunCount": 0,
+      "externalJobId": null,
+      "companySourceId": null,
       "createdAt": "...",
       "updatedAt": "...",
       "company": {
@@ -251,6 +328,89 @@ curl -s -X PATCH "http://localhost:4000/companies/<companyId>/sources/<sourceId>
   -d '{"enabled":false}'
 ```
 
+### `POST /ingestion/sources/:companySourceId/run`
+
+Run ingestion synchronously for one enabled source. Fetches from the ATS connector, stores raw payloads, upserts normalized jobs, and applies lifecycle rules.
+
+**Response `200`:**
+
+```json
+{
+  "ingestionRunId": "...",
+  "status": "success",
+  "jobsFetched": 12,
+  "jobsCreated": 8,
+  "jobsUpdated": 4,
+  "jobsClosed": 0
+}
+```
+
+**Response `404`:** source not found.
+
+**Response `409`:** source disabled.
+
+**Response `500`:** ingestion failed (includes `ingestionRunId` when available).
+
+### `POST /ingestion/sources/:companySourceId/enqueue`
+
+Enqueue async ingestion via BullMQ. Requires Redis and a running worker.
+
+**Request body** (optional):
+
+```json
+{ "triggeredBy": "api-enqueue" }
+```
+
+**Response `202`:**
+
+```json
+{
+  "status": "queued",
+  "queueName": "ingestion",
+  "jobName": "ingest-company-source",
+  "jobId": "...",
+  "companySourceId": "...",
+  "triggeredBy": "api-enqueue"
+}
+```
+
+**Response `503`:** Redis unavailable.
+
+### `GET /ingestion/sources/:companySourceId/runs`
+
+List recent ingestion runs for a source. Optional query parameter: `limit` (default 20, max 100).
+
+**Response `200`:**
+
+```json
+{
+  "companySourceId": "...",
+  "runs": [
+    {
+      "id": "...",
+      "status": "success",
+      "triggeredBy": "manual",
+      "startedAt": "...",
+      "finishedAt": "...",
+      "jobsFetched": 12,
+      "jobsCreated": 8,
+      "jobsUpdated": 4,
+      "jobsClosed": 0,
+      "errorMessage": null,
+      "connectorErrors": []
+    }
+  ]
+}
+```
+
+### `GET /ingestion/runs/:ingestionRunId`
+
+Get one ingestion run with company source context and connector errors.
+
+**Response `200`:** run object including nested `companySource` and `connectorErrors`.
+
+**Response `404`:** run not found.
+
 ### `GET /search?query=...&companySlugs=...`
 
 Rank open jobs against a natural-language query. Optionally limit results to selected companies.
@@ -258,7 +418,7 @@ Rank open jobs against a natural-language query. Optionally limit results to sel
 **Query parameters:**
 
 - `query` (required) — non-empty search string
-- `companySlugs` (optional) — comma-separated company slugs (for example, `lumina-software,harbor-analytics`). When omitted, search runs across all seeded open jobs. Unknown slugs return an empty result set with `200`.
+- `companySlugs` (optional) — comma-separated company slugs (for example, `lumina-software,harbor-analytics`). When omitted, search runs across all open jobs. Unknown slugs return an empty result set with `200`.
 
 **Response `200`:**
 
@@ -303,31 +463,44 @@ Search is deterministic rule-based scoring, not embeddings or LLM ranking.
 
 Every result includes the explanation fields so you can see why a job ranked where it did.
 
+## How ingestion and lifecycle tracking work
+
+1. **Source registration** — A Greenhouse board token or URL is stored as a `CompanySource` linked to a company.
+2. **Fetch and persist** — The connector pulls job listings, stores each raw payload in `raw_job_posts`, and normalizes title, location, URL, and taxonomy fields.
+3. **Upsert jobs** — Normalized jobs are created or updated with `lastSeenAt` refreshed on every successful sighting.
+4. **Closure rule** — Jobs missing from consecutive successful syncs increment `missingRunCount`; after a configurable threshold, status moves to closed and `closedAt` is set.
+5. **Reopen detection** — A previously closed job that reappears is reopened with `reopenedAt` and lifecycle counters reset.
+6. **Observability** — Each run records counts (`jobsFetched`, `jobsCreated`, `jobsUpdated`, `jobsClosed`) and any connector errors.
+
 ## Running tests
 
 ```bash
 pnpm --filter @rolesignal/api test
+pnpm --filter @rolesignal/worker test
 ```
 
-Vitest covers deterministic ranking behavior for entry-level software engineer, senior software engineer, and sales engineer queries.
+Vitest covers search ranking, ingestion lifecycle, Greenhouse connector mapping, company/source routes, repositories, and worker job processing (254 tests total).
 
 ## Current limitations
 
-- **Seeded data only** — Results come from the local seed dataset, not live ATS feeds.
+- **Demo search uses seeded data** — The search UI and demo queries exercise hand-authored seed jobs. Live ingested jobs appear in search after a successful Greenhouse sync.
+- **Greenhouse only** — The first ATS connector is implemented; Lever and others are planned.
 - **No saved searches or alerts**
 - **No authentication**
-- **No ingestion workers in use** — External ATS connectors and scheduled ingestion are future work.
-- **Search UI scope** — The frontend implements search and company-targeted filtering; the jobs list endpoint remains API-accessible via curl or future UI work.
+- **No admin UI for ingestion** — Source registration, ingestion triggers, and run status are API-accessible; the frontend focuses on search.
+- **Scheduled ingestion is opt-in** — Set `INGESTION_SCHEDULER_ENABLED=true` to enable periodic sync in the worker.
 
 ## Project structure
 
 ```text
-apps/api      Express API, search engine, Vitest tests
-apps/web      React search UI
-apps/worker   Background worker scaffold (future ingestion jobs)
-packages/shared
-prisma        Schema, migrations, seed data
-docs          Project spec, architecture, roadmap
+apps/api              Express API, search engine, connectors, ingestion services
+apps/web              React search UI (company selector, results, detail drawer)
+apps/worker           BullMQ consumer and optional scheduled ingestion
+packages/shared       Shared TypeScript types
+packages/ingestion-queue
+                      BullMQ queue definitions shared by API and worker
+prisma                Schema, migrations, seed data
+docs                  Project spec, architecture, roadmap
 ```
 
 ## Further reading
@@ -335,4 +508,5 @@ docs          Project spec, architecture, roadmap
 - [docs/PROJECT_SPEC.md](docs/PROJECT_SPEC.md) — product problem and MVP scope
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — system layout and layering
 - [docs/ROADMAP.md](docs/ROADMAP.md) — phased delivery plan
+- [apps/worker/README.md](apps/worker/README.md) — worker setup, async ingestion, and scheduling
 - [AGENTS.md](AGENTS.md) — engineering conventions for contributors and AI assistants
