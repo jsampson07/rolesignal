@@ -1,6 +1,6 @@
 import { buildQuerySearchText } from "../normalize.js";
 import { scoreJob } from "../scoreJob.js";
-import type { JobForScoring } from "../search.types.js";
+import type { JobForScoring, JobScoreResult } from "../search.types.js";
 
 export function mockJob(
   overrides: Partial<JobForScoring> & Pick<JobForScoring, "title">,
@@ -19,26 +19,39 @@ export type RankedJob = {
   score: number;
 };
 
-export function rankJobs(query: string, jobs: JobForScoring[]): RankedJob[] {
-  const normalizedQuery = buildQuerySearchText(query);
+export type RankedJobDetailed = RankedJob & JobScoreResult;
 
-  return jobs
-    .map((job) => ({
-      job,
-      score: scoreJob(normalizedQuery, job).score,
-    }))
-    .sort((left, right) => {
-      if (right.score !== left.score) {
-        return right.score - left.score;
-      }
+function sortRanked<T extends RankedJob>(ranked: T[]): T[] {
+  return [...ranked].sort((left, right) => {
+    if (right.score !== left.score) {
+      return right.score - left.score;
+    }
 
-      return left.job.title.localeCompare(right.job.title);
-    });
+    return left.job.title.localeCompare(right.job.title);
+  });
 }
 
-export function findRanked(
-  ranked: RankedJob[],
+export function rankJobsDetailed(
+  query: string,
+  jobs: JobForScoring[],
+): RankedJobDetailed[] {
+  const normalizedQuery = buildQuerySearchText(query);
+
+  return sortRanked(
+    jobs.map((job) => ({
+      job,
+      ...scoreJob(normalizedQuery, job),
+    })),
+  );
+}
+
+export function rankJobs(query: string, jobs: JobForScoring[]): RankedJob[] {
+  return rankJobsDetailed(query, jobs).map(({ job, score }) => ({ job, score }));
+}
+
+export function findRanked<T extends RankedJob>(
+  ranked: T[],
   title: string,
-): RankedJob | undefined {
+): T | undefined {
   return ranked.find((result) => result.job.title === title);
 }
