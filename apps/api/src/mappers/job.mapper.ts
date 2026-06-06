@@ -25,6 +25,10 @@ export function toJobResponse(job: {
   roleFamily: string | null;
   seniority: string | null;
   employmentType: string | null;
+  experienceMinYears: number | null;
+  experienceMaxYears: number | null;
+  experienceRequirementText: string | null;
+  experienceConfidence: string | null;
   status: string;
   firstSeenAt: Date;
   lastSeenAt: Date;
@@ -52,6 +56,10 @@ export function toJobResponse(job: {
     roleFamily: job.roleFamily,
     seniority: job.seniority,
     employmentType: job.employmentType,
+    experienceMinYears: job.experienceMinYears,
+    experienceMaxYears: job.experienceMaxYears,
+    experienceRequirementText: job.experienceRequirementText,
+    experienceConfidence: job.experienceConfidence,
     status: job.status,
     firstSeenAt: job.firstSeenAt,
     lastSeenAt: job.lastSeenAt,

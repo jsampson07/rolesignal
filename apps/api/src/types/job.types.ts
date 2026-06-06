@@ -10,6 +10,10 @@ export type JobResponse = {
   roleFamily: string | null;
   seniority: string | null;
   employmentType: string | null;
+  experienceMinYears: number | null;
+  experienceMaxYears: number | null;
+  experienceRequirementText: string | null;
+  experienceConfidence: string | null;
   status: string;
   firstSeenAt: Date;
   lastSeenAt: Date;
