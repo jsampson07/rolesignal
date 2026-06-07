@@ -129,11 +129,11 @@ export function getExperienceCardBadge(job: ExperienceFields): ExperienceCardBad
       return { label: "Experience unclear", variant: "unclear" };
     case "exact":
       if (shape.years >= 5) {
-        return { label: "5+ yrs", variant: "senior" };
+        return { label: `${shape.years} yrs`, variant: "senior" };
       }
 
       if (shape.years >= 3) {
-        return { label: "3+ yrs", variant: "mid" };
+        return { label: `${shape.years} yrs`, variant: "mid" };
       }
 
       if (shape.years === 0) {
@@ -143,11 +143,11 @@ export function getExperienceCardBadge(job: ExperienceFields): ExperienceCardBad
       return { label: `${shape.years} yrs`, variant: "unclear" };
     case "min-only":
       if (shape.min >= 5) {
-        return { label: "5+ yrs", variant: "senior" };
+        return { label: `${shape.min}+ yrs`, variant: "senior" };
       }
 
       if (shape.min >= 3) {
-        return { label: "3+ yrs", variant: "mid" };
+        return { label: `${shape.min}+ yrs`, variant: "mid" };
       }
 
       return { label: `${shape.min}+ yrs`, variant: "unclear" };
@@ -159,15 +159,15 @@ export function getExperienceCardBadge(job: ExperienceFields): ExperienceCardBad
       return { label: `Up to ${shape.max} yrs`, variant: "unclear" };
     case "range":
       if (shape.min === 0 && shape.max <= 2) {
-        return { label: "0-2 yrs", variant: "early" };
+        return { label: `${shape.min}-${shape.max} yrs`, variant: "early" };
       }
 
       if (shape.min >= 5) {
-        return { label: "5+ yrs", variant: "senior" };
+        return { label: `${shape.min}-${shape.max} yrs`, variant: "senior" };
       }
 
       if (shape.min >= 3) {
-        return { label: "3+ yrs", variant: "mid" };
+        return { label: `${shape.min}-${shape.max} yrs`, variant: "mid" };
       }
 
       return { label: `${shape.min}-${shape.max} yrs`, variant: "unclear" };
