@@ -207,4 +207,258 @@ describe("extractExperienceRequirement", () => {
       expect(result.experienceRequirementText).not.toBe(description);
     });
   });
+
+  describe("parallel repeated requirement bullets", () => {
+    it("treats repeated 1-year bullets as a single 1-year requirement", () => {
+      const description = [
+        "1 year of experience in designing and building software solutions in Ruby or Python",
+        "1 year of experience in designing and building software using GraphQL or gRPC",
+        "1 year of experience in designing and solving software problems using algorithms",
+        "6 months of experience in designing and implementing inter-process communication",
+      ].join("\n");
+
+      const result = extractExperienceRequirement({
+        title: "Software Engineer",
+        description,
+      });
+
+      expect(result.experienceMinYears).toBe(1);
+      expect(result.experienceMaxYears).toBeNull();
+      expect(result.experienceConfidence).toBe("high");
+      expect(result.experienceRequirementText).not.toBeNull();
+    });
+
+    it("treats repeated 2-year bullets as a single 2-year requirement", () => {
+      const description = [
+        "2 years of experience working with Ruby, Java, Scala, or Go",
+        "2 years of experience implementing industry standard design patterns",
+        "2 years of experience building full-stack or backend applications at scale",
+        "2 years of experience designing, building, and maintaining APIs and services",
+        "2 years of experience writing unit tests and performing manual testing",
+      ].join("\n");
+
+      const result = extractExperienceRequirement({
+        title: "Software Engineer",
+        description,
+      });
+
+      expect(result.experienceMinYears).toBe(2);
+      expect(result.experienceMaxYears).toBeNull();
+      expect(result.experienceConfidence).toBe("high");
+    });
+
+    it("chooses the strongest point requirement when bullets conflict", () => {
+      const description = [
+        "2 years of experience working with Ruby",
+        "5 years of experience in distributed systems",
+      ].join("\n");
+
+      const result = extractExperienceRequirement({
+        title: "Software Engineer",
+        description,
+      });
+
+      expect(result.experienceMinYears).toBe(5);
+      expect(result.experienceMaxYears).toBeNull();
+      expect(result.experienceConfidence).toBe("high");
+    });
+
+    it.each([
+      {
+        description: [
+          "0-2 years of software development experience preferred.",
+          "1 year of experience in backend services",
+          "1 year of experience in API design",
+        ].join(" "),
+        min: 0,
+        max: 2,
+      },
+      {
+        description: [
+          "1-3 years of professional engineering experience preferred.",
+          "2 years of experience building platform services",
+        ].join(" "),
+        min: 1,
+        max: 3,
+      },
+      {
+        description: [
+          "2-5 years of software engineering experience preferred.",
+          "3 years of experience designing distributed systems",
+        ].join(" "),
+        min: 2,
+        max: 5,
+      },
+    ] as const)(
+      "prefers a containing range over repeated in-range point bullets",
+      ({ description, min, max }) => {
+        const result = extractExperienceRequirement({
+          title: "Software Engineer",
+          description,
+        });
+
+        expect(result.experienceMinYears).toBe(min);
+        expect(result.experienceMaxYears).toBe(max);
+        expect(result.experienceConfidence).toBe("high");
+      },
+    );
+
+    it.each([
+      {
+        description: [
+          "2-5 years of software engineering experience preferred.",
+          "6 years of experience operating distributed systems",
+        ].join(" "),
+        min: 6,
+      },
+      {
+        description: [
+          "0-2 years of software development experience preferred.",
+          "4 years of experience building production services",
+        ].join(" "),
+        min: 4,
+      },
+    ] as const)(
+      "uses a stricter out-of-range point requirement instead of the range",
+      ({ description, min }) => {
+        const result = extractExperienceRequirement({
+          title: "Software Engineer",
+          description,
+        });
+
+        expect(result.experienceMinYears).toBe(min);
+        expect(result.experienceMaxYears).toBeNull();
+        expect(result.experienceConfidence).toBe("high");
+      },
+    );
+
+    it("extracts sub-year month requirements when no year bullets are present", () => {
+      const description = [
+        "6 months of experience in system-level programming",
+        "6 months of experience in concurrency and synchronization",
+      ].join("\n");
+
+      const result = extractExperienceRequirement({
+        title: "Software Engineer",
+        description,
+      });
+
+      expect(result.experienceMinYears).toBe(1);
+      expect(result.experienceMaxYears).toBeNull();
+      expect(result.experienceConfidence).toBe("high");
+    });
+
+    it.each([
+      {
+        description: "1-3 years of software engineering experience required.",
+        min: 1,
+        max: 3,
+      },
+      {
+        description: "1 - 3 years of software engineering experience required.",
+        min: 1,
+        max: 3,
+      },
+      {
+        description: "1–3 years of software engineering experience required.",
+        min: 1,
+        max: 3,
+      },
+    ] as const)(
+      "parses year ranges with hyphen variants: $description",
+      ({ description, min, max }) => {
+        const result = extractExperienceRequirement({
+          title: "Software Engineer",
+          description,
+        });
+
+        expect(result.experienceMinYears).toBe(min);
+        expect(result.experienceMaxYears).toBe(max);
+        expect(result.experienceConfidence).toBe("high");
+      },
+    );
+
+    it("does not treat the upper bound of a parsed range as a standalone point requirement", () => {
+      const result = extractExperienceRequirement({
+        title: "Software Engineer",
+        description: "1-3 years of software engineering experience required.",
+      });
+
+      expect(result.experienceMinYears).toBe(1);
+      expect(result.experienceMaxYears).toBe(3);
+      expect(result.experienceRequirementText).toContain("1-3 years");
+    });
+
+    it.each([
+      {
+        description: [
+          "1-3 years of professional engineering experience preferred.",
+          "2 years of experience building platform services",
+        ].join(" "),
+        min: 1,
+        max: 3,
+      },
+      {
+        description: [
+          "1 - 3 years of professional engineering experience preferred.",
+          "2 years of experience building platform services",
+        ].join(" "),
+        min: 1,
+        max: 3,
+      },
+      {
+        description: [
+          "1–3 years of professional engineering experience preferred.",
+          "5 years of experience building platform services",
+        ].join(" "),
+        min: 5,
+        max: null,
+      },
+    ] as const)(
+      "applies range containment and stricter out-of-range points with dash variants",
+      ({ description, min, max }) => {
+        const result = extractExperienceRequirement({
+          title: "Software Engineer",
+          description,
+        });
+
+        expect(result.experienceMinYears).toBe(min);
+        expect(result.experienceMaxYears).toBe(max);
+        expect(result.experienceConfidence).toBe("high");
+      },
+    );
+
+    it("chooses the strongest plus requirement when multiple thresholds are listed", () => {
+      const result = extractExperienceRequirement({
+        title: "Sales Leader",
+        description: [
+          "10+ years of progressive enterprise sales leadership experience within security, cloud, or infrastructure SaaS.",
+          "5+ years in a senior leadership role managing distributed sales teams.",
+        ].join(" "),
+      });
+
+      expect(result.experienceMinYears).toBe(10);
+      expect(result.experienceMaxYears).toBeNull();
+      expect(result.experienceConfidence).toBe("high");
+    });
+
+    it("keeps false-positive guards when valid repeated bullets appear later", () => {
+      const description = [
+        "We offer competitive pay, mental health benefits, a 401(k) plan and match,",
+        "paid time off, and fitness reimbursements.",
+        "1 year of experience in backend services",
+        "1 year of experience in API design",
+        "1 year of experience in distributed systems",
+      ].join(" ");
+
+      const result = extractExperienceRequirement({
+        title: "Software Engineer",
+        description,
+      });
+
+      expect(result.experienceMinYears).toBe(1);
+      expect(result.experienceMaxYears).toBeNull();
+      expect(result.experienceConfidence).toBe("high");
+    });
+  });
 });
