@@ -1,4 +1,5 @@
 import type { JobResponse } from "../types/search.js";
+import { humanizeMatchSignal } from "./experienceDisplay.js";
 
 const NEW_DAYS = 7;
 const VERIFIED_DAYS = 3;
@@ -93,33 +94,6 @@ export function jobFreshnessClassName(variant: JobFreshnessBadge["variant"]): st
   return `job-badge job-badge--${variant}`;
 }
 
-function humanizeSignal(signal: string): string {
-  const overlapMatch = signal.match(/^(?:query|title) overlap: (.+)$/);
-  if (overlapMatch) {
-    return `Matches on ${overlapMatch[1]}.`;
-  }
-
-  const knownPhrases: Record<string, string> = {
-    "exact title match": "Strong title match for your query.",
-    "entry-level seniority": "Entry-level role aligned with your search.",
-    "title indicates engineering role": "Title indicates an engineering role.",
-    "title contains software engineer": "Title includes software engineer.",
-    "sales role family": "Sales role family.",
-    "data role family": "Data role family.",
-  };
-
-  if (knownPhrases[signal]) {
-    return knownPhrases[signal]!;
-  }
-
-  if (signal.includes("role family")) {
-    return "Role family aligns with your search.";
-  }
-
-  const sentence = signal.charAt(0).toUpperCase() + signal.slice(1);
-  return sentence.endsWith(".") ? sentence : `${sentence}.`;
-}
-
 export function buildMatchSummary(matchedSignals: string[], penalties: string[]): string {
   if (matchedSignals.includes("exact title match")) {
     return penalties.length > 0
@@ -150,12 +124,12 @@ export function buildMatchSummary(matchedSignals: string[], penalties: string[])
     (signal) => signal.startsWith("query overlap:") || signal.startsWith("title overlap:"),
   );
   if (overlapSignal) {
-    const summary = humanizeSignal(overlapSignal).replace(/\.$/, "");
+    const summary = humanizeMatchSignal(overlapSignal).replace(/\.$/, "");
     return penalties.length > 0 ? `${summary}, with some caveats.` : `${summary}.`;
   }
 
   if (matchedSignals.length > 0) {
-    const summary = humanizeSignal(matchedSignals[0]!).replace(/\.$/, "");
+    const summary = humanizeMatchSignal(matchedSignals[0]!).replace(/\.$/, "");
     return penalties.length > 0 ? `${summary} Some caveats apply.` : `${summary}`;
   }
 
