@@ -102,6 +102,59 @@ describe("extractExperienceRequirement", () => {
     });
   });
 
+  describe("localized false-positive guards", () => {
+    it.each([
+      {
+        years: 1,
+        requirement: "1+ years of experience in a customer-facing role",
+      },
+      {
+        years: 2,
+        requirement: "2+ years of experience in a customer-facing role",
+      },
+      {
+        years: 3,
+        requirement: "3+ years of experience in a customer-facing role",
+      },
+    ] as const)(
+      "extracts $requirement when unrelated benefits text appears elsewhere in the description",
+      ({ years, requirement }) => {
+        const description = [
+          "We offer competitive pay, mental health benefits, a 401(k) plan and match,",
+          "paid time off, and fitness reimbursements.",
+          `Qualifications: ${requirement} and strong communication skills.`,
+        ].join(" ");
+
+        const result = extractExperienceRequirement({
+          title: "Associate",
+          description,
+        });
+
+        expect(result.experienceMinYears).toBe(years);
+        expect(result.experienceMaxYears).toBeNull();
+        expect(result.experienceConfidence).toBe("high");
+        expect(result.experienceRequirementText).toContain(`${years}+ years`);
+      },
+    );
+
+    it("skips a rejected candidate and continues scanning for a later valid requirement", () => {
+      const description = [
+        "Join a team of 5 engineers with 5+ years of platform experience.",
+        "Requires 1+ years of experience in a customer-facing role.",
+      ].join(" ");
+
+      const result = extractExperienceRequirement({
+        title: "Associate",
+        description,
+      });
+
+      expect(result.experienceMinYears).toBe(1);
+      expect(result.experienceMaxYears).toBeNull();
+      expect(result.experienceConfidence).toBe("high");
+      expect(result.experienceRequirementText).toContain("1+ years");
+    });
+  });
+
   describe("false positives and ambiguous text", () => {
     it.each([
       "401k matching and great benefits.",

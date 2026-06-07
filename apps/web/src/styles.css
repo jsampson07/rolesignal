@@ -427,6 +427,61 @@ body {
   color: #475569;
 }
 
+.job-badge--experience-early {
+  background: #ecfdf5;
+  color: #047857;
+}
+
+.job-badge--experience-mid {
+  background: #fff7ed;
+  color: #c2410c;
+}
+
+.job-badge--experience-senior {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.job-badge--experience-unclear {
+  background: #f8fafc;
+  color: #64748b;
+}
+
+.experience-interpretation {
+  margin: 0.75rem 0 0;
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}
+
+.experience-interpretation__label {
+  display: block;
+  font-weight: 600;
+}
+
+.experience-interpretation__detail {
+  display: block;
+  margin-top: 0.125rem;
+  color: #64748b;
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+
+.experience-interpretation--positive .experience-interpretation__label {
+  color: #047857;
+}
+
+.experience-interpretation--caution .experience-interpretation__label {
+  color: #c2410c;
+}
+
+.experience-interpretation--strong-caution .experience-interpretation__label {
+  color: #b91c1c;
+}
+
+.experience-interpretation--neutral .experience-interpretation__label {
+  color: #334155;
+}
+
 .signal-list {
   margin-bottom: 0.75rem;
 }

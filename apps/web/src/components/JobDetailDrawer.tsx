@@ -1,6 +1,12 @@
 import { useEffect, useId, useRef } from "react";
 
 import type { SearchResultItem } from "../types/search.js";
+import {
+  experienceInterpretationClassName,
+  formatExperienceYearsLabel,
+  getExperienceInterpretation,
+  humanizeMatchSignal,
+} from "../utils/experienceDisplay.js";
 import { formatDateTime } from "../utils/formatDateTime.js";
 import {
   buildMatchSummary,
@@ -78,9 +84,13 @@ export function JobDetailDrawer({ result, onClose }: JobDetailDrawerProps) {
   const { job, score, matchedSignals, penalties } = result;
   const freshnessBadge = getJobFreshnessBadge(job);
   const matchSummary = buildMatchSummary(matchedSignals, penalties);
+  const experienceYearsLabel = formatExperienceYearsLabel(job);
+  const experienceInterpretation = getExperienceInterpretation(job, matchedSignals, penalties);
   const roleFamily = humanizeRoleFamily(job.roleFamily);
   const seniority = humanizeSeniority(job.seniority);
   const employmentType = humanizeEmploymentType(job.employmentType);
+  const humanizedMatchedSignals = matchedSignals.map(humanizeMatchSignal);
+  const humanizedPenalties = penalties.map(humanizeMatchSignal);
 
   return (
     <div className="job-drawer-root">
@@ -133,18 +143,41 @@ export function JobDetailDrawer({ result, onClose }: JobDetailDrawerProps) {
           )}
 
           <section className="job-drawer__section">
+            <h3 className="job-drawer__section-heading">Experience requirement</h3>
+            <dl className="job-drawer__fields">
+              <DetailField label="Years" value={experienceYearsLabel} />
+              {job.experienceRequirementText ? (
+                <DetailField
+                  label="Listed requirement"
+                  value={job.experienceRequirementText}
+                />
+              ) : null}
+            </dl>
+            <p className={experienceInterpretationClassName(experienceInterpretation.variant)}>
+              <span className="experience-interpretation__label">
+                {experienceInterpretation.label}
+              </span>
+              {experienceInterpretation.detail ? (
+                <span className="experience-interpretation__detail">
+                  {experienceInterpretation.detail}
+                </span>
+              ) : null}
+            </p>
+          </section>
+
+          <section className="job-drawer__section">
             <h3 className="job-drawer__section-heading">Why this matched</h3>
             <p className="job-drawer__summary">{matchSummary}</p>
             <MatchSignalList
               label="Positive signals"
-              items={matchedSignals}
+              items={humanizedMatchedSignals}
               className="signal-list--matched"
               emptyMessage="No additional match signals."
             />
             {penalties.length > 0 ? (
               <MatchSignalList
                 label="Caveats"
-                items={penalties}
+                items={humanizedPenalties}
                 className="signal-list--penalties"
               />
             ) : null}
@@ -182,6 +215,26 @@ export function JobDetailDrawer({ result, onClose }: JobDetailDrawerProps) {
             <h3 className="job-drawer__section-heading">Debug lifecycle info</h3>
             <p className="job-drawer__debug-note">Temporary debugging fields.</p>
             <dl className="job-drawer__fields">
+              <DetailField
+                label="experienceMinYears"
+                value={formatOptionalText(
+                  job.experienceMinYears == null ? null : String(job.experienceMinYears),
+                )}
+              />
+              <DetailField
+                label="experienceMaxYears"
+                value={formatOptionalText(
+                  job.experienceMaxYears == null ? null : String(job.experienceMaxYears),
+                )}
+              />
+              <DetailField
+                label="experienceRequirementText"
+                value={formatOptionalText(job.experienceRequirementText)}
+              />
+              <DetailField
+                label="experienceConfidence"
+                value={formatOptionalText(job.experienceConfidence)}
+              />
               <DetailField label="status" value={job.status} />
               <DetailField label="firstSeenAt" value={formatDateTime(job.firstSeenAt)} />
               <DetailField label="lastSeenAt" value={formatDateTime(job.lastSeenAt)} />

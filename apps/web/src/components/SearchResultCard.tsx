@@ -2,6 +2,10 @@ import { useRef } from "react";
 
 import type { SearchResultItem } from "../types/search.js";
 import {
+  experienceBadgeClassName,
+  getExperienceCardBadge,
+} from "../utils/experienceDisplay.js";
+import {
   buildMatchSummary,
   formatCompanyLocation,
   formatRoleContext,
@@ -18,6 +22,7 @@ export function SearchResultCard({ result, onViewDetails }: SearchResultCardProp
   const viewDetailsRef = useRef<HTMLButtonElement>(null);
   const { job, score, matchedSignals, penalties } = result;
   const freshnessBadge = getJobFreshnessBadge(job);
+  const experienceBadge = getExperienceCardBadge(job);
   const matchSummary = buildMatchSummary(matchedSignals, penalties);
   const roleContext = formatRoleContext(job.roleFamily, job.seniority);
 
@@ -27,6 +32,11 @@ export function SearchResultCard({ result, onViewDetails }: SearchResultCardProp
         <h3 className="result-card__title">{job.title}</h3>
         <div className="result-card__badges">
           <span className="job-badge job-badge--score">Match {score}</span>
+          {experienceBadge ? (
+            <span className={experienceBadgeClassName(experienceBadge.variant)}>
+              {experienceBadge.label}
+            </span>
+          ) : null}
           {freshnessBadge ? (
             <span className={jobFreshnessClassName(freshnessBadge.variant)}>
               {freshnessBadge.label}
