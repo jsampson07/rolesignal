@@ -141,6 +141,28 @@ describe("applyExperienceAlignment", () => {
     expect(penalties).toEqual([]);
   });
 
+  it("treats minimum-only 2+ year requirements as neutral for entry-level intent", () => {
+    const matchedSignals: string[] = [];
+    const penalties: string[] = [];
+
+    const result = applyExperienceAlignment(
+      mockJob({
+        title: "Associate Software Engineer",
+        experienceMinYears: 2,
+        experienceMaxYears: null,
+        experienceConfidence: "high",
+      }),
+      entryIntent,
+      matchedSignals,
+      penalties,
+      70,
+    );
+
+    expect(result).toBe(70);
+    expect(matchedSignals).toEqual([]);
+    expect(penalties).toEqual([]);
+  });
+
   it("supports positive alignment when only max years is at most 2", () => {
     const matchedSignals: string[] = [];
     const penalties: string[] = [];

@@ -10,6 +10,8 @@ const MAX_REQUIREMENT_TEXT_LENGTH = 200;
 
 const ENTRY_PHRASE_PATTERN = /\b(?:new grad(?:uate)?s?|recent grad(?:uate)?s?|entry level)\b/;
 
+const FALSE_POSITIVE_LOCAL_WINDOW_PADDING = 60;
+
 const FALSE_POSITIVE_PATTERNS = [
   /\b401\s*k\b/i,
   /\b24\s*\/\s*7\b/i,
@@ -55,6 +57,38 @@ function containsFalsePositive(text: string): boolean {
   return FALSE_POSITIVE_PATTERNS.some((pattern) => pattern.test(text));
 }
 
+function getMatchLocalWindow(
+  normalized: string,
+  matchIndex: number,
+  matchLength: number,
+): string {
+  const start = Math.max(0, matchIndex - FALSE_POSITIVE_LOCAL_WINDOW_PADDING);
+  const end = Math.min(
+    normalized.length,
+    matchIndex + matchLength + FALSE_POSITIVE_LOCAL_WINDOW_PADDING,
+  );
+
+  return normalized.slice(start, end);
+}
+
+function isFalsePositiveCandidate(
+  normalized: string,
+  matchIndex: number,
+  matchLength: number,
+): boolean {
+  return containsFalsePositive(
+    getMatchLocalWindow(normalized, matchIndex, matchLength),
+  );
+}
+
+function toGlobalRegex(regex: RegExp): RegExp {
+  if (regex.flags.includes("g")) {
+    return regex;
+  }
+
+  return new RegExp(regex.source, `${regex.flags}g`);
+}
+
 function sliceOriginalPhrase(source: string, normalized: string, start: number, length: number): string {
   const normalizedSlice = normalized.slice(start, start + length);
   const index = source.toLowerCase().indexOf(normalizedSlice);
@@ -73,32 +107,36 @@ function findFirstPatternMatch(
     resolve: (match: RegExpMatchArray, normalized: string) => PatternMatch | null;
   }>,
 ): PatternMatch | null {
-  if (containsFalsePositive(normalized)) {
-    return null;
-  }
-
   for (const { regex, resolve } of patterns) {
-    const match = regex.exec(normalized);
-    if (match === null) {
-      continue;
+    const globalRegex = toGlobalRegex(regex);
+
+    let match: RegExpExecArray | null = globalRegex.exec(normalized);
+    while (match !== null) {
+      const matchIndex = match.index;
+      const matchLength = match[0].length;
+
+      if (
+        matchIndex !== undefined &&
+        !isFalsePositiveCandidate(normalized, matchIndex, matchLength)
+      ) {
+        const resolved = resolve(match, normalized);
+        if (resolved !== null) {
+          const matchedText = sliceOriginalPhrase(
+            source,
+            normalized,
+            matchIndex,
+            matchLength,
+          );
+
+          return {
+            ...resolved,
+            matchedText,
+          };
+        }
+      }
+
+      match = globalRegex.exec(normalized);
     }
-
-    const resolved = resolve(match, normalized);
-    if (resolved === null) {
-      continue;
-    }
-
-    const matchedText = sliceOriginalPhrase(
-      source,
-      normalized,
-      match.index,
-      match[0].length,
-    );
-
-    return {
-      ...resolved,
-      matchedText,
-    };
   }
 
   return null;
