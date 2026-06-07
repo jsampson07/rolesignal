@@ -1,0 +1,206 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import request from "supertest";
+
+vi.mock("../../services/saved-search.service.js", () => ({
+  savedSearchService: {
+    listSavedSearches: vi.fn(),
+    getSavedSearch: vi.fn(),
+    createSavedSearch: vi.fn(),
+    updateSavedSearch: vi.fn(),
+    deleteSavedSearch: vi.fn(),
+  },
+}));
+
+import { createApp } from "../../app.js";
+import { SavedSearchError } from "../../services/saved-search.errors.js";
+import { savedSearchService } from "../../services/saved-search.service.js";
+import type { SavedSearchResponse } from "../../types/saved-search.types.js";
+
+const app = createApp();
+const now = new Date("2026-06-07T12:00:00.000Z");
+
+function mockSavedSearchResponse(
+  overrides?: Partial<SavedSearchResponse>,
+): SavedSearchResponse {
+  return {
+    id: "saved_search_1",
+    name: "Entry-level SWE",
+    query: "entry level software engineer",
+    companySlugs: ["lumina-software", "harbor-analytics"],
+    createdAt: now,
+    updatedAt: now,
+    ...overrides,
+  };
+}
+
+describe("POST /saved-searches", () => {
+  beforeEach(() => {
+    vi.mocked(savedSearchService.createSavedSearch).mockReset();
+  });
+
+  it("returns 201 with the created saved search", async () => {
+    const savedSearch = mockSavedSearchResponse();
+    vi.mocked(savedSearchService.createSavedSearch).mockResolvedValue(savedSearch);
+
+    const response = await request(app).post("/saved-searches").send({
+      name: "Entry-level SWE",
+      query: "entry level software engineer",
+      companySlugs: ["lumina-software", "harbor-analytics"],
+    });
+
+    expect(response.status).toBe(201);
+    expect(response.body).toEqual({
+      savedSearch: {
+        ...savedSearch,
+        createdAt: now.toISOString(),
+        updatedAt: now.toISOString(),
+      },
+    });
+    expect(savedSearchService.createSavedSearch).toHaveBeenCalledWith({
+      name: "Entry-level SWE",
+      query: "entry level software engineer",
+      companySlugs: ["lumina-software", "harbor-analytics"],
+    });
+  });
+
+  it("returns 400 when the request body is invalid", async () => {
+    const response = await request(app).post("/saved-searches").send({ name: "Entry-level SWE" });
+
+    expect(response.status).toBe(400);
+    expect(response.body).toEqual({
+      error: 'Request body must include a "query" string',
+    });
+    expect(savedSearchService.createSavedSearch).not.toHaveBeenCalled();
+  });
+
+  it("returns 400 when the service rejects invalid input", async () => {
+    vi.mocked(savedSearchService.createSavedSearch).mockRejectedValue(
+      new SavedSearchError("INVALID_INPUT", "Saved search query is required"),
+    );
+
+    const response = await request(app)
+      .post("/saved-searches")
+      .send({ query: "entry level software engineer" });
+
+    expect(response.status).toBe(400);
+    expect(response.body).toEqual({ error: "Saved search query is required" });
+  });
+});
+
+describe("GET /saved-searches", () => {
+  beforeEach(() => {
+    vi.mocked(savedSearchService.listSavedSearches).mockReset();
+  });
+
+  it("returns 200 with saved searches", async () => {
+    const savedSearch = mockSavedSearchResponse();
+    vi.mocked(savedSearchService.listSavedSearches).mockResolvedValue([savedSearch]);
+
+    const response = await request(app).get("/saved-searches");
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({
+      savedSearches: [
+        {
+          ...savedSearch,
+          createdAt: now.toISOString(),
+          updatedAt: now.toISOString(),
+        },
+      ],
+    });
+  });
+});
+
+describe("GET /saved-searches/:id", () => {
+  beforeEach(() => {
+    vi.mocked(savedSearchService.getSavedSearch).mockReset();
+  });
+
+  it("returns 200 with the saved search", async () => {
+    const savedSearch = mockSavedSearchResponse();
+    vi.mocked(savedSearchService.getSavedSearch).mockResolvedValue(savedSearch);
+
+    const response = await request(app).get("/saved-searches/saved_search_1");
+
+    expect(response.status).toBe(200);
+    expect(response.body.savedSearch.id).toBe("saved_search_1");
+  });
+
+  it("returns 404 when the saved search does not exist", async () => {
+    vi.mocked(savedSearchService.getSavedSearch).mockRejectedValue(
+      new SavedSearchError("NOT_FOUND", 'Saved search "missing" was not found'),
+    );
+
+    const response = await request(app).get("/saved-searches/missing");
+
+    expect(response.status).toBe(404);
+    expect(response.body).toEqual({ error: 'Saved search "missing" was not found' });
+  });
+});
+
+describe("PATCH /saved-searches/:id", () => {
+  beforeEach(() => {
+    vi.mocked(savedSearchService.updateSavedSearch).mockReset();
+  });
+
+  it("returns 200 with the updated saved search", async () => {
+    const savedSearch = mockSavedSearchResponse({ name: "Updated name" });
+    vi.mocked(savedSearchService.updateSavedSearch).mockResolvedValue(savedSearch);
+
+    const response = await request(app)
+      .patch("/saved-searches/saved_search_1")
+      .send({ name: "Updated name" });
+
+    expect(response.status).toBe(200);
+    expect(response.body.savedSearch.name).toBe("Updated name");
+  });
+
+  it("returns 400 when the request body is invalid", async () => {
+    const response = await request(app).patch("/saved-searches/saved_search_1").send({});
+
+    expect(response.status).toBe(400);
+    expect(response.body).toEqual({
+      error: 'Request body must include at least one of "name", "query", or "companySlugs"',
+    });
+    expect(savedSearchService.updateSavedSearch).not.toHaveBeenCalled();
+  });
+
+  it("returns 404 when the saved search does not exist", async () => {
+    vi.mocked(savedSearchService.updateSavedSearch).mockRejectedValue(
+      new SavedSearchError("NOT_FOUND", 'Saved search "missing" was not found'),
+    );
+
+    const response = await request(app)
+      .patch("/saved-searches/missing")
+      .send({ query: "software engineer" });
+
+    expect(response.status).toBe(404);
+    expect(response.body).toEqual({ error: 'Saved search "missing" was not found' });
+  });
+});
+
+describe("DELETE /saved-searches/:id", () => {
+  beforeEach(() => {
+    vi.mocked(savedSearchService.deleteSavedSearch).mockReset();
+  });
+
+  it("returns 204 when deletion succeeds", async () => {
+    vi.mocked(savedSearchService.deleteSavedSearch).mockResolvedValue(undefined);
+
+    const response = await request(app).delete("/saved-searches/saved_search_1");
+
+    expect(response.status).toBe(204);
+    expect(response.body).toEqual({});
+  });
+
+  it("returns 404 when the saved search does not exist", async () => {
+    vi.mocked(savedSearchService.deleteSavedSearch).mockRejectedValue(
+      new SavedSearchError("NOT_FOUND", 'Saved search "missing" was not found'),
+    );
+
+    const response = await request(app).delete("/saved-searches/missing");
+
+    expect(response.status).toBe(404);
+    expect(response.body).toEqual({ error: 'Saved search "missing" was not found' });
+  });
+});
