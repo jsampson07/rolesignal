@@ -1,5 +1,5 @@
 /** Which ATS implementation to use. */
-export type AtsProvider = "greenhouse" | "lever";
+export type AtsProvider = "greenhouse" | "lever" | "ashby";
 
 /** Resolved config for one company source (from DB, validated). */
 export type CompanySourceConfig = {

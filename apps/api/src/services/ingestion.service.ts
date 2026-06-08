@@ -117,7 +117,7 @@ export type IngestionRunStatusResponse = {
   }>;
 };
 
-const ATS_PROVIDERS: readonly AtsProvider[] = ["greenhouse", "lever"];
+const ATS_PROVIDERS: readonly AtsProvider[] = ["greenhouse", "lever", "ashby"];
 
 function isAtsProvider(value: string): value is AtsProvider {
   return (ATS_PROVIDERS as readonly string[]).includes(value);

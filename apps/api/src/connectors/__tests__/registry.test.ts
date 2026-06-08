@@ -18,4 +18,12 @@ describe("getConnector", () => {
     expect(typeof connector.validateConfig).toBe("function");
     expect(typeof connector.fetchJobs).toBe("function");
   });
+
+  it('returns the Ashby connector for "ashby"', () => {
+    const connector = getConnector("ashby");
+
+    expect(connector.provider).toBe("ashby");
+    expect(typeof connector.validateConfig).toBe("function");
+    expect(typeof connector.fetchJobs).toBe("function");
+  });
 });
