@@ -7,6 +7,7 @@ export default defineConfig({
     proxy: {
       "/search": "http://localhost:4000",
       "/companies": "http://localhost:4000",
+      "/saved-searches": "http://localhost:4000",
       "/ingestion": "http://localhost:4000",
     },
   },
