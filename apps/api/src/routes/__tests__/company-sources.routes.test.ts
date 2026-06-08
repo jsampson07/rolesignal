@@ -98,7 +98,7 @@ describe("POST /companies/:companyId/sources/register", () => {
     expect(response.status).toBe(400);
     expect(response.body).toEqual({
       error:
-        'Request body must include a non-empty "input" string and an optional "provider" of "greenhouse" or "lever"',
+        'Request body must include a non-empty "input" string and an optional "provider" of "greenhouse", "lever", or "ashby"',
     });
     expect(
       companySourceRegistrationService.registerCompanySource,
@@ -203,19 +203,62 @@ describe("POST /companies/:companyId/sources/register", () => {
     });
   });
 
+  it("forwards provider: ashby to the registration service", async () => {
+    const payload = mockRegisterResult({
+      provider: "ashby",
+      externalId: "exampleco",
+      displayName: "Stripe Ashby job board",
+    });
+    vi.mocked(companySourceRegistrationService.registerCompanySource).mockResolvedValue(
+      payload,
+    );
+
+    const response = await request(app)
+      .post(`/companies/${companyId}/sources/register`)
+      .send({ input: "https://jobs.ashbyhq.com/exampleco", provider: "ashby" });
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual(JSON.parse(JSON.stringify(payload)));
+    expect(
+      companySourceRegistrationService.registerCompanySource,
+    ).toHaveBeenCalledWith({
+      companyId,
+      input: "https://jobs.ashbyhq.com/exampleco",
+      provider: "ashby",
+    });
+  });
+
   it("returns 400 when provider is invalid", async () => {
     const response = await request(app)
       .post(`/companies/${companyId}/sources/register`)
-      .send({ input: "acme", provider: "ashby" });
+      .send({ input: "acme", provider: "workday" });
 
     expect(response.status).toBe(400);
     expect(response.body).toEqual({
       error:
-        'Request body must include a non-empty "input" string and an optional "provider" of "greenhouse" or "lever"',
+        'Request body must include a non-empty "input" string and an optional "provider" of "greenhouse", "lever", or "ashby"',
     });
     expect(
       companySourceRegistrationService.registerCompanySource,
     ).not.toHaveBeenCalled();
+  });
+
+  it("returns 400 when Ashby source verification fails", async () => {
+    vi.mocked(companySourceRegistrationService.registerCompanySource).mockRejectedValue(
+      new CompanySourceRegistrationError(
+        "SOURCE_VERIFICATION_FAILED",
+        "Unable to verify this Ashby source. Please check the job board slug or URL.",
+      ),
+    );
+
+    const response = await request(app)
+      .post(`/companies/${companyId}/sources/register`)
+      .send({ input: "nonexistentboardxyz123", provider: "ashby" });
+
+    expect(response.status).toBe(400);
+    expect(response.body).toEqual({
+      error: "Unable to verify this Ashby source. Please check the job board slug or URL.",
+    });
   });
 
   it("returns 400 when Lever source verification fails", async () => {

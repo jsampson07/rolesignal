@@ -1,15 +1,19 @@
 import type { AtsProvider } from "../connectors/types.js";
 import { AtsConnectorError } from "../connectors/errors.js";
+import { verifyAshbyJobBoard } from "../connectors/ashby/ashby.connector.js";
 import { verifyGreenhouseBoard } from "../connectors/greenhouse/greenhouse.connector.js";
 import { verifyLeverSite } from "../connectors/lever/lever.connector.js";
 import { companyRepository } from "../repositories/company.repository.js";
 import { companySourceRepository } from "../repositories/company-source.repository.js";
 import { parseGreenhouseSourceInput } from "../source-discovery/greenhouse-source-input.js";
 import { InvalidGreenhouseSourceInputError } from "../source-discovery/greenhouse-source-input.errors.js";
+import { parseAshbySourceInput } from "../source-discovery/ashby-source-input.js";
+import { InvalidAshbySourceInputError } from "../source-discovery/ashby-source-input.errors.js";
 import { parseLeverSourceInput } from "../source-discovery/lever-source-input.js";
 import { InvalidLeverSourceInputError } from "../source-discovery/lever-source-input.errors.js";
 import {
   CompanySourceRegistrationError,
+  ASHBY_SOURCE_VERIFICATION_ERROR_MESSAGE,
   GREENHOUSE_SOURCE_VERIFICATION_ERROR_MESSAGE,
   LEVER_SOURCE_VERIFICATION_ERROR_MESSAGE,
 } from "./company-source-registration.errors.js";
@@ -64,6 +68,10 @@ function defaultDisplayName(companyName: string, provider: AtsProvider): string 
     return `${companyName} Lever site`;
   }
 
+  if (provider === "ashby") {
+    return `${companyName} Ashby job board`;
+  }
+
   return `${companyName} Greenhouse board`;
 }
 
@@ -73,6 +81,21 @@ function parseSourceInput(input: string, provider: AtsProvider): ParsedSourceInp
       return parseLeverSourceInput(input);
     } catch (error) {
       if (error instanceof InvalidLeverSourceInputError) {
+        throw new CompanySourceRegistrationError(
+          "INVALID_SOURCE_INPUT",
+          error.message,
+        );
+      }
+
+      throw error;
+    }
+  }
+
+  if (provider === "ashby") {
+    try {
+      return parseAshbySourceInput(input);
+    } catch (error) {
+      if (error instanceof InvalidAshbySourceInputError) {
         throw new CompanySourceRegistrationError(
           "INVALID_SOURCE_INPUT",
           error.message,
@@ -105,12 +128,21 @@ async function verifySource(provider: AtsProvider, externalId: string): Promise<
     return;
   }
 
+  if (provider === "ashby") {
+    await verifyAshbyJobBoard(externalId);
+    return;
+  }
+
   await verifyGreenhouseBoard(externalId);
 }
 
 function verificationErrorMessage(provider: AtsProvider): string {
   if (provider === "lever") {
     return LEVER_SOURCE_VERIFICATION_ERROR_MESSAGE;
+  }
+
+  if (provider === "ashby") {
+    return ASHBY_SOURCE_VERIFICATION_ERROR_MESSAGE;
   }
 
   return GREENHOUSE_SOURCE_VERIFICATION_ERROR_MESSAGE;

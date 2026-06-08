@@ -12,6 +12,7 @@ import { CompanySourceRegistrationError } from "../services/company-source-regis
 const SUPPORTED_REGISTRATION_PROVIDERS: ReadonlySet<AtsProvider> = new Set([
   "greenhouse",
   "lever",
+  "ashby",
 ]);
 
 function parseRegisterBody(
@@ -77,7 +78,7 @@ companySourcesRouter.post<{ companyId: string }>("/register", async (req, res) =
   if (body === null) {
     res.status(400).json({
       error:
-        'Request body must include a non-empty "input" string and an optional "provider" of "greenhouse" or "lever"',
+        'Request body must include a non-empty "input" string and an optional "provider" of "greenhouse", "lever", or "ashby"',
     });
     return;
   }

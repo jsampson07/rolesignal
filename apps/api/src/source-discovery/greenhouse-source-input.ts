@@ -10,10 +10,22 @@ const BOARD_TOKEN_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/;
 const GREENHOUSE_BOARDS_HOST = "boards.greenhouse.io";
 const GREENHOUSE_API_HOST = "boards-api.greenhouse.io";
 
-const UNSUPPORTED_HOST_PATTERNS: Array<{ test: (host: string) => boolean; label: string }> = [
-  { test: (host) => host.includes("lever.co"), label: "Lever" },
-  { test: (host) => host.includes("myworkdayjobs.com"), label: "Workday" },
-  { test: (host) => host.includes("ashbyhq.com"), label: "Ashby" },
+const UNSUPPORTED_HOST_PATTERNS: Array<{
+  test: (host: string) => boolean;
+  message: string;
+}> = [
+  {
+    test: (host) => host.includes("lever.co"),
+    message: "Lever sources are not supported yet",
+  },
+  {
+    test: (host) => host.includes("myworkdayjobs.com"),
+    message: "Workday sources are not supported yet",
+  },
+  {
+    test: (host) => host.includes("ashbyhq.com"),
+    message: 'Select Ashby as the provider to register Ashby job boards',
+  },
 ];
 
 function normalizeBoardToken(token: string): string {
@@ -55,10 +67,7 @@ function extractBoardTokenFromApiHost(pathname: string): string {
 function assertNotUnsupportedHost(host: string): void {
   for (const pattern of UNSUPPORTED_HOST_PATTERNS) {
     if (pattern.test(host)) {
-      throw new InvalidGreenhouseSourceInputError(
-        `${pattern.label} sources are not supported yet`,
-        "unsupported",
-      );
+      throw new InvalidGreenhouseSourceInputError(pattern.message, "unsupported");
     }
   }
 }
