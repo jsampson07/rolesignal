@@ -2,10 +2,12 @@ import { normalizeCompanySlugList } from "../search/normalizeCompanySlugList.js"
 import { savedSearchRepository } from "../repositories/saved-search.repository.js";
 import type {
   CreateSavedSearchInput,
+  RunSavedSearchResponse,
   SavedSearchResponse,
   UpdateSavedSearchInput,
 } from "../types/saved-search.types.js";
 import { SavedSearchError } from "./saved-search.errors.js";
+import { searchService } from "./search.service.js";
 
 const NAME_MAX_LENGTH = 120;
 const QUERY_MAX_LENGTH = 500;
@@ -165,5 +167,14 @@ export const savedSearchService = {
     }
 
     await savedSearchRepository.delete(id);
+  },
+
+  async runSavedSearch(id: string): Promise<RunSavedSearchResponse> {
+    const savedSearch = await getSavedSearchOrThrow(id);
+    const search = await searchService.search(savedSearch.query, {
+      companySlugs: savedSearch.companySlugs,
+    });
+
+    return { savedSearch, search };
   },
 };
