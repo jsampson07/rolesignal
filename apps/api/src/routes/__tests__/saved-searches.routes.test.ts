@@ -8,6 +8,7 @@ vi.mock("../../services/saved-search.service.js", () => ({
     createSavedSearch: vi.fn(),
     updateSavedSearch: vi.fn(),
     deleteSavedSearch: vi.fn(),
+    runSavedSearch: vi.fn(),
   },
 }));
 
@@ -15,6 +16,7 @@ import { createApp } from "../../app.js";
 import { SavedSearchError } from "../../services/saved-search.errors.js";
 import { savedSearchService } from "../../services/saved-search.service.js";
 import type { SavedSearchResponse } from "../../types/saved-search.types.js";
+import type { SearchResponse } from "../../search/search.types.js";
 
 const app = createApp();
 const now = new Date("2026-06-07T12:00:00.000Z");
@@ -29,6 +31,20 @@ function mockSavedSearchResponse(
     companySlugs: ["lumina-software", "harbor-analytics"],
     createdAt: now,
     updatedAt: now,
+    ...overrides,
+  };
+}
+
+function mockSearchResponse(overrides?: Partial<SearchResponse>): SearchResponse {
+  return {
+    query: "entry level software engineer",
+    companySlugs: ["lumina-software", "harbor-analytics"],
+    results: [],
+    meta: {
+      resultCount: 0,
+      searchedCompanySlugs: ["lumina-software", "harbor-analytics"],
+      searchedCompanyCount: 2,
+    },
     ...overrides,
   };
 }
@@ -173,6 +189,42 @@ describe("PATCH /saved-searches/:id", () => {
     const response = await request(app)
       .patch("/saved-searches/missing")
       .send({ query: "software engineer" });
+
+    expect(response.status).toBe(404);
+    expect(response.body).toEqual({ error: 'Saved search "missing" was not found' });
+  });
+});
+
+describe("POST /saved-searches/:id/run", () => {
+  beforeEach(() => {
+    vi.mocked(savedSearchService.runSavedSearch).mockReset();
+  });
+
+  it("returns 200 with saved search metadata and search results", async () => {
+    const savedSearch = mockSavedSearchResponse();
+    const search = mockSearchResponse();
+    vi.mocked(savedSearchService.runSavedSearch).mockResolvedValue({ savedSearch, search });
+
+    const response = await request(app).post("/saved-searches/saved_search_1/run");
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({
+      savedSearch: {
+        ...savedSearch,
+        createdAt: now.toISOString(),
+        updatedAt: now.toISOString(),
+      },
+      search,
+    });
+    expect(savedSearchService.runSavedSearch).toHaveBeenCalledWith("saved_search_1");
+  });
+
+  it("returns 404 when the saved search does not exist", async () => {
+    vi.mocked(savedSearchService.runSavedSearch).mockRejectedValue(
+      new SavedSearchError("NOT_FOUND", 'Saved search "missing" was not found'),
+    );
+
+    const response = await request(app).post("/saved-searches/missing/run");
 
     expect(response.status).toBe(404);
     expect(response.body).toEqual({ error: 'Saved search "missing" was not found' });
