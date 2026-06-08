@@ -7,6 +7,9 @@ export type CompanySourceRegistrationErrorCode =
 export const GREENHOUSE_SOURCE_VERIFICATION_ERROR_MESSAGE =
   "Unable to verify this Greenhouse source. Please check the board token or URL.";
 
+export const LEVER_SOURCE_VERIFICATION_ERROR_MESSAGE =
+  "Unable to verify this Lever source. Please check the site slug or URL.";
+
 export class CompanySourceRegistrationError extends Error {
   readonly code: CompanySourceRegistrationErrorCode;
 

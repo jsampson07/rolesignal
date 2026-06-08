@@ -21,6 +21,7 @@ export type UpdateCompanySourceRequest = {
 
 export type RegisterCompanySourceRequest = {
   input: string;
+  provider?: "greenhouse" | "lever";
 };
 
 export type RegisterCompanySourceOutcome = "created" | "reused";
@@ -28,7 +29,7 @@ export type RegisterCompanySourceOutcome = "created" | "reused";
 export type RegisterCompanySourceResponse = {
   id: string;
   companyId: string;
-  provider: "greenhouse";
+  provider: "greenhouse" | "lever";
   externalId: string;
   displayName: string | null;
   enabled: boolean;

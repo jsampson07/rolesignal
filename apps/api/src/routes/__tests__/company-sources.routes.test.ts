@@ -3,7 +3,7 @@ import request from "supertest";
 
 vi.mock("../../services/company-source-registration.service.js", () => ({
   companySourceRegistrationService: {
-    registerGreenhouseSource: vi.fn(),
+    registerCompanySource: vi.fn(),
   },
 }));
 
@@ -66,12 +66,12 @@ function mockRegisterResult(
 
 describe("POST /companies/:companyId/sources/register", () => {
   beforeEach(() => {
-    vi.mocked(companySourceRegistrationService.registerGreenhouseSource).mockReset();
+    vi.mocked(companySourceRegistrationService.registerCompanySource).mockReset();
   });
 
   it("returns 200 with the registration result on success", async () => {
     const payload = mockRegisterResult();
-    vi.mocked(companySourceRegistrationService.registerGreenhouseSource).mockResolvedValue(
+    vi.mocked(companySourceRegistrationService.registerCompanySource).mockResolvedValue(
       payload,
     );
 
@@ -82,10 +82,11 @@ describe("POST /companies/:companyId/sources/register", () => {
     expect(response.status).toBe(200);
     expect(response.body).toEqual(JSON.parse(JSON.stringify(payload)));
     expect(
-      companySourceRegistrationService.registerGreenhouseSource,
+      companySourceRegistrationService.registerCompanySource,
     ).toHaveBeenCalledWith({
       companyId,
       input: "https://boards.greenhouse.io/stripe",
+      provider: "greenhouse",
     });
   });
 
@@ -96,15 +97,16 @@ describe("POST /companies/:companyId/sources/register", () => {
 
     expect(response.status).toBe(400);
     expect(response.body).toEqual({
-      error: 'Request body must include a non-empty "input" string',
+      error:
+        'Request body must include a non-empty "input" string and an optional "provider" of "greenhouse" or "lever"',
     });
     expect(
-      companySourceRegistrationService.registerGreenhouseSource,
+      companySourceRegistrationService.registerCompanySource,
     ).not.toHaveBeenCalled();
   });
 
   it("returns 404 when the company is not found", async () => {
-    vi.mocked(companySourceRegistrationService.registerGreenhouseSource).mockRejectedValue(
+    vi.mocked(companySourceRegistrationService.registerCompanySource).mockRejectedValue(
       new CompanySourceRegistrationError(
         "COMPANY_NOT_FOUND",
         `Company "${companyId}" was not found`,
@@ -122,7 +124,7 @@ describe("POST /companies/:companyId/sources/register", () => {
   });
 
   it("returns 400 for invalid source input", async () => {
-    vi.mocked(companySourceRegistrationService.registerGreenhouseSource).mockRejectedValue(
+    vi.mocked(companySourceRegistrationService.registerCompanySource).mockRejectedValue(
       new CompanySourceRegistrationError(
         "INVALID_SOURCE_INPUT",
         "Greenhouse board token must be 1–128 characters and contain only letters, numbers, underscores, or hyphens",
@@ -141,7 +143,7 @@ describe("POST /companies/:companyId/sources/register", () => {
   });
 
   it("returns 400 when Greenhouse source verification fails", async () => {
-    vi.mocked(companySourceRegistrationService.registerGreenhouseSource).mockRejectedValue(
+    vi.mocked(companySourceRegistrationService.registerCompanySource).mockRejectedValue(
       new CompanySourceRegistrationError(
         "SOURCE_VERIFICATION_FAILED",
         "Unable to verify this Greenhouse source. Please check the board token or URL.",
@@ -159,7 +161,7 @@ describe("POST /companies/:companyId/sources/register", () => {
   });
 
   it("returns 400 for unsupported provider input", async () => {
-    vi.mocked(companySourceRegistrationService.registerGreenhouseSource).mockRejectedValue(
+    vi.mocked(companySourceRegistrationService.registerCompanySource).mockRejectedValue(
       new CompanySourceRegistrationError(
         "UNSUPPORTED_PROVIDER",
         "Lever sources are not supported yet",
@@ -176,9 +178,67 @@ describe("POST /companies/:companyId/sources/register", () => {
     });
   });
 
+  it("forwards provider: lever to the registration service", async () => {
+    const payload = mockRegisterResult({
+      provider: "lever",
+      externalId: "acme",
+      displayName: "Stripe Lever site",
+    });
+    vi.mocked(companySourceRegistrationService.registerCompanySource).mockResolvedValue(
+      payload,
+    );
+
+    const response = await request(app)
+      .post(`/companies/${companyId}/sources/register`)
+      .send({ input: "https://jobs.lever.co/acme", provider: "lever" });
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual(JSON.parse(JSON.stringify(payload)));
+    expect(
+      companySourceRegistrationService.registerCompanySource,
+    ).toHaveBeenCalledWith({
+      companyId,
+      input: "https://jobs.lever.co/acme",
+      provider: "lever",
+    });
+  });
+
+  it("returns 400 when provider is invalid", async () => {
+    const response = await request(app)
+      .post(`/companies/${companyId}/sources/register`)
+      .send({ input: "acme", provider: "ashby" });
+
+    expect(response.status).toBe(400);
+    expect(response.body).toEqual({
+      error:
+        'Request body must include a non-empty "input" string and an optional "provider" of "greenhouse" or "lever"',
+    });
+    expect(
+      companySourceRegistrationService.registerCompanySource,
+    ).not.toHaveBeenCalled();
+  });
+
+  it("returns 400 when Lever source verification fails", async () => {
+    vi.mocked(companySourceRegistrationService.registerCompanySource).mockRejectedValue(
+      new CompanySourceRegistrationError(
+        "SOURCE_VERIFICATION_FAILED",
+        "Unable to verify this Lever source. Please check the site slug or URL.",
+      ),
+    );
+
+    const response = await request(app)
+      .post(`/companies/${companyId}/sources/register`)
+      .send({ input: "nonexistentsitexyz123", provider: "lever" });
+
+    expect(response.status).toBe(400);
+    expect(response.body).toEqual({
+      error: "Unable to verify this Lever source. Please check the site slug or URL.",
+    });
+  });
+
   it("returns 500 when the service throws unexpectedly", async () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-    vi.mocked(companySourceRegistrationService.registerGreenhouseSource).mockRejectedValue(
+    vi.mocked(companySourceRegistrationService.registerCompanySource).mockRejectedValue(
       new Error("database unavailable"),
     );
 

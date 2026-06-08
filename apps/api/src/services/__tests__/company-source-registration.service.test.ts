@@ -17,11 +17,19 @@ vi.mock("../../connectors/greenhouse/greenhouse.connector.js", () => ({
   verifyGreenhouseBoard: vi.fn(),
 }));
 
+vi.mock("../../connectors/lever/lever.connector.js", () => ({
+  verifyLeverSite: vi.fn(),
+}));
+
 import { AtsConnectorError } from "../../connectors/errors.js";
 import { verifyGreenhouseBoard } from "../../connectors/greenhouse/greenhouse.connector.js";
+import { verifyLeverSite } from "../../connectors/lever/lever.connector.js";
 import { companyRepository } from "../../repositories/company.repository.js";
 import { companySourceRepository } from "../../repositories/company-source.repository.js";
-import { GREENHOUSE_SOURCE_VERIFICATION_ERROR_MESSAGE } from "../company-source-registration.errors.js";
+import {
+  GREENHOUSE_SOURCE_VERIFICATION_ERROR_MESSAGE,
+  LEVER_SOURCE_VERIFICATION_ERROR_MESSAGE,
+} from "../company-source-registration.errors.js";
 import { companySourceRegistrationService } from "../company-source-registration.service.js";
 
 const companyId = "company_stripe";
@@ -34,12 +42,24 @@ const company = {
   updatedAt: new Date("2026-01-01T00:00:00.000Z"),
 };
 
-const existingSource = {
+const existingGreenhouseSource = {
   id: "src_existing",
   companyId,
   provider: "greenhouse",
   externalId: "stripe",
   displayName: "Stripe Greenhouse board",
+  enabled: false,
+  lastSuccessfulRunAt: new Date("2026-05-01T00:00:00.000Z"),
+  createdAt: new Date("2026-01-01T00:00:00.000Z"),
+  updatedAt: new Date("2026-05-01T00:00:00.000Z"),
+};
+
+const existingLeverSource = {
+  id: "src_lever_existing",
+  companyId,
+  provider: "lever",
+  externalId: "acme",
+  displayName: "Stripe Lever site",
   enabled: false,
   lastSuccessfulRunAt: new Date("2026-05-01T00:00:00.000Z"),
   createdAt: new Date("2026-01-01T00:00:00.000Z"),
@@ -53,6 +73,8 @@ describe("companySourceRegistrationService.registerGreenhouseSource", () => {
     vi.mocked(companySourceRepository.createCompanySource).mockReset();
     vi.mocked(verifyGreenhouseBoard).mockReset();
     vi.mocked(verifyGreenhouseBoard).mockResolvedValue(undefined);
+    vi.mocked(verifyLeverSite).mockReset();
+    vi.mocked(verifyLeverSite).mockResolvedValue(undefined);
   });
 
   it("throws when the company does not exist", async () => {
@@ -105,7 +127,7 @@ describe("companySourceRegistrationService.registerGreenhouseSource", () => {
   it("reuses an existing company source without calling Greenhouse verification", async () => {
     vi.mocked(companyRepository.findById).mockResolvedValue(company);
     vi.mocked(companySourceRepository.findByCompanyProviderExternalId).mockResolvedValue(
-      existingSource,
+      existingGreenhouseSource,
     );
 
     const result = await companySourceRegistrationService.registerGreenhouseSource({
@@ -114,11 +136,11 @@ describe("companySourceRegistrationService.registerGreenhouseSource", () => {
     });
 
     expect(result).toEqual({
-      id: existingSource.id,
+      id: existingGreenhouseSource.id,
       companyId,
       provider: "greenhouse",
       externalId: "stripe",
-      displayName: existingSource.displayName,
+      displayName: existingGreenhouseSource.displayName,
       enabled: false,
       outcome: "reused",
     });
@@ -132,7 +154,7 @@ describe("companySourceRegistrationService.registerGreenhouseSource", () => {
       null,
     );
     vi.mocked(companySourceRepository.createCompanySource).mockResolvedValue({
-      ...existingSource,
+      ...existingGreenhouseSource,
       id: "src_new",
       displayName: "Stripe Greenhouse board",
       enabled: true,
@@ -248,7 +270,7 @@ describe("companySourceRegistrationService.registerGreenhouseSource", () => {
     );
     vi.mocked(verifyGreenhouseBoard).mockResolvedValue(undefined);
     vi.mocked(companySourceRepository.createCompanySource).mockResolvedValue({
-      ...existingSource,
+      ...existingGreenhouseSource,
       id: "src_test_board",
       externalId: "test",
       displayName: "Stripe Greenhouse board",
@@ -264,5 +286,172 @@ describe("companySourceRegistrationService.registerGreenhouseSource", () => {
     expect(verifyGreenhouseBoard).toHaveBeenCalledWith("test");
     expect(companySourceRepository.createCompanySource).toHaveBeenCalled();
     expect(result.outcome).toBe("created");
+  });
+});
+
+describe("companySourceRegistrationService.registerCompanySource (Lever)", () => {
+  beforeEach(() => {
+    vi.mocked(companyRepository.findById).mockReset();
+    vi.mocked(companySourceRepository.findByCompanyProviderExternalId).mockReset();
+    vi.mocked(companySourceRepository.createCompanySource).mockReset();
+    vi.mocked(verifyGreenhouseBoard).mockReset();
+    vi.mocked(verifyGreenhouseBoard).mockResolvedValue(undefined);
+    vi.mocked(verifyLeverSite).mockReset();
+    vi.mocked(verifyLeverSite).mockResolvedValue(undefined);
+  });
+
+  it("defaults to Greenhouse when provider is omitted", async () => {
+    vi.mocked(companyRepository.findById).mockResolvedValue(company);
+    vi.mocked(companySourceRepository.findByCompanyProviderExternalId).mockResolvedValue(
+      null,
+    );
+    vi.mocked(companySourceRepository.createCompanySource).mockResolvedValue({
+      ...existingGreenhouseSource,
+      id: "src_new",
+      enabled: true,
+      lastSuccessfulRunAt: null,
+    });
+
+    await companySourceRegistrationService.registerCompanySource({
+      companyId,
+      input: "stripe",
+    });
+
+    expect(verifyGreenhouseBoard).toHaveBeenCalledWith("stripe");
+    expect(verifyLeverSite).not.toHaveBeenCalled();
+  });
+
+  it("throws for invalid Lever source input", async () => {
+    vi.mocked(companyRepository.findById).mockResolvedValue(company);
+
+    await expect(
+      companySourceRegistrationService.registerCompanySource({
+        companyId,
+        input: "bad token",
+        provider: "lever",
+      }),
+    ).rejects.toMatchObject({
+      code: "INVALID_SOURCE_INPUT",
+    });
+
+    expect(verifyLeverSite).not.toHaveBeenCalled();
+  });
+
+  it("reuses an existing Lever source without calling verification", async () => {
+    vi.mocked(companyRepository.findById).mockResolvedValue(company);
+    vi.mocked(companySourceRepository.findByCompanyProviderExternalId).mockResolvedValue(
+      existingLeverSource,
+    );
+
+    const result = await companySourceRegistrationService.registerCompanySource({
+      companyId,
+      input: "https://jobs.lever.co/acme",
+      provider: "lever",
+    });
+
+    expect(result).toEqual({
+      id: existingLeverSource.id,
+      companyId,
+      provider: "lever",
+      externalId: "acme",
+      displayName: existingLeverSource.displayName,
+      enabled: false,
+      outcome: "reused",
+    });
+    expect(verifyLeverSite).not.toHaveBeenCalled();
+    expect(companySourceRepository.createCompanySource).not.toHaveBeenCalled();
+  });
+
+  it("verifies Lever and creates a new company source with a default display name", async () => {
+    vi.mocked(companyRepository.findById).mockResolvedValue(company);
+    vi.mocked(companySourceRepository.findByCompanyProviderExternalId).mockResolvedValue(
+      null,
+    );
+    vi.mocked(companySourceRepository.createCompanySource).mockResolvedValue({
+      ...existingLeverSource,
+      id: "src_lever_new",
+      enabled: true,
+      lastSuccessfulRunAt: null,
+    });
+
+    const result = await companySourceRegistrationService.registerCompanySource({
+      companyId,
+      input: "acme",
+      provider: "lever",
+    });
+
+    expect(verifyLeverSite).toHaveBeenCalledWith("acme");
+    expect(verifyGreenhouseBoard).not.toHaveBeenCalled();
+    expect(companySourceRepository.createCompanySource).toHaveBeenCalledWith({
+      companyId,
+      provider: "lever",
+      externalId: "acme",
+      displayName: "Stripe Lever site",
+      enabled: true,
+    });
+    expect(result).toMatchObject({
+      id: "src_lever_new",
+      companyId,
+      provider: "lever",
+      externalId: "acme",
+      displayName: "Stripe Lever site",
+      enabled: true,
+      outcome: "created",
+    });
+  });
+
+  it("does not create a source when Lever verification fails", async () => {
+    vi.mocked(companyRepository.findById).mockResolvedValue(company);
+    vi.mocked(companySourceRepository.findByCompanyProviderExternalId).mockResolvedValue(
+      null,
+    );
+    vi.mocked(verifyLeverSite).mockRejectedValue(
+      new AtsConnectorError({
+        code: "HTTP_404",
+        message: 'Lever postings request failed with status 404 for site "nonexistentsitexyz123"',
+        retryable: false,
+      }),
+    );
+
+    await expect(
+      companySourceRegistrationService.registerCompanySource({
+        companyId,
+        input: "nonexistentsitexyz123",
+        provider: "lever",
+      }),
+    ).rejects.toMatchObject({
+      code: "SOURCE_VERIFICATION_FAILED",
+      message: LEVER_SOURCE_VERIFICATION_ERROR_MESSAGE,
+    });
+
+    expect(verifyLeverSite).toHaveBeenCalledWith("nonexistentsitexyz123");
+    expect(companySourceRepository.createCompanySource).not.toHaveBeenCalled();
+  });
+
+  it("does not create a source when Lever verification fails due to a network error", async () => {
+    vi.mocked(companyRepository.findById).mockResolvedValue(company);
+    vi.mocked(companySourceRepository.findByCompanyProviderExternalId).mockResolvedValue(
+      null,
+    );
+    vi.mocked(verifyLeverSite).mockRejectedValue(
+      new AtsConnectorError({
+        code: "NETWORK_ERROR",
+        message: 'Failed to fetch Lever postings for site "acme"',
+        retryable: true,
+      }),
+    );
+
+    await expect(
+      companySourceRegistrationService.registerCompanySource({
+        companyId,
+        input: "acme",
+        provider: "lever",
+      }),
+    ).rejects.toMatchObject({
+      code: "SOURCE_VERIFICATION_FAILED",
+      message: LEVER_SOURCE_VERIFICATION_ERROR_MESSAGE,
+    });
+
+    expect(companySourceRepository.createCompanySource).not.toHaveBeenCalled();
   });
 });
