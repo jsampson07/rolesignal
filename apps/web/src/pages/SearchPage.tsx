@@ -1,31 +1,21 @@
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 
 import { CompaniesRequestError, fetchCompanies } from "../api/companies.js";
+import {
+  createSavedSearch,
+  deleteSavedSearch,
+  fetchSavedSearches,
+  SavedSearchesRequestError,
+} from "../api/saved-searches.js";
 import { SearchRequestError, searchJobs } from "../api/search.js";
 import { CompanySelector } from "../components/CompanySelector.js";
 import { JobDetailDrawer } from "../components/JobDetailDrawer.js";
+import { SavedSearchesPanel } from "../components/SavedSearchesPanel.js";
+import { SaveSearchForm } from "../components/SaveSearchForm.js";
 import { SearchResultCard } from "../components/SearchResultCard.js";
+import type { SavedSearch } from "../types/saved-search.js";
 import type { CompanyResponse, SearchResponse, SearchResultItem } from "../types/search.js";
-
-function formatCompanyList(names: string[]): string {
-  if (names.length === 0) {
-    return "all companies";
-  }
-
-  if (names.length === 1) {
-    return names[0]!;
-  }
-
-  if (names.length === 2) {
-    return `${names[0]} and ${names[1]}`;
-  }
-
-  return `${names.slice(0, -1).join(", ")}, and ${names.at(-1)}`;
-}
-
-function companyNamesForSlugs(slugs: string[], companies: CompanyResponse[]): string[] {
-  return slugs.map((slug) => companies.find((company) => company.slug === slug)?.name ?? slug);
-}
+import { savedSearchScopeLabel } from "../utils/savedSearchDisplay.js";
 
 function buildSearchSummary(query: string, resultCount: number, companyScope: string): string {
   if (resultCount === 0) {
@@ -51,7 +41,55 @@ export function SearchPage() {
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [selectedResult, setSelectedResult] = useState<SearchResultItem | null>(null);
+  const [savedSearches, setSavedSearches] = useState<SavedSearch[]>([]);
+  const [isLoadingSavedSearches, setIsLoadingSavedSearches] = useState(true);
+  const [savedSearchesErrorMessage, setSavedSearchesErrorMessage] = useState<string | null>(null);
+  const [savedSearchesSuccessMessage, setSavedSearchesSuccessMessage] = useState<string | null>(
+    null,
+  );
+  const [isSaveFormOpen, setIsSaveFormOpen] = useState(false);
+  const [isSavingSearch, setIsSavingSearch] = useState(false);
+  const [saveSearchErrorMessage, setSaveSearchErrorMessage] = useState<string | null>(null);
+  const [deletingSavedSearchId, setDeletingSavedSearchId] = useState<string | null>(null);
   const detailsTriggerRef = useRef<HTMLButtonElement | null>(null);
+
+  const runSearch = useCallback(async (nextQuery: string, nextCompanySlugs: string[]) => {
+    setIsLoading(true);
+    setErrorMessage(null);
+    setSearchResponse(null);
+    setSelectedResult(null);
+
+    try {
+      const response = await searchJobs(nextQuery, nextCompanySlugs);
+      setSearchResponse(response);
+    } catch (error) {
+      if (error instanceof SearchRequestError) {
+        setErrorMessage(error.message);
+      } else {
+        setErrorMessage("Something went wrong while searching.");
+      }
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  const loadSavedSearches = useCallback(async () => {
+    setIsLoadingSavedSearches(true);
+    setSavedSearchesErrorMessage(null);
+
+    try {
+      const response = await fetchSavedSearches();
+      setSavedSearches(response.savedSearches);
+    } catch (error) {
+      if (error instanceof SavedSearchesRequestError) {
+        setSavedSearchesErrorMessage(error.message);
+      } else {
+        setSavedSearchesErrorMessage("Something went wrong while loading saved searches.");
+      }
+    } finally {
+      setIsLoadingSavedSearches(false);
+    }
+  }, []);
 
   useEffect(() => {
     let isMounted = true;
@@ -81,39 +119,97 @@ export function SearchPage() {
     }
 
     void loadCompanies();
+    void loadSavedSearches();
 
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [loadSavedSearches]);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    await runSearch(query, selectedCompanySlugs);
+  };
 
-    setIsLoading(true);
-    setErrorMessage(null);
-    setSearchResponse(null);
-    setSelectedResult(null);
+  const handleOpenSaveForm = () => {
+    const trimmedQuery = query.trim();
+
+    if (trimmedQuery.length === 0) {
+      setSaveSearchErrorMessage(
+        'Add a role query before saving, like "software engineer" or "sales engineer."',
+      );
+      setIsSaveFormOpen(true);
+      return;
+    }
+
+    setSaveSearchErrorMessage(null);
+    setSavedSearchesSuccessMessage(null);
+    setIsSaveFormOpen(true);
+  };
+
+  const handleCancelSave = () => {
+    setIsSaveFormOpen(false);
+    setSaveSearchErrorMessage(null);
+  };
+
+  const handleSaveSearch = async (name: string) => {
+    setIsSavingSearch(true);
+    setSaveSearchErrorMessage(null);
+    setSavedSearchesSuccessMessage(null);
 
     try {
-      const response = await searchJobs(query, selectedCompanySlugs);
-      setSearchResponse(response);
+      const response = await createSavedSearch({
+        query,
+        companySlugs: selectedCompanySlugs,
+        name: name.trim().length > 0 ? name : null,
+      });
+
+      setSavedSearches((current) => [response.savedSearch, ...current]);
+      setIsSaveFormOpen(false);
+      setSavedSearchesSuccessMessage("Search saved.");
     } catch (error) {
-      if (error instanceof SearchRequestError) {
-        setErrorMessage(error.message);
+      if (error instanceof SavedSearchesRequestError) {
+        setSaveSearchErrorMessage(error.message);
       } else {
-        setErrorMessage("Something went wrong while searching.");
+        setSaveSearchErrorMessage("Something went wrong while saving the search.");
       }
     } finally {
-      setIsLoading(false);
+      setIsSavingSearch(false);
+    }
+  };
+
+  const handleApplySavedSearch = async (savedSearch: SavedSearch) => {
+    setQuery(savedSearch.query);
+    setSelectedCompanySlugs(savedSearch.companySlugs);
+    setSavedSearchesSuccessMessage(null);
+    await runSearch(savedSearch.query, savedSearch.companySlugs);
+  };
+
+  const handleDeleteSavedSearch = async (savedSearch: SavedSearch) => {
+    setDeletingSavedSearchId(savedSearch.id);
+    setSavedSearchesErrorMessage(null);
+    setSavedSearchesSuccessMessage(null);
+
+    try {
+      await deleteSavedSearch(savedSearch.id);
+      setSavedSearches((current) => current.filter((entry) => entry.id !== savedSearch.id));
+      setSavedSearchesSuccessMessage("Saved search deleted.");
+    } catch (error) {
+      if (error instanceof SavedSearchesRequestError) {
+        setSavedSearchesErrorMessage(error.message);
+      } else {
+        setSavedSearchesErrorMessage("Something went wrong while deleting the saved search.");
+      }
+
+      await loadSavedSearches();
+    } finally {
+      setDeletingSavedSearchId(null);
     }
   };
 
   const hasSearched = searchResponse !== null;
   const resultCount = searchResponse?.meta.resultCount ?? 0;
-  const companyScope = formatCompanyList(
-    companyNamesForSlugs(searchResponse?.companySlugs ?? [], companies),
-  );
+  const companyScope = savedSearchScopeLabel(searchResponse?.companySlugs ?? [], companies);
   const searchSummary =
     searchResponse !== null
       ? buildSearchSummary(searchResponse.query, resultCount, companyScope)
@@ -184,8 +280,37 @@ export function SearchPage() {
           <button className="search-form__button" type="submit" disabled={isLoading}>
             {isLoading ? "Searching…" : "Search"}
           </button>
+          <button
+            className="search-form__button search-form__button--secondary"
+            type="button"
+            onClick={handleOpenSaveForm}
+            disabled={isSavingSearch}
+          >
+            Save search
+          </button>
         </div>
       </form>
+
+      <SaveSearchForm
+        isOpen={isSaveFormOpen}
+        isSaving={isSavingSearch}
+        errorMessage={saveSearchErrorMessage}
+        onSave={handleSaveSearch}
+        onCancel={handleCancelSave}
+      />
+
+      <SavedSearchesPanel
+        savedSearches={savedSearches}
+        companies={companies}
+        isLoading={isLoadingSavedSearches}
+        errorMessage={savedSearchesErrorMessage}
+        successMessage={savedSearchesSuccessMessage}
+        deletingId={deletingSavedSearchId}
+        activeQuery={query}
+        activeCompanySlugs={selectedCompanySlugs}
+        onApply={handleApplySavedSearch}
+        onDelete={handleDeleteSavedSearch}
+      />
 
       <section className="search-status" aria-live="polite">
         {isLoading ? <p className="search-status__message">Searching for matching roles…</p> : null}
