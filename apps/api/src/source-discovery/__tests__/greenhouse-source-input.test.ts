@@ -86,6 +86,24 @@ describe("parseGreenhouseSourceInput", () => {
       parseGreenhouseSourceInput("https://jobs.lever.co/acme");
     } catch (error) {
       expect(error).toMatchObject({ reason: "unsupported" });
+      expect((error as InvalidGreenhouseSourceInputError).message).toBe(
+        "Lever sources are not supported yet",
+      );
+    }
+  });
+
+  it("rejects Ashby URLs with guidance to select Ashby provider", () => {
+    expect(() =>
+      parseGreenhouseSourceInput("https://jobs.ashbyhq.com/exampleco"),
+    ).toThrow(InvalidGreenhouseSourceInputError);
+
+    try {
+      parseGreenhouseSourceInput("https://jobs.ashbyhq.com/exampleco");
+    } catch (error) {
+      expect(error).toMatchObject({ reason: "unsupported" });
+      expect((error as InvalidGreenhouseSourceInputError).message).toBe(
+        'Select Ashby as the provider to register Ashby job boards',
+      );
     }
   });
 

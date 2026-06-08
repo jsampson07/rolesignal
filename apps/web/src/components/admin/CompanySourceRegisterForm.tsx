@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useState } from "react";
 
-export type CompanySourceRegistrationProvider = "greenhouse" | "lever";
+export type CompanySourceRegistrationProvider = "greenhouse" | "lever" | "ashby";
 
 type CompanySourceRegisterFormProps = {
   selectedCompanyId: string | null;
@@ -38,6 +38,14 @@ const PROVIDER_COPY: Record<
     placeholder: "acme or https://jobs.lever.co/acme",
     hint: "Enter a site slug (e.g. acme) or a jobs.lever.co URL.",
     inputId: "lever-source-input",
+  },
+  ashby: {
+    heading: "Register ATS source",
+    selectPrompt: "Select a company to register an ATS source.",
+    label: "Ashby job board slug or URL",
+    placeholder: "exampleco or https://jobs.ashbyhq.com/exampleco",
+    hint: "Enter a board slug (e.g. exampleco) or a jobs.ashbyhq.com URL.",
+    inputId: "ashby-source-input",
   },
 };
 
@@ -95,6 +103,7 @@ export function CompanySourceRegisterForm({
             >
               <option value="greenhouse">Greenhouse</option>
               <option value="lever">Lever</option>
+              <option value="ashby">Ashby</option>
             </select>
           </label>
 

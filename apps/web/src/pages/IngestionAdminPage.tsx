@@ -59,7 +59,12 @@ function shouldStopRunsPolling(
 
 function formatRegisterSuccessMessage(result: RegisterCompanySourceResponse): string {
   const label = result.displayName ?? result.externalId;
-  const providerLabel = result.provider === "lever" ? "Lever" : "Greenhouse";
+  const providerLabels: Record<RegisterCompanySourceResponse["provider"], string> = {
+    greenhouse: "Greenhouse",
+    lever: "Lever",
+    ashby: "Ashby",
+  };
+  const providerLabel = providerLabels[result.provider];
 
   if (result.outcome === "created") {
     return `${providerLabel} source registered (${label}).`;
@@ -380,7 +385,7 @@ export function IngestionAdminPage() {
 
   const handleRegisterSource = async (
     input: string,
-    provider: "greenhouse" | "lever",
+    provider: "greenhouse" | "lever" | "ashby",
   ) => {
     if (selectedCompanyId === null) {
       return;

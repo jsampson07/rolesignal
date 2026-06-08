@@ -10,6 +10,9 @@ export const GREENHOUSE_SOURCE_VERIFICATION_ERROR_MESSAGE =
 export const LEVER_SOURCE_VERIFICATION_ERROR_MESSAGE =
   "Unable to verify this Lever source. Please check the site slug or URL.";
 
+export const ASHBY_SOURCE_VERIFICATION_ERROR_MESSAGE =
+  "Unable to verify this Ashby source. Please check the job board slug or URL.";
+
 export class CompanySourceRegistrationError extends Error {
   readonly code: CompanySourceRegistrationErrorCode;
 
