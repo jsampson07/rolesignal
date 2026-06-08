@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import { AtsConnectorError } from "../errors.js";
 import { getConnector } from "../registry.js";
 
 describe("getConnector", () => {
@@ -12,18 +11,11 @@ describe("getConnector", () => {
     expect(typeof connector.fetchJobs).toBe("function");
   });
 
-  it('throws a clear error for unsupported provider "lever"', () => {
-    expect(() => getConnector("lever")).toThrow(AtsConnectorError);
-    expect(() => getConnector("lever")).toThrow(
-      'ATS provider "lever" is not supported yet',
-    );
+  it('returns the Lever connector for "lever"', () => {
+    const connector = getConnector("lever");
 
-    try {
-      getConnector("lever");
-    } catch (error) {
-      expect(error).toBeInstanceOf(AtsConnectorError);
-      expect((error as AtsConnectorError).code).toBe("UNSUPPORTED_PROVIDER");
-      expect((error as AtsConnectorError).retryable).toBe(false);
-    }
+    expect(connector.provider).toBe("lever");
+    expect(typeof connector.validateConfig).toBe("function");
+    expect(typeof connector.fetchJobs).toBe("function");
   });
 });

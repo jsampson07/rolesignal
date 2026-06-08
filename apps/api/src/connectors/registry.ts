@@ -1,5 +1,6 @@
 import { AtsConnectorError } from "./errors.js";
 import { greenhouseConnector } from "./greenhouse/greenhouse.connector.js";
+import { leverConnector } from "./lever/lever.connector.js";
 import type { AtsConnector, AtsProvider } from "./types.js";
 
 export function getConnector(provider: AtsProvider): AtsConnector {
@@ -7,11 +8,7 @@ export function getConnector(provider: AtsProvider): AtsConnector {
     case "greenhouse":
       return greenhouseConnector;
     case "lever":
-      throw new AtsConnectorError({
-        code: "UNSUPPORTED_PROVIDER",
-        message: 'ATS provider "lever" is not supported yet',
-        retryable: false,
-      });
+      return leverConnector;
     default: {
       const exhaustiveCheck: never = provider;
       throw new AtsConnectorError({
