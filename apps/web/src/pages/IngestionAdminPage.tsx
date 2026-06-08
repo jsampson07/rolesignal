@@ -59,12 +59,13 @@ function shouldStopRunsPolling(
 
 function formatRegisterSuccessMessage(result: RegisterCompanySourceResponse): string {
   const label = result.displayName ?? result.externalId;
+  const providerLabel = result.provider === "lever" ? "Lever" : "Greenhouse";
 
   if (result.outcome === "created") {
-    return `Greenhouse source registered (${label}).`;
+    return `${providerLabel} source registered (${label}).`;
   }
 
-  return `Existing Greenhouse source reused (${label}).`;
+  return `Existing ${providerLabel} source reused (${label}).`;
 }
 
 export function IngestionAdminPage() {
@@ -377,7 +378,10 @@ export function IngestionAdminPage() {
     setEnqueueErrorMessage(null);
   };
 
-  const handleRegisterSource = async (input: string) => {
+  const handleRegisterSource = async (
+    input: string,
+    provider: "greenhouse" | "lever",
+  ) => {
     if (selectedCompanyId === null) {
       return;
     }
@@ -387,7 +391,7 @@ export function IngestionAdminPage() {
     setRegisterSuccessMessage(null);
 
     try {
-      const result = await registerCompanySource(selectedCompanyId, { input });
+      const result = await registerCompanySource(selectedCompanyId, { input, provider });
       setRegisterSuccessMessage(formatRegisterSuccessMessage(result));
       setRegistrationInputResetKey((current) => current + 1);
 
@@ -521,7 +525,7 @@ export function IngestionAdminPage() {
             errorMessage={registerErrorMessage}
             successMessage={registerSuccessMessage}
             inputResetKey={registrationInputResetKey}
-            onRegister={(input) => void handleRegisterSource(input)}
+            onRegister={(input, provider) => void handleRegisterSource(input, provider)}
           />
 
           <CompanySourceList

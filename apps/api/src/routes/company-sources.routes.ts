@@ -1,5 +1,6 @@
 import { Router, type Response } from "express";
 
+import type { AtsProvider } from "../connectors/types.js";
 import {
   companySourceManagementService,
   parseUpdateCompanySourceBody,
@@ -8,12 +9,20 @@ import { CompanySourceManagementError } from "../services/company-source-managem
 import { companySourceRegistrationService } from "../services/company-source-registration.service.js";
 import { CompanySourceRegistrationError } from "../services/company-source-registration.errors.js";
 
-function parseRegisterBody(body: unknown): { input: string } | null {
+const SUPPORTED_REGISTRATION_PROVIDERS: ReadonlySet<AtsProvider> = new Set([
+  "greenhouse",
+  "lever",
+]);
+
+function parseRegisterBody(
+  body: unknown,
+): { input: string; provider: AtsProvider } | null {
   if (body === null || typeof body !== "object") {
     return null;
   }
 
-  const value = (body as { input?: unknown }).input;
+  const record = body as { input?: unknown; provider?: unknown };
+  const value = record.input;
   if (typeof value !== "string") {
     return null;
   }
@@ -23,7 +32,19 @@ function parseRegisterBody(body: unknown): { input: string } | null {
     return null;
   }
 
-  return { input: trimmed };
+  const providerValue = record.provider;
+  if (providerValue === undefined) {
+    return { input: trimmed, provider: "greenhouse" };
+  }
+
+  if (
+    typeof providerValue !== "string" ||
+    !SUPPORTED_REGISTRATION_PROVIDERS.has(providerValue as AtsProvider)
+  ) {
+    return null;
+  }
+
+  return { input: trimmed, provider: providerValue as AtsProvider };
 }
 
 function respondToManagementError(
@@ -54,14 +75,18 @@ companySourcesRouter.post<{ companyId: string }>("/register", async (req, res) =
   const body = parseRegisterBody(req.body);
 
   if (body === null) {
-    res.status(400).json({ error: 'Request body must include a non-empty "input" string' });
+    res.status(400).json({
+      error:
+        'Request body must include a non-empty "input" string and an optional "provider" of "greenhouse" or "lever"',
+    });
     return;
   }
 
   try {
-    const result = await companySourceRegistrationService.registerGreenhouseSource({
+    const result = await companySourceRegistrationService.registerCompanySource({
       companyId,
       input: body.input,
+      provider: body.provider,
     });
     res.status(200).json(result);
   } catch (error) {
