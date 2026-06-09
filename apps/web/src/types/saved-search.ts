@@ -1,3 +1,5 @@
+import type { SearchResponse } from "./search.js";
+
 export type SavedSearch = {
   id: string;
   name: string | null;
@@ -24,3 +26,48 @@ export type CreateSavedSearchResponse = {
 export type SavedSearchErrorResponse = {
   error: string;
 };
+
+export type SavedSearchRunSummary = {
+  id: string;
+  savedSearchId: string;
+  query: string;
+  companySlugs: string[];
+  status: string;
+  startedAt: string;
+  finishedAt: string | null;
+  matchCount: number;
+  newMatchCount: number;
+};
+
+export type SavedSearchMatchSummary = {
+  jobId: string;
+  rank: number;
+  score: number;
+  isNewMatch: boolean;
+  matchedSignals: string[];
+  penalties: string[];
+};
+
+export type ListSavedSearchRunsResponse = {
+  savedSearch: SavedSearch;
+  runs: SavedSearchRunSummary[];
+};
+
+export type CreateSavedSearchRunResponse = {
+  savedSearch: SavedSearch;
+  run: SavedSearchRunSummary;
+  search: SearchResponse;
+  matches: SavedSearchMatchSummary[];
+  newMatchJobIds: string[];
+};
+
+export type SavedSearchCheckSummary = {
+  lastCheckedAt: string;
+  newMatchCount: number;
+  matchCount: number;
+};
+
+export type SavedSearchCheckStatusState =
+  | { kind: "never_checked" }
+  | { kind: "summary"; summary: SavedSearchCheckSummary }
+  | { kind: "unavailable" };

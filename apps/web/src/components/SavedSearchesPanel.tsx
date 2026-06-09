@@ -1,6 +1,7 @@
-import type { SavedSearch } from "../types/saved-search.js";
+import type { SavedSearch, SavedSearchCheckStatusState } from "../types/saved-search.js";
 import type { CompanyResponse } from "../types/search.js";
 import {
+  formatSavedSearchCheckStatus,
   savedSearchMatchesFormState,
   savedSearchScopeLabel,
   savedSearchTitle,
@@ -13,9 +14,12 @@ type SavedSearchesPanelProps = {
   errorMessage: string | null;
   successMessage: string | null;
   deletingId: string | null;
+  checkingId: string | null;
+  checkStatuses: Record<string, SavedSearchCheckStatusState | undefined>;
   activeQuery: string;
   activeCompanySlugs: string[];
   onApply: (savedSearch: SavedSearch) => void;
+  onCheck: (savedSearch: SavedSearch) => void;
   onDelete: (savedSearch: SavedSearch) => void;
 };
 
@@ -26,9 +30,12 @@ export function SavedSearchesPanel({
   errorMessage,
   successMessage,
   deletingId,
+  checkingId,
+  checkStatuses,
   activeQuery,
   activeCompanySlugs,
   onApply,
+  onCheck,
   onDelete,
 }: SavedSearchesPanelProps) {
   return (
@@ -38,7 +45,7 @@ export function SavedSearchesPanel({
           Saved searches
         </h2>
         <p className="saved-searches__hint">
-          Revisit a saved query and company scope with one click.
+          Revisit a saved query, or check it for new matches.
         </p>
       </div>
 
@@ -71,9 +78,14 @@ export function SavedSearchesPanel({
               activeCompanySlugs,
             );
             const isDeleting = deletingId === savedSearch.id;
+            const isChecking = checkingId === savedSearch.id;
+            const isRowBusy = isDeleting || isChecking;
             const title = savedSearchTitle(savedSearch);
             const scopeLabel = savedSearchScopeLabel(savedSearch.companySlugs, companies);
             const showQueryLine = savedSearch.name !== null;
+            const checkStatus = checkStatuses[savedSearch.id];
+            const checkStatusLabel =
+              checkStatus !== undefined ? formatSavedSearchCheckStatus(checkStatus) : null;
 
             return (
               <li key={savedSearch.id} className="saved-searches__item">
@@ -85,7 +97,7 @@ export function SavedSearchesPanel({
                   }
                   type="button"
                   onClick={() => onApply(savedSearch)}
-                  disabled={isDeleting}
+                  disabled={isRowBusy}
                   aria-current={isActive ? "true" : undefined}
                 >
                   <span className="saved-searches__title">{title}</span>
@@ -94,21 +106,46 @@ export function SavedSearchesPanel({
                       <span className="saved-searches__query">{savedSearch.query}</span>
                     ) : null}
                     <span className="saved-searches__scope">{scopeLabel}</span>
+                    {checkStatusLabel ? (
+                      <span
+                        className={
+                          checkStatus?.kind === "unavailable"
+                            ? "saved-searches__status saved-searches__status--unavailable"
+                            : "saved-searches__status"
+                        }
+                      >
+                        {checkStatusLabel}
+                      </span>
+                    ) : null}
                   </span>
                 </button>
 
-                <button
-                  className="saved-searches__delete"
-                  type="button"
-                  aria-label={`Delete saved search ${title}`}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    onDelete(savedSearch);
-                  }}
-                  disabled={isDeleting}
-                >
-                  {isDeleting ? "Deleting…" : "Delete"}
-                </button>
+                <div className="saved-searches__actions">
+                  <button
+                    className="saved-searches__check"
+                    type="button"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onCheck(savedSearch);
+                    }}
+                    disabled={isRowBusy}
+                  >
+                    {isChecking ? "Checking…" : "Check for new matches"}
+                  </button>
+
+                  <button
+                    className="saved-searches__delete"
+                    type="button"
+                    aria-label={`Delete saved search ${title}`}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onDelete(savedSearch);
+                    }}
+                    disabled={isRowBusy}
+                  >
+                    {isDeleting ? "Deleting…" : "Delete"}
+                  </button>
+                </div>
               </li>
             );
           })}
