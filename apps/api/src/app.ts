@@ -1,5 +1,7 @@
+import cookieParser from "cookie-parser";
 import express from "express";
 
+import { authRouter } from "./routes/auth.routes.js";
 import { companiesRouter } from "./routes/companies.routes.js";
 import { healthRouter } from "./routes/health.routes.js";
 import { ingestionRouter } from "./routes/ingestion.routes.js";
@@ -11,7 +13,9 @@ export const createApp = () => {
   const app = express();
 
   app.use(express.json());
+  app.use(cookieParser());
   app.use(healthRouter);
+  app.use("/auth", authRouter);
   app.use(searchRouter);
   app.use("/saved-searches", savedSearchesRouter);
   app.use("/companies", companiesRouter);
