@@ -1,7 +1,7 @@
 import type { SavedSearch, SavedSearchCheckStatusState } from "../types/saved-search.js";
 import type { CompanyResponse } from "../types/search.js";
 import {
-  formatSavedSearchCheckStatus,
+  getSavedSearchCheckStatusParts,
   savedSearchMatchesFormState,
   savedSearchScopeLabel,
   savedSearchTitle,
@@ -45,7 +45,12 @@ export function SavedSearchesPanel({
           Saved searches
         </h2>
         <p className="saved-searches__hint">
-          Revisit a saved query, or check it for new matches.
+          <strong>Search</strong> — click a saved search to run it again (live search, no check
+          saved).
+        </p>
+        <p className="saved-searches__hint">
+          <strong>Check for new matches</strong> — saves a check and highlights roles new since your
+          last run.
         </p>
       </div>
 
@@ -83,9 +88,7 @@ export function SavedSearchesPanel({
             const title = savedSearchTitle(savedSearch);
             const scopeLabel = savedSearchScopeLabel(savedSearch.companySlugs, companies);
             const showQueryLine = savedSearch.name !== null;
-            const checkStatus = checkStatuses[savedSearch.id];
-            const checkStatusLabel =
-              checkStatus !== undefined ? formatSavedSearchCheckStatus(checkStatus) : null;
+            const statusParts = getSavedSearchCheckStatusParts(checkStatuses[savedSearch.id]);
 
             return (
               <li key={savedSearch.id} className="saved-searches__item">
@@ -99,22 +102,38 @@ export function SavedSearchesPanel({
                   onClick={() => onApply(savedSearch)}
                   disabled={isRowBusy}
                   aria-current={isActive ? "true" : undefined}
+                  aria-label={`Search: ${title}`}
                 >
-                  <span className="saved-searches__title">{title}</span>
+                  <span className="saved-searches__apply-top">
+                    <span className="saved-searches__title">{title}</span>
+                    <span className="saved-searches__apply-label">Search</span>
+                  </span>
                   <span className="saved-searches__meta">
                     {showQueryLine ? (
                       <span className="saved-searches__query">{savedSearch.query}</span>
                     ) : null}
                     <span className="saved-searches__scope">{scopeLabel}</span>
-                    {checkStatusLabel ? (
-                      <span
-                        className={
-                          checkStatus?.kind === "unavailable"
-                            ? "saved-searches__status saved-searches__status--unavailable"
-                            : "saved-searches__status"
-                        }
-                      >
-                        {checkStatusLabel}
+                    {statusParts.lastChecked ? (
+                      <span className="saved-searches__status-row">
+                        <span
+                          className={
+                            statusParts.unavailable
+                              ? "saved-searches__status saved-searches__status--unavailable"
+                              : "saved-searches__status"
+                          }
+                        >
+                          {statusParts.lastChecked}
+                        </span>
+                        {statusParts.newMatchBadge ? (
+                          <span className="saved-searches__status-badge">
+                            {statusParts.newMatchBadge}
+                          </span>
+                        ) : null}
+                        {statusParts.totalMatches ? (
+                          <span className="saved-searches__status-total">
+                            {statusParts.totalMatches}
+                          </span>
+                        ) : null}
                       </span>
                     ) : null}
                   </span>
@@ -124,6 +143,7 @@ export function SavedSearchesPanel({
                   <button
                     className="saved-searches__check"
                     type="button"
+                    title="Saves a check and compares against your last run."
                     onClick={(event) => {
                       event.stopPropagation();
                       onCheck(savedSearch);

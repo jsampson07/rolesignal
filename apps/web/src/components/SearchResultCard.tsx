@@ -8,7 +8,6 @@ import {
 import {
   buildMatchSummary,
   formatCompanyLocation,
-  formatRoleContext,
   getJobFreshnessBadge,
   jobFreshnessClassName,
 } from "../utils/jobDisplay.js";
@@ -19,43 +18,48 @@ type SearchResultCardProps = {
   onViewDetails: (result: SearchResultItem, trigger: HTMLButtonElement | null) => void;
 };
 
+function getCompactFreshnessBadge(job: SearchResultItem["job"]) {
+  const badge = getJobFreshnessBadge(job);
+  if (badge === null || badge.variant === "open") {
+    return null;
+  }
+
+  return badge;
+}
+
 export function SearchResultCard({ result, isNewMatch = false, onViewDetails }: SearchResultCardProps) {
   const viewDetailsRef = useRef<HTMLButtonElement>(null);
   const { job, score, matchedSignals, penalties } = result;
-  const freshnessBadge = getJobFreshnessBadge(job);
+  const freshnessBadge = getCompactFreshnessBadge(job);
   const experienceBadge = getExperienceCardBadge(job);
   const matchSummary = buildMatchSummary(matchedSignals, penalties);
-  const roleContext = formatRoleContext(job.roleFamily, job.seniority);
 
   return (
     <article className="result-card result-card--compact">
-      <div className="result-card__top">
-        <h3 className="result-card__title">{job.title}</h3>
-        <div className="result-card__badges">
-          <span className="job-badge job-badge--score">Match {score}</span>
-          {isNewMatch ? (
-            <span className="job-badge job-badge--new-match">New match</span>
-          ) : null}
-          {experienceBadge ? (
-            <span className={experienceBadgeClassName(experienceBadge.variant)}>
-              {experienceBadge.label}
-            </span>
-          ) : null}
-          {freshnessBadge ? (
-            <span className={jobFreshnessClassName(freshnessBadge.variant)}>
-              {freshnessBadge.label}
-            </span>
-          ) : null}
-        </div>
-      </div>
+      <h3 className="result-card__title">{job.title}</h3>
 
       <p className="result-card__subtitle">
         {formatCompanyLocation(job.company.name, job.location)}
       </p>
 
-      {roleContext ? <p className="result-card__context">{roleContext}</p> : null}
-
       <p className="result-card__summary">{matchSummary}</p>
+
+      <div className="result-card__badges">
+        <span className="job-badge job-badge--score job-badge--score-compact">Match {score}</span>
+        {isNewMatch ? (
+          <span className="job-badge job-badge--new-match">New match</span>
+        ) : null}
+        {experienceBadge ? (
+          <span className={experienceBadgeClassName(experienceBadge.variant)}>
+            {experienceBadge.label}
+          </span>
+        ) : null}
+        {freshnessBadge ? (
+          <span className={jobFreshnessClassName(freshnessBadge.variant)}>
+            {freshnessBadge.label}
+          </span>
+        ) : null}
+      </div>
 
       <div className="result-card__actions">
         <button
