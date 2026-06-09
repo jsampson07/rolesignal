@@ -25,3 +25,32 @@ export type RunSavedSearchResponse = {
   savedSearch: SavedSearchResponse;
   search: SearchResponse;
 };
+
+export type SavedSearchRunResponse = {
+  id: string;
+  savedSearchId: string;
+  query: string;
+  companySlugs: string[];
+  status: string;
+  startedAt: Date;
+  finishedAt: Date | null;
+  matchCount: number;
+  newMatchCount: number;
+};
+
+export type SavedSearchMatchResponse = {
+  jobId: string;
+  rank: number;
+  score: number;
+  isNewMatch: boolean;
+  matchedSignals: string[];
+  penalties: string[];
+};
+
+export type CreateSavedSearchRunResponse = {
+  savedSearch: SavedSearchResponse;
+  run: SavedSearchRunResponse;
+  search: SearchResponse;
+  matches: SavedSearchMatchResponse[];
+  newMatchJobIds: string[];
+};

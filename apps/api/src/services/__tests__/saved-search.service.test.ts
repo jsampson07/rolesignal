@@ -16,7 +16,15 @@ vi.mock("../search.service.js", () => ({
   },
 }));
 
+vi.mock("../../repositories/saved-search-run.repository.js", () => ({
+  savedSearchRunRepository: {
+    findPreviouslyMatchedJobIds: vi.fn(),
+    createSuccessfulRunWithMatches: vi.fn(),
+  },
+}));
+
 import { savedSearchRepository } from "../../repositories/saved-search.repository.js";
+import { savedSearchRunRepository } from "../../repositories/saved-search-run.repository.js";
 import { SavedSearchError } from "../saved-search.errors.js";
 import { savedSearchService } from "../saved-search.service.js";
 import { searchService } from "../search.service.js";
@@ -217,6 +225,8 @@ describe("savedSearchService.runSavedSearch", () => {
   beforeEach(() => {
     vi.mocked(savedSearchRepository.findById).mockReset();
     vi.mocked(searchService.search).mockReset();
+    vi.mocked(savedSearchRunRepository.findPreviouslyMatchedJobIds).mockReset();
+    vi.mocked(savedSearchRunRepository.createSuccessfulRunWithMatches).mockReset();
   });
 
   it("loads the saved search and returns search results for scoped company slugs", async () => {
@@ -268,5 +278,282 @@ describe("savedSearchService.runSavedSearch", () => {
     });
 
     expect(searchService.search).not.toHaveBeenCalled();
+  });
+
+  it("does not persist saved-search runs or matches", async () => {
+    vi.mocked(savedSearchRepository.findById).mockResolvedValue(savedSearchRecord);
+    vi.mocked(searchService.search).mockResolvedValue(mockSearchResponse);
+
+    await savedSearchService.runSavedSearch("saved_search_1");
+
+    expect(savedSearchRunRepository.findPreviouslyMatchedJobIds).not.toHaveBeenCalled();
+    expect(savedSearchRunRepository.createSuccessfulRunWithMatches).not.toHaveBeenCalled();
+  });
+});
+
+function buildSearchResult(jobId: string, score: number) {
+  return {
+    job: {
+      id: jobId,
+      companyId: "company_1",
+      title: "Software Engineer",
+      description: null,
+      location: null,
+      jobUrl: null,
+      roleFamily: "software-engineering",
+      seniority: "entry",
+      employmentType: null,
+      experienceMinYears: null,
+      experienceMaxYears: null,
+      experienceRequirementText: null,
+      experienceConfidence: null,
+      status: "open",
+      firstSeenAt: now,
+      lastSeenAt: now,
+      closedAt: null,
+      reopenedAt: null,
+      missingRunCount: 0,
+      externalJobId: null,
+      companySourceId: null,
+      createdAt: now,
+      updatedAt: now,
+      company: {
+        id: "company_1",
+        name: "Lumina Software",
+        slug: "lumina-software",
+        websiteUrl: null,
+      },
+    },
+    score,
+    matchedSignals: ["entry-level title"],
+    penalties: [],
+  };
+}
+
+describe("savedSearchService.createSavedSearchRun", () => {
+  const mockSearchResponseWithResults = {
+    query: "entry level software engineer",
+    companySlugs: ["lumina-software", "harbor-analytics"],
+    results: [buildSearchResult("job_1", 90), buildSearchResult("job_2", 80)],
+    meta: {
+      resultCount: 2,
+      searchedCompanySlugs: ["lumina-software", "harbor-analytics"],
+      searchedCompanyCount: 2,
+    },
+  };
+
+  const createdRun = {
+    id: "run_1",
+    savedSearchId: "saved_search_1",
+    query: "entry level software engineer",
+    companySlugs: ["lumina-software", "harbor-analytics"],
+    status: "success",
+    startedAt: now,
+    finishedAt: new Date("2026-06-08T12:00:01.000Z"),
+    matchCount: 2,
+    newMatchCount: 2,
+    errorMessage: null,
+    matches: [
+      {
+        id: "match_1",
+        savedSearchRunId: "run_1",
+        jobId: "job_1",
+        rank: 1,
+        score: 90,
+        isNewMatch: true,
+        matchedSignals: ["entry-level title"],
+        penalties: [],
+      },
+      {
+        id: "match_2",
+        savedSearchRunId: "run_1",
+        jobId: "job_2",
+        rank: 2,
+        score: 80,
+        isNewMatch: true,
+        matchedSignals: ["entry-level title"],
+        penalties: [],
+      },
+    ],
+  };
+
+  beforeEach(() => {
+    vi.mocked(savedSearchRepository.findById).mockReset();
+    vi.mocked(searchService.search).mockReset();
+    vi.mocked(savedSearchRunRepository.findPreviouslyMatchedJobIds).mockReset();
+    vi.mocked(savedSearchRunRepository.createSuccessfulRunWithMatches).mockReset();
+  });
+
+  it("persists a run with criteria snapshot and marks all first-run matches as new", async () => {
+    vi.mocked(savedSearchRepository.findById).mockResolvedValue(savedSearchRecord);
+    vi.mocked(searchService.search).mockResolvedValue(mockSearchResponseWithResults);
+    vi.mocked(savedSearchRunRepository.findPreviouslyMatchedJobIds).mockResolvedValue([]);
+    vi.mocked(savedSearchRunRepository.createSuccessfulRunWithMatches).mockResolvedValue(
+      createdRun,
+    );
+
+    const result = await savedSearchService.createSavedSearchRun("saved_search_1");
+
+    expect(savedSearchRunRepository.findPreviouslyMatchedJobIds).toHaveBeenCalledWith(
+      "saved_search_1",
+      {
+        query: "entry level software engineer",
+        companySlugs: ["lumina-software", "harbor-analytics"],
+      },
+    );
+    expect(savedSearchRunRepository.createSuccessfulRunWithMatches).toHaveBeenCalledWith({
+      savedSearchId: "saved_search_1",
+      criteria: {
+        query: "entry level software engineer",
+        companySlugs: ["lumina-software", "harbor-analytics"],
+      },
+      matches: [
+        {
+          jobId: "job_1",
+          rank: 1,
+          score: 90,
+          isNewMatch: true,
+          matchedSignals: ["entry-level title"],
+          penalties: [],
+        },
+        {
+          jobId: "job_2",
+          rank: 2,
+          score: 80,
+          isNewMatch: true,
+          matchedSignals: ["entry-level title"],
+          penalties: [],
+        },
+      ],
+    });
+    expect(result.run.query).toBe("entry level software engineer");
+    expect(result.run.companySlugs).toEqual(["lumina-software", "harbor-analytics"]);
+    expect(result.matches.every((match) => match.isNewMatch)).toBe(true);
+    expect(result.newMatchJobIds).toEqual(["job_1", "job_2"]);
+    expect(result.search).toEqual(mockSearchResponseWithResults);
+  });
+
+  it("marks repeated jobs as not new on a second run with the same criteria", async () => {
+    vi.mocked(savedSearchRepository.findById).mockResolvedValue(savedSearchRecord);
+    vi.mocked(searchService.search).mockResolvedValue(mockSearchResponseWithResults);
+    vi.mocked(savedSearchRunRepository.findPreviouslyMatchedJobIds).mockResolvedValue([
+      "job_1",
+      "job_2",
+    ]);
+    vi.mocked(savedSearchRunRepository.createSuccessfulRunWithMatches).mockResolvedValue({
+      ...createdRun,
+      newMatchCount: 0,
+      matches: createdRun.matches.map((match) => ({ ...match, isNewMatch: false })),
+    });
+
+    const result = await savedSearchService.createSavedSearchRun("saved_search_1");
+
+    expect(savedSearchRunRepository.createSuccessfulRunWithMatches).toHaveBeenCalledWith({
+      savedSearchId: "saved_search_1",
+      criteria: {
+        query: "entry level software engineer",
+        companySlugs: ["lumina-software", "harbor-analytics"],
+      },
+      matches: [
+        expect.objectContaining({ jobId: "job_1", isNewMatch: false }),
+        expect.objectContaining({ jobId: "job_2", isNewMatch: false }),
+      ],
+    });
+    expect(result.matches.every((match) => !match.isNewMatch)).toBe(true);
+    expect(result.newMatchJobIds).toEqual([]);
+  });
+
+  it("marks only never-before-seen jobs as new when criteria match partially overlaps prior runs", async () => {
+    vi.mocked(savedSearchRepository.findById).mockResolvedValue(savedSearchRecord);
+    vi.mocked(searchService.search).mockResolvedValue(mockSearchResponseWithResults);
+    vi.mocked(savedSearchRunRepository.findPreviouslyMatchedJobIds).mockResolvedValue(["job_1"]);
+    vi.mocked(savedSearchRunRepository.createSuccessfulRunWithMatches).mockResolvedValue({
+      ...createdRun,
+      newMatchCount: 1,
+      matches: [
+        { ...createdRun.matches[0], isNewMatch: false },
+        { ...createdRun.matches[1], isNewMatch: true },
+      ],
+    });
+
+    const result = await savedSearchService.createSavedSearchRun("saved_search_1");
+
+    expect(savedSearchRunRepository.createSuccessfulRunWithMatches).toHaveBeenCalledWith({
+      savedSearchId: "saved_search_1",
+      criteria: {
+        query: "entry level software engineer",
+        companySlugs: ["lumina-software", "harbor-analytics"],
+      },
+      matches: [
+        expect.objectContaining({ jobId: "job_1", isNewMatch: false }),
+        expect.objectContaining({ jobId: "job_2", isNewMatch: true }),
+      ],
+    });
+    expect(result.newMatchJobIds).toEqual(["job_2"]);
+  });
+
+  it("does not suppress new matches when saved search criteria changed since prior runs", async () => {
+    const updatedSavedSearch = {
+      ...savedSearchRecord,
+      query: "senior software engineer",
+      companySlugs: ["lumina-software"],
+    };
+    const updatedSearchResponse = {
+      query: "senior software engineer",
+      companySlugs: ["lumina-software"],
+      results: [buildSearchResult("job_3", 95)],
+      meta: {
+        resultCount: 1,
+        searchedCompanySlugs: ["lumina-software"],
+        searchedCompanyCount: 1,
+      },
+    };
+
+    vi.mocked(savedSearchRepository.findById).mockResolvedValue(updatedSavedSearch);
+    vi.mocked(searchService.search).mockResolvedValue(updatedSearchResponse);
+    vi.mocked(savedSearchRunRepository.findPreviouslyMatchedJobIds).mockResolvedValue([]);
+    vi.mocked(savedSearchRunRepository.createSuccessfulRunWithMatches).mockResolvedValue({
+      ...createdRun,
+      query: "senior software engineer",
+      companySlugs: ["lumina-software"],
+      matchCount: 1,
+      newMatchCount: 1,
+      matches: [
+        {
+          id: "match_3",
+          savedSearchRunId: "run_2",
+          jobId: "job_3",
+          rank: 1,
+          score: 95,
+          isNewMatch: true,
+          matchedSignals: ["entry-level title"],
+          penalties: [],
+        },
+      ],
+    });
+
+    const result = await savedSearchService.createSavedSearchRun("saved_search_1");
+
+    expect(savedSearchRunRepository.findPreviouslyMatchedJobIds).toHaveBeenCalledWith(
+      "saved_search_1",
+      {
+        query: "senior software engineer",
+        companySlugs: ["lumina-software"],
+      },
+    );
+    expect(result.run.query).toBe("senior software engineer");
+    expect(result.run.companySlugs).toEqual(["lumina-software"]);
+    expect(result.newMatchJobIds).toEqual(["job_3"]);
+  });
+
+  it("throws when the saved search does not exist", async () => {
+    vi.mocked(savedSearchRepository.findById).mockResolvedValue(null);
+
+    await expect(savedSearchService.createSavedSearchRun("missing")).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+
+    expect(searchService.search).not.toHaveBeenCalled();
+    expect(savedSearchRunRepository.createSuccessfulRunWithMatches).not.toHaveBeenCalled();
   });
 });

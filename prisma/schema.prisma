@@ -112,6 +112,7 @@ model Job {
   reopenedAt      DateTime?
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @updatedAt
+  savedSearchMatches SavedSearchMatch[]
 
   @@unique([companySourceId, externalJobId])
   @@index([companyId])
@@ -120,10 +121,46 @@ model Job {
 }
 
 model SavedSearch {
-  id           String   @id @default(cuid())
+  id           String           @id @default(cuid())
   name         String?
   query        String
-  companySlugs String[] @default([])
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  companySlugs String[]         @default([])
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+  runs         SavedSearchRun[]
+}
+
+model SavedSearchRun {
+  id            String             @id @default(cuid())
+  savedSearchId String
+  savedSearch   SavedSearch        @relation(fields: [savedSearchId], references: [id], onDelete: Cascade)
+  query         String
+  companySlugs  String[]           @default([])
+  status        String
+  startedAt     DateTime           @default(now())
+  finishedAt    DateTime?
+  matchCount    Int                @default(0)
+  newMatchCount Int                @default(0)
+  errorMessage  String?            @db.Text
+  matches       SavedSearchMatch[]
+
+  @@index([savedSearchId])
+  @@index([savedSearchId, startedAt])
+}
+
+model SavedSearchMatch {
+  id               String         @id @default(cuid())
+  savedSearchRunId String
+  savedSearchRun   SavedSearchRun @relation(fields: [savedSearchRunId], references: [id], onDelete: Cascade)
+  jobId            String
+  job              Job            @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  rank             Int
+  score            Float
+  isNewMatch       Boolean
+  matchedSignals   Json
+  penalties        Json
+
+  @@unique([savedSearchRunId, jobId])
+  @@index([savedSearchRunId])
+  @@index([jobId])
 }

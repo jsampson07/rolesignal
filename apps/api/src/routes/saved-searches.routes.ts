@@ -152,6 +152,17 @@ savedSearchesRouter.post("/", async (req, res) => {
   }
 });
 
+savedSearchesRouter.post("/:id/runs", async (req, res) => {
+  const { id } = req.params;
+
+  try {
+    const result = await savedSearchService.createSavedSearchRun(id);
+    res.status(201).json(result);
+  } catch (error) {
+    respondToSavedSearchError(error, res, "POST /saved-searches/:id/runs");
+  }
+});
+
 savedSearchesRouter.post("/:id/run", async (req, res) => {
   const { id } = req.params;
 
