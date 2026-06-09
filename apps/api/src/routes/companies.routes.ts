@@ -1,5 +1,6 @@
 import { Router } from "express";
 
+import { requireAdmin } from "../middleware/admin.middleware.js";
 import { companyService } from "../services/company.service.js";
 import { CompanyError } from "../services/company.errors.js";
 import type { CreateCompanyInput } from "../types/company.types.js";
@@ -83,7 +84,7 @@ companiesRouter.get("/", async (_req, res) => {
   }
 });
 
-companiesRouter.post("/", async (req, res) => {
+companiesRouter.post("/", requireAdmin, async (req, res) => {
   const body = parseCreateCompanyBody(req.body);
 
   if (body === null) {

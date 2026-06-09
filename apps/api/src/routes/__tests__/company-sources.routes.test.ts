@@ -1,6 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 
+vi.mock("../../repositories/user.repository.js", () => ({
+  userRepository: {
+    findById: vi.fn(),
+  },
+}));
+
 vi.mock("../../services/company-source-registration.service.js", () => ({
   companySourceRegistrationService: {
     registerCompanySource: vi.fn(),
@@ -17,6 +23,12 @@ vi.mock("../../services/company-source-management.service.js", () => ({
 }));
 
 import { createApp } from "../../app.js";
+import {
+  adminRequest,
+  authCookie,
+  nonAdminUserId,
+  useAdminRouteTestEnv,
+} from "./admin-auth.helpers.js";
 import { CompanySourceManagementError } from "../../services/company-source-management.errors.js";
 import {
   companySourceManagementService,
@@ -28,6 +40,9 @@ import { companySourceRegistrationService } from "../../services/company-source-
 import type { RegisterCompanySourceResult } from "../../services/company-source-registration.service.js";
 
 const app = createApp();
+
+useAdminRouteTestEnv();
+
 const companyId = "company_stripe";
 const sourceId = "src_abc";
 const now = new Date("2026-06-02T12:00:00.000Z");
@@ -75,7 +90,7 @@ describe("POST /companies/:companyId/sources/register", () => {
       payload,
     );
 
-    const response = await request(app)
+    const response = await adminRequest(app)
       .post(`/companies/${companyId}/sources/register`)
       .send({ input: "https://boards.greenhouse.io/stripe" });
 
@@ -91,7 +106,7 @@ describe("POST /companies/:companyId/sources/register", () => {
   });
 
   it("returns 400 when the request body is missing input", async () => {
-    const response = await request(app)
+    const response = await adminRequest(app)
       .post(`/companies/${companyId}/sources/register`)
       .send({});
 
@@ -113,7 +128,7 @@ describe("POST /companies/:companyId/sources/register", () => {
       ),
     );
 
-    const response = await request(app)
+    const response = await adminRequest(app)
       .post(`/companies/${companyId}/sources/register`)
       .send({ input: "stripe" });
 
@@ -131,7 +146,7 @@ describe("POST /companies/:companyId/sources/register", () => {
       ),
     );
 
-    const response = await request(app)
+    const response = await adminRequest(app)
       .post(`/companies/${companyId}/sources/register`)
       .send({ input: "bad token" });
 
@@ -150,7 +165,7 @@ describe("POST /companies/:companyId/sources/register", () => {
       ),
     );
 
-    const response = await request(app)
+    const response = await adminRequest(app)
       .post(`/companies/${companyId}/sources/register`)
       .send({ input: "nonexistentboardxyz123" });
 
@@ -168,7 +183,7 @@ describe("POST /companies/:companyId/sources/register", () => {
       ),
     );
 
-    const response = await request(app)
+    const response = await adminRequest(app)
       .post(`/companies/${companyId}/sources/register`)
       .send({ input: "https://jobs.lever.co/acme" });
 
@@ -188,7 +203,7 @@ describe("POST /companies/:companyId/sources/register", () => {
       payload,
     );
 
-    const response = await request(app)
+    const response = await adminRequest(app)
       .post(`/companies/${companyId}/sources/register`)
       .send({ input: "https://jobs.lever.co/acme", provider: "lever" });
 
@@ -213,7 +228,7 @@ describe("POST /companies/:companyId/sources/register", () => {
       payload,
     );
 
-    const response = await request(app)
+    const response = await adminRequest(app)
       .post(`/companies/${companyId}/sources/register`)
       .send({ input: "https://jobs.ashbyhq.com/exampleco", provider: "ashby" });
 
@@ -229,7 +244,7 @@ describe("POST /companies/:companyId/sources/register", () => {
   });
 
   it("returns 400 when provider is invalid", async () => {
-    const response = await request(app)
+    const response = await adminRequest(app)
       .post(`/companies/${companyId}/sources/register`)
       .send({ input: "acme", provider: "workday" });
 
@@ -251,7 +266,7 @@ describe("POST /companies/:companyId/sources/register", () => {
       ),
     );
 
-    const response = await request(app)
+    const response = await adminRequest(app)
       .post(`/companies/${companyId}/sources/register`)
       .send({ input: "nonexistentboardxyz123", provider: "ashby" });
 
@@ -269,7 +284,7 @@ describe("POST /companies/:companyId/sources/register", () => {
       ),
     );
 
-    const response = await request(app)
+    const response = await adminRequest(app)
       .post(`/companies/${companyId}/sources/register`)
       .send({ input: "nonexistentsitexyz123", provider: "lever" });
 
@@ -285,7 +300,7 @@ describe("POST /companies/:companyId/sources/register", () => {
       new Error("database unavailable"),
     );
 
-    const response = await request(app)
+    const response = await adminRequest(app)
       .post(`/companies/${companyId}/sources/register`)
       .send({ input: "stripe" });
 
@@ -304,7 +319,7 @@ describe("GET /companies/:companyId/sources", () => {
     const source = mockCompanySourceResponse();
     vi.mocked(companySourceManagementService.listCompanySources).mockResolvedValue([source]);
 
-    const response = await request(app).get(`/companies/${companyId}/sources`);
+    const response = await adminRequest(app).get(`/companies/${companyId}/sources`);
 
     expect(response.status).toBe(200);
     expect(response.body).toEqual({
@@ -321,7 +336,7 @@ describe("GET /companies/:companyId/sources", () => {
       ),
     );
 
-    const response = await request(app).get(`/companies/${companyId}/sources`);
+    const response = await adminRequest(app).get(`/companies/${companyId}/sources`);
 
     expect(response.status).toBe(404);
     expect(response.body).toEqual({
@@ -335,7 +350,7 @@ describe("GET /companies/:companyId/sources", () => {
       new Error("database unavailable"),
     );
 
-    const response = await request(app).get(`/companies/${companyId}/sources`);
+    const response = await adminRequest(app).get(`/companies/${companyId}/sources`);
 
     expect(response.status).toBe(500);
     expect(response.body).toEqual({ error: "Internal server error" });
@@ -352,7 +367,7 @@ describe("GET /companies/:companyId/sources/:sourceId", () => {
     const source = mockCompanySourceResponse();
     vi.mocked(companySourceManagementService.getCompanySource).mockResolvedValue(source);
 
-    const response = await request(app).get(`/companies/${companyId}/sources/${sourceId}`);
+    const response = await adminRequest(app).get(`/companies/${companyId}/sources/${sourceId}`);
 
     expect(response.status).toBe(200);
     expect(response.body).toEqual(JSON.parse(JSON.stringify(source)));
@@ -370,7 +385,7 @@ describe("GET /companies/:companyId/sources/:sourceId", () => {
       ),
     );
 
-    const response = await request(app).get(`/companies/${companyId}/sources/${sourceId}`);
+    const response = await adminRequest(app).get(`/companies/${companyId}/sources/${sourceId}`);
 
     expect(response.status).toBe(404);
     expect(response.body).toEqual({
@@ -390,7 +405,7 @@ describe("PATCH /companies/:companyId/sources/:sourceId", () => {
     vi.mocked(parseUpdateCompanySourceBody).mockReturnValue({ enabled: false });
     vi.mocked(companySourceManagementService.updateCompanySource).mockResolvedValue(source);
 
-    const response = await request(app)
+    const response = await adminRequest(app)
       .patch(`/companies/${companyId}/sources/${sourceId}`)
       .send({ enabled: false });
 
@@ -406,7 +421,7 @@ describe("PATCH /companies/:companyId/sources/:sourceId", () => {
   it("returns 400 when the request body has no editable fields", async () => {
     vi.mocked(parseUpdateCompanySourceBody).mockReturnValue(null);
 
-    const response = await request(app)
+    const response = await adminRequest(app)
       .patch(`/companies/${companyId}/sources/${sourceId}`)
       .send({});
 
@@ -427,7 +442,7 @@ describe("PATCH /companies/:companyId/sources/:sourceId", () => {
       ),
     );
 
-    const response = await request(app)
+    const response = await adminRequest(app)
       .patch(`/companies/${companyId}/sources/${sourceId}`)
       .send({ enabled: false });
 
@@ -444,12 +459,45 @@ describe("PATCH /companies/:companyId/sources/:sourceId", () => {
       new Error("database unavailable"),
     );
 
-    const response = await request(app)
+    const response = await adminRequest(app)
       .patch(`/companies/${companyId}/sources/${sourceId}`)
       .send({ enabled: false });
 
     expect(response.status).toBe(500);
     expect(response.body).toEqual({ error: "Internal server error" });
     errorSpy.mockRestore();
+  });
+});
+
+describe("company-sources admin authorization", () => {
+  beforeEach(() => {
+    vi.mocked(companySourceManagementService.listCompanySources).mockReset();
+  });
+
+  it("returns 401 for unauthenticated list requests", async () => {
+    const response = await request(app).get(`/companies/${companyId}/sources`);
+
+    expect(response.status).toBe(401);
+    expect(response.body).toEqual({ error: "Authentication required" });
+    expect(companySourceManagementService.listCompanySources).not.toHaveBeenCalled();
+  });
+
+  it("returns 403 for authenticated non-admin list requests", async () => {
+    const response = await request(app)
+      .get(`/companies/${companyId}/sources`)
+      .set("Cookie", authCookie(nonAdminUserId));
+
+    expect(response.status).toBe(403);
+    expect(response.body).toEqual({ error: "Admin access required" });
+    expect(companySourceManagementService.listCompanySources).not.toHaveBeenCalled();
+  });
+
+  it("allows admin list requests to reach the route handler", async () => {
+    vi.mocked(companySourceManagementService.listCompanySources).mockResolvedValue([]);
+
+    const response = await adminRequest(app).get(`/companies/${companyId}/sources`);
+
+    expect(response.status).toBe(200);
+    expect(companySourceManagementService.listCompanySources).toHaveBeenCalledWith(companyId);
   });
 });

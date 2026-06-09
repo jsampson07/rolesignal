@@ -1,5 +1,6 @@
 import { Router } from "express";
 
+import { requireAdmin } from "../middleware/admin.middleware.js";
 import {
   IngestionEnqueueUnavailableError,
   ingestionEnqueueService,
@@ -25,6 +26,8 @@ function parseTriggeredBy(body: unknown): string | undefined {
 }
 
 const ingestionRouter = Router();
+
+ingestionRouter.use(requireAdmin);
 
 ingestionRouter.get("/sources/:companySourceId/runs", async (req, res) => {
   const { companySourceId } = req.params;
