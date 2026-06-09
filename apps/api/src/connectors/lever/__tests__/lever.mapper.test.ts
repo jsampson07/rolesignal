@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { extractExperienceRequirement } from "../../../job-taxonomy/extract-experience-requirement.js";
 import { mapLeverJob, mapLeverPostingsResponse } from "../lever.mapper.js";
 import fixture from "../__fixtures__/postings-list.json" with { type: "json" };
 
@@ -96,5 +97,64 @@ describe("mapLeverJob", () => {
     });
 
     expect(normalized.description).toBe("<p>HTML body</p>");
+  });
+
+  it("appends Requirements list content to the normalized description", () => {
+    const intro = "We are looking for a Risk Analyst to join our fraud team.";
+    const normalized = mapLeverJob({
+      id: "posting-102",
+      text: "Risk Analyst - New Grad",
+      descriptionPlain: intro,
+      lists: [
+        {
+          text: "Requirements",
+          content:
+            "<li>3+ years of analytics experience or a related technical discipline</li><li>Master of SQL and Excel</li>",
+        },
+      ],
+      hostedUrl: "https://jobs.lever.co/exampleco/posting-102",
+    });
+
+    expect(normalized.description).toContain(intro);
+    expect(normalized.description).toContain("Requirements");
+    expect(normalized.description).toContain(
+      "3+ years of analytics experience or a related technical discipline",
+    );
+    expect(normalized.description).toContain("Master of SQL and Excel");
+
+    const experience = extractExperienceRequirement({
+      title: normalized.title,
+      description: normalized.description,
+    });
+
+    expect(experience.experienceMinYears).toBe(3);
+    expect(experience.experienceMaxYears).toBeNull();
+    expect(experience.experienceConfidence).toBe("high");
+    expect(experience.experienceRequirementText).toContain(
+      "3+ years of analytics experience",
+    );
+  });
+
+  it("preserves labeled list sections and skips empty list content", () => {
+    const normalized = mapLeverJob({
+      id: "posting-103",
+      text: "Risk Analyst",
+      descriptionPlain: "Intro paragraph.",
+      lists: [
+        {
+          text: "Responsibilities",
+          content: "<li>Investigate fraud patterns</li>",
+        },
+        {
+          text: "Requirements",
+          content: "   ",
+        },
+      ],
+      hostedUrl: "https://jobs.lever.co/exampleco/posting-103",
+    });
+
+    expect(normalized.description).toBe(
+      "Intro paragraph.\n\nResponsibilities\nInvestigate fraud patterns",
+    );
   });
 });

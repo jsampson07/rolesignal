@@ -1,5 +1,9 @@
 import type { NormalizedExternalJob } from "../types.js";
-import type { LeverPosting, LeverPostingsListResponse } from "./lever.types.js";
+import type {
+  LeverPosting,
+  LeverPostingList,
+  LeverPostingsListResponse,
+} from "./lever.types.js";
 
 export type LeverMapResult = {
   jobs: NormalizedExternalJob[];
@@ -15,13 +19,66 @@ function toNullableString(value: string | null | undefined): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
-function resolveDescription(job: LeverPosting): string | null {
-  const plain = toNullableString(job.descriptionPlain);
-  if (plain !== null) {
-    return plain;
+function stripHtmlListContent(html: string): string {
+  return html
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/li>/gi, "\n")
+    .replace(/<li[^>]*>/gi, "")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/[^\S\n]+/g, " ")
+    .replace(/ *\n */g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+function formatListSection(list: LeverPostingList): string | null {
+  const content = toNullableString(list.content ?? undefined);
+  if (content === null) {
+    return null;
   }
 
-  return toNullableString(job.description);
+  const plainContent = stripHtmlListContent(content);
+  if (plainContent.length === 0) {
+    return null;
+  }
+
+  const label = toNullableString(list.text ?? undefined);
+  if (label !== null) {
+    return `${label}\n${plainContent}`;
+  }
+
+  return plainContent;
+}
+
+function appendListsToDescription(
+  base: string | null,
+  lists: LeverPostingList[] | null | undefined,
+): string | null {
+  if (lists === null || lists === undefined || lists.length === 0) {
+    return base;
+  }
+
+  const sections = lists
+    .map((list) => formatListSection(list))
+    .filter((section): section is string => section !== null);
+
+  if (sections.length === 0) {
+    return base;
+  }
+
+  const listsText = sections.join("\n\n");
+  if (base === null) {
+    return listsText;
+  }
+
+  return `${base}\n\n${listsText}`;
+}
+
+function resolveDescription(job: LeverPosting): string | null {
+  const plain = toNullableString(job.descriptionPlain);
+  const base = plain ?? toNullableString(job.description);
+
+  return appendListsToDescription(base, job.lists);
 }
 
 function resolveJobUrl(job: LeverPosting): string {
