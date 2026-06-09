@@ -3,8 +3,10 @@ import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { CompaniesRequestError, fetchCompanies } from "../api/companies.js";
 import {
   createSavedSearch,
+  createSavedSearchRun,
   deleteSavedSearch,
   fetchSavedSearches,
+  listSavedSearchRuns,
   SavedSearchesRequestError,
 } from "../api/saved-searches.js";
 import { SearchRequestError, searchJobs } from "../api/search.js";
@@ -13,9 +15,14 @@ import { JobDetailDrawer } from "../components/JobDetailDrawer.js";
 import { SavedSearchesPanel } from "../components/SavedSearchesPanel.js";
 import { SaveSearchForm } from "../components/SaveSearchForm.js";
 import { SearchResultCard } from "../components/SearchResultCard.js";
-import type { SavedSearch } from "../types/saved-search.js";
+import type { SavedSearch, SavedSearchCheckStatusState } from "../types/saved-search.js";
 import type { CompanyResponse, SearchResponse, SearchResultItem } from "../types/search.js";
-import { savedSearchScopeLabel } from "../utils/savedSearchDisplay.js";
+import {
+  buildCheckedSearchSummary,
+  savedSearchCheckSummaryFromLatestRun,
+  savedSearchScopeLabel,
+  savedSearchTitle,
+} from "../utils/savedSearchDisplay.js";
 
 function buildSearchSummary(query: string, resultCount: number, companyScope: string): string {
   if (resultCount === 0) {
@@ -29,6 +36,18 @@ function buildSearchSummary(query: string, resultCount: number, companyScope: st
 
   const resultLabel = resultCount === 1 ? "result" : "results";
   return `Showing ${resultCount} ${resultLabel} for "${query}" across ${companyScope}.`;
+}
+
+function buildCheckSuccessMessage(newMatchCount: number, matchCount: number): string {
+  if (matchCount === 0) {
+    return "Checked saved search. No matches found.";
+  }
+
+  if (newMatchCount === 0) {
+    return "No new matches since last check.";
+  }
+
+  return newMatchCount === 1 ? "1 new match found." : `${newMatchCount} new matches found.`;
 }
 
 export function SearchPage() {
@@ -51,27 +70,77 @@ export function SearchPage() {
   const [isSavingSearch, setIsSavingSearch] = useState(false);
   const [saveSearchErrorMessage, setSaveSearchErrorMessage] = useState<string | null>(null);
   const [deletingSavedSearchId, setDeletingSavedSearchId] = useState<string | null>(null);
+  const [checkingSavedSearchId, setCheckingSavedSearchId] = useState<string | null>(null);
+  const [checkStatuses, setCheckStatuses] = useState<
+    Record<string, SavedSearchCheckStatusState | undefined>
+  >({});
+  const [newMatchJobIds, setNewMatchJobIds] = useState<Set<string> | null>(null);
+  const [checkedSavedSearchId, setCheckedSavedSearchId] = useState<string | null>(null);
+  const [checkedNewMatchCount, setCheckedNewMatchCount] = useState(0);
   const detailsTriggerRef = useRef<HTMLButtonElement | null>(null);
 
-  const runSearch = useCallback(async (nextQuery: string, nextCompanySlugs: string[]) => {
-    setIsLoading(true);
-    setErrorMessage(null);
-    setSearchResponse(null);
-    setSelectedResult(null);
-
-    try {
-      const response = await searchJobs(nextQuery, nextCompanySlugs);
-      setSearchResponse(response);
-    } catch (error) {
-      if (error instanceof SearchRequestError) {
-        setErrorMessage(error.message);
-      } else {
-        setErrorMessage("Something went wrong while searching.");
-      }
-    } finally {
-      setIsLoading(false);
-    }
+  const clearCheckedMatchContext = useCallback(() => {
+    setNewMatchJobIds(null);
+    setCheckedSavedSearchId(null);
+    setCheckedNewMatchCount(0);
   }, []);
+
+  const loadCheckStatuses = useCallback(async (searches: SavedSearch[]) => {
+    const results = await Promise.all(
+      searches.map(async (savedSearch) => {
+        try {
+          const response = await listSavedSearchRuns(savedSearch.id);
+          const summary = savedSearchCheckSummaryFromLatestRun(response.runs[0]);
+          const status: SavedSearchCheckStatusState =
+            summary === null
+              ? { kind: "never_checked" }
+              : { kind: "summary", summary };
+
+          return { id: savedSearch.id, status };
+        } catch {
+          return { id: savedSearch.id, status: { kind: "unavailable" } as const };
+        }
+      }),
+    );
+
+    setCheckStatuses((current) => {
+      const next = { ...current };
+
+      for (const result of results) {
+        if (result.status.kind === "unavailable" && current[result.id] !== undefined) {
+          continue;
+        }
+
+        next[result.id] = result.status;
+      }
+
+      return next;
+    });
+  }, []);
+
+  const runSearch = useCallback(
+    async (nextQuery: string, nextCompanySlugs: string[]) => {
+      clearCheckedMatchContext();
+      setIsLoading(true);
+      setErrorMessage(null);
+      setSearchResponse(null);
+      setSelectedResult(null);
+
+      try {
+        const response = await searchJobs(nextQuery, nextCompanySlugs);
+        setSearchResponse(response);
+      } catch (error) {
+        if (error instanceof SearchRequestError) {
+          setErrorMessage(error.message);
+        } else {
+          setErrorMessage("Something went wrong while searching.");
+        }
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    [clearCheckedMatchContext],
+  );
 
   const loadSavedSearches = useCallback(async () => {
     setIsLoadingSavedSearches(true);
@@ -80,6 +149,7 @@ export function SearchPage() {
     try {
       const response = await fetchSavedSearches();
       setSavedSearches(response.savedSearches);
+      await loadCheckStatuses(response.savedSearches);
     } catch (error) {
       if (error instanceof SavedSearchesRequestError) {
         setSavedSearchesErrorMessage(error.message);
@@ -89,7 +159,7 @@ export function SearchPage() {
     } finally {
       setIsLoadingSavedSearches(false);
     }
-  }, []);
+  }, [loadCheckStatuses]);
 
   useEffect(() => {
     let isMounted = true;
@@ -165,6 +235,10 @@ export function SearchPage() {
       });
 
       setSavedSearches((current) => [response.savedSearch, ...current]);
+      setCheckStatuses((current) => ({
+        ...current,
+        [response.savedSearch.id]: { kind: "never_checked" },
+      }));
       setIsSaveFormOpen(false);
       setSavedSearchesSuccessMessage("Search saved.");
     } catch (error) {
@@ -185,6 +259,47 @@ export function SearchPage() {
     await runSearch(savedSearch.query, savedSearch.companySlugs);
   };
 
+  const handleCheckForNewMatches = async (savedSearch: SavedSearch) => {
+    setCheckingSavedSearchId(savedSearch.id);
+    setSavedSearchesErrorMessage(null);
+    setSavedSearchesSuccessMessage(null);
+    setErrorMessage(null);
+    setSelectedResult(null);
+
+    try {
+      const response = await createSavedSearchRun(savedSearch.id);
+
+      setQuery(savedSearch.query);
+      setSelectedCompanySlugs(savedSearch.companySlugs);
+      setSearchResponse(response.search);
+      setNewMatchJobIds(new Set(response.newMatchJobIds));
+      setCheckedSavedSearchId(savedSearch.id);
+      setCheckedNewMatchCount(response.run.newMatchCount);
+
+      const summary = savedSearchCheckSummaryFromLatestRun(response.run);
+      if (summary !== null) {
+        setCheckStatuses((current) => ({
+          ...current,
+          [savedSearch.id]: { kind: "summary", summary },
+        }));
+      }
+
+      setSavedSearchesSuccessMessage(
+        buildCheckSuccessMessage(response.run.newMatchCount, response.run.matchCount),
+      );
+    } catch (error) {
+      if (error instanceof SavedSearchesRequestError) {
+        setSavedSearchesErrorMessage(error.message);
+      } else {
+        setSavedSearchesErrorMessage(
+          "Something went wrong while checking the saved search for new matches.",
+        );
+      }
+    } finally {
+      setCheckingSavedSearchId(null);
+    }
+  };
+
   const handleDeleteSavedSearch = async (savedSearch: SavedSearch) => {
     setDeletingSavedSearchId(savedSearch.id);
     setSavedSearchesErrorMessage(null);
@@ -193,6 +308,16 @@ export function SearchPage() {
     try {
       await deleteSavedSearch(savedSearch.id);
       setSavedSearches((current) => current.filter((entry) => entry.id !== savedSearch.id));
+      setCheckStatuses((current) => {
+        const next = { ...current };
+        delete next[savedSearch.id];
+        return next;
+      });
+
+      if (checkedSavedSearchId === savedSearch.id) {
+        clearCheckedMatchContext();
+      }
+
       setSavedSearchesSuccessMessage("Saved search deleted.");
     } catch (error) {
       if (error instanceof SavedSearchesRequestError) {
@@ -210,9 +335,20 @@ export function SearchPage() {
   const hasSearched = searchResponse !== null;
   const resultCount = searchResponse?.meta.resultCount ?? 0;
   const companyScope = savedSearchScopeLabel(searchResponse?.companySlugs ?? [], companies);
+  const checkedSavedSearch = savedSearches.find(
+    (savedSearch) => savedSearch.id === checkedSavedSearchId,
+  );
   const searchSummary =
     searchResponse !== null
-      ? buildSearchSummary(searchResponse.query, resultCount, companyScope)
+      ? checkedSavedSearchId !== null && checkedSavedSearch
+        ? buildCheckedSearchSummary(
+            savedSearchTitle(checkedSavedSearch),
+            searchResponse.query,
+            resultCount,
+            checkedNewMatchCount,
+            companyScope,
+          )
+        : buildSearchSummary(searchResponse.query, resultCount, companyScope)
       : null;
 
   const handleViewDetails = (
@@ -228,6 +364,8 @@ export function SearchPage() {
     detailsTriggerRef.current?.focus();
     detailsTriggerRef.current = null;
   };
+
+  const isCheckingSavedSearch = checkingSavedSearchId !== null;
 
   return (
     <main className="app">
@@ -277,7 +415,7 @@ export function SearchPage() {
             placeholder='e.g. entry level software engineer'
             autoComplete="off"
           />
-          <button className="search-form__button" type="submit" disabled={isLoading}>
+          <button className="search-form__button" type="submit" disabled={isLoading || isCheckingSavedSearch}>
             {isLoading ? "Searching…" : "Search"}
           </button>
           <button
@@ -306,14 +444,21 @@ export function SearchPage() {
         errorMessage={savedSearchesErrorMessage}
         successMessage={savedSearchesSuccessMessage}
         deletingId={deletingSavedSearchId}
+        checkingId={checkingSavedSearchId}
+        checkStatuses={checkStatuses}
         activeQuery={query}
         activeCompanySlugs={selectedCompanySlugs}
         onApply={handleApplySavedSearch}
+        onCheck={handleCheckForNewMatches}
         onDelete={handleDeleteSavedSearch}
       />
 
       <section className="search-status" aria-live="polite">
         {isLoading ? <p className="search-status__message">Searching for matching roles…</p> : null}
+
+        {isCheckingSavedSearch ? (
+          <p className="search-status__message">Checking saved search for new matches…</p>
+        ) : null}
 
         {errorMessage ? (
           <p className="search-status__message search-status__message--error" role="alert">
@@ -321,7 +466,11 @@ export function SearchPage() {
           </p>
         ) : null}
 
-        {!isLoading && hasSearched && !errorMessage && searchSummary ? (
+        {!isLoading &&
+        !isCheckingSavedSearch &&
+        hasSearched &&
+        !errorMessage &&
+        searchSummary ? (
           <p
             className={
               resultCount === 0 ? "search-summary search-summary--empty" : "search-summary"
@@ -332,13 +481,21 @@ export function SearchPage() {
         ) : null}
       </section>
 
-      {!isLoading && !errorMessage && resultCount > 0 && searchResponse ? (
+      {!isLoading &&
+      !isCheckingSavedSearch &&
+      !errorMessage &&
+      resultCount > 0 &&
+      searchResponse ? (
         <section className="search-results">
           <h2 className="search-results__heading visually-hidden">Search results</h2>
           <ul className="search-results__list">
             {searchResponse.results.map((result) => (
               <li key={result.job.id}>
-                <SearchResultCard result={result} onViewDetails={handleViewDetails} />
+                <SearchResultCard
+                  result={result}
+                  isNewMatch={newMatchJobIds?.has(result.job.id) ?? false}
+                  onViewDetails={handleViewDetails}
+                />
               </li>
             ))}
           </ul>

@@ -15,10 +15,11 @@ import {
 
 type SearchResultCardProps = {
   result: SearchResultItem;
+  isNewMatch?: boolean;
   onViewDetails: (result: SearchResultItem, trigger: HTMLButtonElement | null) => void;
 };
 
-export function SearchResultCard({ result, onViewDetails }: SearchResultCardProps) {
+export function SearchResultCard({ result, isNewMatch = false, onViewDetails }: SearchResultCardProps) {
   const viewDetailsRef = useRef<HTMLButtonElement>(null);
   const { job, score, matchedSignals, penalties } = result;
   const freshnessBadge = getJobFreshnessBadge(job);
@@ -32,6 +33,9 @@ export function SearchResultCard({ result, onViewDetails }: SearchResultCardProp
         <h3 className="result-card__title">{job.title}</h3>
         <div className="result-card__badges">
           <span className="job-badge job-badge--score">Match {score}</span>
+          {isNewMatch ? (
+            <span className="job-badge job-badge--new-match">New match</span>
+          ) : null}
           {experienceBadge ? (
             <span className={experienceBadgeClassName(experienceBadge.variant)}>
               {experienceBadge.label}

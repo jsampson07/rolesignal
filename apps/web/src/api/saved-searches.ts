@@ -1,6 +1,8 @@
 import type {
   CreateSavedSearchRequest,
   CreateSavedSearchResponse,
+  CreateSavedSearchRunResponse,
+  ListSavedSearchRunsResponse,
   SavedSearchErrorResponse,
   SavedSearchesResponse,
 } from "../types/saved-search.js";
@@ -102,6 +104,58 @@ export async function createSavedSearch(
   return parseJsonResponse<CreateSavedSearchResponse>(
     response,
     "Unexpected response while saving the search.",
+  );
+}
+
+export async function listSavedSearchRuns(
+  savedSearchId: string,
+): Promise<ListSavedSearchRunsResponse> {
+  const url = `${apiBaseUrl}/saved-searches/${encodeURIComponent(savedSearchId)}/runs`;
+  let response: Response;
+
+  try {
+    response = await fetch(url);
+  } catch {
+    throw new SavedSearchesRequestError("Could not reach the API. Is the backend running?");
+  }
+
+  if (!response.ok) {
+    const message = await readErrorMessage(
+      response,
+      `Failed to load saved search check status (${response.status}).`,
+    );
+    throw new SavedSearchesRequestError(message);
+  }
+
+  return parseJsonResponse<ListSavedSearchRunsResponse>(
+    response,
+    "Unexpected response while loading saved search check status.",
+  );
+}
+
+export async function createSavedSearchRun(
+  savedSearchId: string,
+): Promise<CreateSavedSearchRunResponse> {
+  const url = `${apiBaseUrl}/saved-searches/${encodeURIComponent(savedSearchId)}/runs`;
+  let response: Response;
+
+  try {
+    response = await fetch(url, { method: "POST" });
+  } catch {
+    throw new SavedSearchesRequestError("Could not reach the API. Is the backend running?");
+  }
+
+  if (!response.ok) {
+    const message = await readErrorMessage(
+      response,
+      `Failed to check saved search for new matches (${response.status}).`,
+    );
+    throw new SavedSearchesRequestError(message);
+  }
+
+  return parseJsonResponse<CreateSavedSearchRunResponse>(
+    response,
+    "Unexpected response while checking saved search for new matches.",
   );
 }
 
