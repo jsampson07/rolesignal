@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { SavedSearch, SavedSearchRunSummary } from "../../types/saved-search.js";
 import type { CompanyResponse } from "../../types/search.js";
@@ -55,6 +55,19 @@ const baseRun: SavedSearchRunSummary = {
   matchCount: 12,
   newMatchCount: 3,
 };
+
+const statusReferenceNow = new Date("2026-06-08T12:00:00.000Z");
+
+function useFixedStatusReferenceNow(): void {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(statusReferenceNow);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+}
 
 describe("savedSearchDisplay", () => {
   describe("savedSearchTitle", () => {
@@ -189,6 +202,8 @@ describe("savedSearchDisplay", () => {
   });
 
   describe("getSavedSearchCheckStatusParts", () => {
+    useFixedStatusReferenceNow();
+
     it("returns never checked copy", () => {
       expect(getSavedSearchCheckStatusParts({ kind: "never_checked" })).toEqual({
         lastChecked: "Never checked",
@@ -245,6 +260,8 @@ describe("savedSearchDisplay", () => {
   });
 
   describe("formatSavedSearchCheckStatus", () => {
+    useFixedStatusReferenceNow();
+
     it("returns Never checked when there is no run", () => {
       expect(formatSavedSearchCheckStatus({ kind: "never_checked" })).toBe("Never checked");
     });
