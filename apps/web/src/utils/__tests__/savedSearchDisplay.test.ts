@@ -8,6 +8,7 @@ import {
   formatNewMatchLabel,
   formatSavedSearchCheckStatus,
   formatTotalMatchLabel,
+  getSavedSearchCheckStatusParts,
   resolveSavedSearchCheckTimestamp,
   savedSearchCheckSummaryFromLatestRun,
   savedSearchMatchesFormState,
@@ -187,6 +188,62 @@ describe("savedSearchDisplay", () => {
     });
   });
 
+  describe("getSavedSearchCheckStatusParts", () => {
+    it("returns never checked copy", () => {
+      expect(getSavedSearchCheckStatusParts({ kind: "never_checked" })).toEqual({
+        lastChecked: "Never checked",
+        newMatchBadge: null,
+        totalMatches: null,
+        unavailable: false,
+      });
+    });
+
+    it("returns unavailable copy", () => {
+      expect(getSavedSearchCheckStatusParts({ kind: "unavailable" })).toEqual({
+        lastChecked: "Check status unavailable",
+        newMatchBadge: null,
+        totalMatches: null,
+        unavailable: true,
+      });
+    });
+
+    it("splits summary into scannable parts", () => {
+      expect(
+        getSavedSearchCheckStatusParts({
+          kind: "summary",
+          summary: {
+            lastCheckedAt: "2026-06-08T10:00:01.000Z",
+            newMatchCount: 3,
+            matchCount: 12,
+          },
+        }),
+      ).toEqual({
+        lastChecked: "Last checked today",
+        newMatchBadge: "3 new matches",
+        totalMatches: "12 matches total",
+        unavailable: false,
+      });
+    });
+
+    it("omits the new-match badge when there are no new matches", () => {
+      expect(
+        getSavedSearchCheckStatusParts({
+          kind: "summary",
+          summary: {
+            lastCheckedAt: "2026-06-08T10:00:01.000Z",
+            newMatchCount: 0,
+            matchCount: 4,
+          },
+        }),
+      ).toEqual({
+        lastChecked: "Last checked today",
+        newMatchBadge: null,
+        totalMatches: "4 matches total",
+        unavailable: false,
+      });
+    });
+  });
+
   describe("formatSavedSearchCheckStatus", () => {
     it("returns Never checked when there is no run", () => {
       expect(formatSavedSearchCheckStatus({ kind: "never_checked" })).toBe("Never checked");
@@ -216,25 +273,34 @@ describe("savedSearchDisplay", () => {
     it("describes a checked search with new matches", () => {
       expect(
         buildCheckedSearchSummary("Entry SWE", "software engineer", 12, 3, "Acme Corp"),
-      ).toBe(
-        'Checked "Entry SWE": 3 new matches, 12 results total for "software engineer" across Acme Corp.',
-      );
+      ).toEqual({
+        kind: "count",
+        message:
+          '3 new matches for "Entry SWE" — 12 matching roles across Acme Corp.',
+      });
     });
 
     it("describes a checked search with no new matches", () => {
       expect(
         buildCheckedSearchSummary("Entry SWE", "software engineer", 4, 0, "all companies"),
-      ).toBe(
-        'Checked "Entry SWE": No new matches. Showing 4 results for "software engineer" across all companies.',
-      );
+      ).toEqual({
+        kind: "notice",
+        variant: "checked-no-new",
+        headline: "No new matches since your last check.",
+        detail: '4 roles still match "software engineer" across all companies.',
+      });
     });
 
     it("describes a checked search with no matches", () => {
       expect(
         buildCheckedSearchSummary("Entry SWE", "software engineer", 0, 0, "all companies"),
-      ).toBe(
-        'Checked "Entry SWE": No matches found for "software engineer" across all companies.',
-      );
+      ).toEqual({
+        kind: "empty",
+        variant: "checked-no-total",
+        headline: "No roles match this saved search.",
+        detail: '"Entry SWE" — "software engineer" across all companies.',
+        tip: "This check was saved. Try broadening the query or adjusting company filters.",
+      });
     });
   });
 });

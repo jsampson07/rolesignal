@@ -118,23 +118,86 @@ export function formatTotalMatchLabel(matchCount: number): string {
   return matchCount === 1 ? "1 match total" : `${matchCount} matches total`;
 }
 
-export function formatSavedSearchCheckStatus(status: SavedSearchCheckStatusState): string | null {
+export type SavedSearchCheckStatusParts = {
+  lastChecked: string | null;
+  newMatchBadge: string | null;
+  totalMatches: string | null;
+  unavailable: boolean;
+};
+
+export function getSavedSearchCheckStatusParts(
+  status: SavedSearchCheckStatusState | undefined,
+): SavedSearchCheckStatusParts {
+  if (status === undefined) {
+    return {
+      lastChecked: null,
+      newMatchBadge: null,
+      totalMatches: null,
+      unavailable: false,
+    };
+  }
+
   if (status.kind === "never_checked") {
-    return "Never checked";
+    return {
+      lastChecked: "Never checked",
+      newMatchBadge: null,
+      totalMatches: null,
+      unavailable: false,
+    };
   }
 
   if (status.kind === "unavailable") {
-    return "Check status unavailable";
+    return {
+      lastChecked: "Check status unavailable",
+      newMatchBadge: null,
+      totalMatches: null,
+      unavailable: true,
+    };
   }
 
-  const parts = [
-    formatLastCheckedLabel(status.summary.lastCheckedAt),
-    formatNewMatchLabel(status.summary.newMatchCount),
-    formatTotalMatchLabel(status.summary.matchCount),
-  ];
-
-  return parts.join(" · ");
+  return {
+    lastChecked: formatLastCheckedLabel(status.summary.lastCheckedAt),
+    newMatchBadge:
+      status.summary.newMatchCount > 0
+        ? formatNewMatchLabel(status.summary.newMatchCount)
+        : null,
+    totalMatches: formatTotalMatchLabel(status.summary.matchCount),
+    unavailable: false,
+  };
 }
+
+export function formatSavedSearchCheckStatus(status: SavedSearchCheckStatusState): string | null {
+  const parts = getSavedSearchCheckStatusParts(status);
+  if (parts.unavailable) {
+    return parts.lastChecked;
+  }
+
+  if (parts.lastChecked === "Never checked") {
+    return parts.lastChecked;
+  }
+
+  const segments = [parts.lastChecked, parts.newMatchBadge ?? formatNewMatchLabel(0), parts.totalMatches].filter(
+    (value): value is string => value !== null,
+  );
+
+  return segments.join(" · ");
+}
+
+export type CheckedSearchResultsSummary =
+  | { kind: "count"; message: string }
+  | {
+      kind: "empty";
+      variant: "checked-no-total";
+      headline: string;
+      detail: string;
+      tip: string;
+    }
+  | {
+      kind: "notice";
+      variant: "checked-no-new";
+      headline: string;
+      detail: string;
+    };
 
 export function buildCheckedSearchSummary(
   savedSearchTitleValue: string,
@@ -142,19 +205,33 @@ export function buildCheckedSearchSummary(
   resultCount: number,
   newMatchCount: number,
   companyScope: string,
-): string {
-  const newMatchPhrase =
-    newMatchCount === 1 ? "1 new match" : `${newMatchCount} new matches`;
-
+): CheckedSearchResultsSummary {
   if (resultCount === 0) {
-    return `Checked "${savedSearchTitleValue}": No matches found for "${query}" across ${companyScope}.`;
+    return {
+      kind: "empty",
+      variant: "checked-no-total",
+      headline: "No roles match this saved search.",
+      detail: `"${savedSearchTitleValue}" — "${query}" across ${companyScope}.`,
+      tip: "This check was saved. Try broadening the query or adjusting company filters.",
+    };
   }
 
   if (newMatchCount === 0) {
-    const resultLabel = resultCount === 1 ? "result" : "results";
-    return `Checked "${savedSearchTitleValue}": No new matches. Showing ${resultCount} ${resultLabel} for "${query}" across ${companyScope}.`;
+    const resultLabel = resultCount === 1 ? "role" : "roles";
+    return {
+      kind: "notice",
+      variant: "checked-no-new",
+      headline: "No new matches since your last check.",
+      detail: `${resultCount} ${resultLabel} still match "${query}" across ${companyScope}.`,
+    };
   }
 
-  const resultLabel = resultCount === 1 ? "result" : "results";
-  return `Checked "${savedSearchTitleValue}": ${newMatchPhrase}, ${resultCount} ${resultLabel} total for "${query}" across ${companyScope}.`;
+  const newMatchPhrase =
+    newMatchCount === 1 ? "1 new match" : `${newMatchCount} new matches`;
+  const resultLabel = resultCount === 1 ? "role" : "roles";
+
+  return {
+    kind: "count",
+    message: `${newMatchPhrase} for "${savedSearchTitleValue}" — ${resultCount} matching ${resultLabel} across ${companyScope}.`,
+  };
 }

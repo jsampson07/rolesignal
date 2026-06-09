@@ -17,37 +17,43 @@ import { SaveSearchForm } from "../components/SaveSearchForm.js";
 import { SearchResultCard } from "../components/SearchResultCard.js";
 import type { SavedSearch, SavedSearchCheckStatusState } from "../types/saved-search.js";
 import type { CompanyResponse, SearchResponse, SearchResultItem } from "../types/search.js";
+import type { CheckedSearchResultsSummary } from "../utils/savedSearchDisplay.js";
 import {
   buildCheckedSearchSummary,
   savedSearchCheckSummaryFromLatestRun,
   savedSearchScopeLabel,
   savedSearchTitle,
 } from "../utils/savedSearchDisplay.js";
+import type { SearchResultsSummary } from "../utils/searchDisplay.js";
+import {
+  buildCheckSuccessMessage,
+  buildSearchSummary,
+  EXAMPLE_SEARCH_QUERIES,
+} from "../utils/searchDisplay.js";
 
-function buildSearchSummary(query: string, resultCount: number, companyScope: string): string {
-  if (resultCount === 0) {
-    const guidance =
-      companyScope === "all companies"
-        ? "Try broadening your query."
-        : "Try removing company filters or broadening your query.";
+type ResultsSummary = SearchResultsSummary | CheckedSearchResultsSummary;
 
-    return `No matches found for "${query}" across ${companyScope}. ${guidance}`;
+function renderResultsSummary(summary: ResultsSummary) {
+  if (summary.kind === "count") {
+    return <p className="search-summary">{summary.message}</p>;
   }
 
-  const resultLabel = resultCount === 1 ? "result" : "results";
-  return `Showing ${resultCount} ${resultLabel} for "${query}" across ${companyScope}.`;
-}
-
-function buildCheckSuccessMessage(newMatchCount: number, matchCount: number): string {
-  if (matchCount === 0) {
-    return "Checked saved search. No matches found.";
+  if (summary.kind === "notice") {
+    return (
+      <div className={`search-panel search-panel--${summary.variant}`}>
+        <p className="search-panel__headline">{summary.headline}</p>
+        <p className="search-panel__detail">{summary.detail}</p>
+      </div>
+    );
   }
 
-  if (newMatchCount === 0) {
-    return "No new matches since last check.";
-  }
-
-  return newMatchCount === 1 ? "1 new match found." : `${newMatchCount} new matches found.`;
+  return (
+    <div className={`search-panel search-panel--${summary.variant}`}>
+      <p className="search-panel__headline">{summary.headline}</p>
+      <p className="search-panel__detail">{summary.detail}</p>
+      {summary.tip ? <p className="search-panel__tip">{summary.tip}</p> : null}
+    </div>
+  );
 }
 
 export function SearchPage() {
@@ -338,7 +344,7 @@ export function SearchPage() {
   const checkedSavedSearch = savedSearches.find(
     (savedSearch) => savedSearch.id === checkedSavedSearchId,
   );
-  const searchSummary =
+  const resultsSummary: ResultsSummary | null =
     searchResponse !== null
       ? checkedSavedSearchId !== null && checkedSavedSearch
         ? buildCheckedSearchSummary(
@@ -350,6 +356,10 @@ export function SearchPage() {
           )
         : buildSearchSummary(searchResponse.query, resultCount, companyScope)
       : null;
+
+  const isCheckingSavedSearch = checkingSavedSearchId !== null;
+  const showInitialEmptyState =
+    !hasSearched && !isLoading && !isCheckingSavedSearch && !errorMessage;
 
   const handleViewDetails = (
     result: SearchResultItem,
@@ -364,8 +374,6 @@ export function SearchPage() {
     detailsTriggerRef.current?.focus();
     detailsTriggerRef.current = null;
   };
-
-  const isCheckingSavedSearch = checkingSavedSearchId !== null;
 
   return (
     <main className="app">
@@ -453,6 +461,34 @@ export function SearchPage() {
         onDelete={handleDeleteSavedSearch}
       />
 
+      {showInitialEmptyState ? (
+        <section className="search-empty-state" aria-labelledby="search-empty-state-heading">
+          <h2 className="search-empty-state__heading" id="search-empty-state-heading">
+            Find roles that match your intent
+          </h2>
+          <p className="search-empty-state__copy">
+            Search target companies, then review explainable match summaries for each role.
+          </p>
+          <p className="search-empty-state__label">Try a query</p>
+          <ul className="search-empty-state__examples">
+            {EXAMPLE_SEARCH_QUERIES.map((exampleQuery) => (
+              <li key={exampleQuery}>
+                <button
+                  className="search-empty-state__example"
+                  type="button"
+                  onClick={() => setQuery(exampleQuery)}
+                >
+                  {exampleQuery}
+                </button>
+              </li>
+            ))}
+          </ul>
+          <p className="search-empty-state__footnote">
+            Save a search to revisit it later, then use Check for new matches to record what changed.
+          </p>
+        </section>
+      ) : null}
+
       <section className="search-status" aria-live="polite">
         {isLoading ? <p className="search-status__message">Searching for matching roles…</p> : null}
 
@@ -470,15 +506,9 @@ export function SearchPage() {
         !isCheckingSavedSearch &&
         hasSearched &&
         !errorMessage &&
-        searchSummary ? (
-          <p
-            className={
-              resultCount === 0 ? "search-summary search-summary--empty" : "search-summary"
-            }
-          >
-            {searchSummary}
-          </p>
-        ) : null}
+        resultsSummary
+          ? renderResultsSummary(resultsSummary)
+          : null}
       </section>
 
       {!isLoading &&
