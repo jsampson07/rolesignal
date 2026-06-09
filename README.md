@@ -6,13 +6,15 @@ This repository is a TypeScript monorepo with a React frontend, Express API, Pos
 
 **What works today:**
 
-- **Search and ranking** — Seeded companies and jobs, explainable search with role-family and seniority intent, optional company-targeted filtering, and a search UI with job detail drawer.
-- **Company and source management** — Company CRUD, Greenhouse board registration, and source enable/disable via REST API.
-- **ATS ingestion** — Greenhouse connector fetches live postings, stores raw payloads, normalizes jobs, and records ingestion runs with connector errors.
-- **Job lifecycle tracking** — `firstSeenAt`, `lastSeenAt`, `closedAt`, `missingRunCount`, and reopen detection across repeated syncs.
+- **Search and ranking** — Deterministic role-family and seniority intent, optional company-targeted filtering, experience-aware entry/new-grad matching, compact result cards, and a job detail drawer with match explanations and experience fields.
+- **Saved searches** — Global CRUD (no auth), apply vs **Check for new matches**, persisted `SavedSearchRun` / `SavedSearchMatch` rows, and **New match** badges from `newMatchJobIds`.
+- **Company and source management** — Company CRUD; register **Greenhouse, Lever, and Ashby** sources; enable/disable sources via REST API and ingestion admin UI.
+- **ATS ingestion** — Multi-provider connectors fetch live postings, store raw payloads, normalize jobs (including experience requirements), upsert idempotently, and record ingestion runs with connector errors.
+- **Ingestion admin UI** — `/admin/ingestion` for source registration, source management, ingestion enqueue, and run history.
+- **Job lifecycle tracking** — `firstSeenAt`, `lastSeenAt`, `closedAt`, `missingRunCount`, conservative closure, and reopen detection across repeated syncs.
 - **Background worker** — BullMQ consumer for async ingestion and opt-in scheduled sync of enabled sources.
 
-**What comes later:** saved searches, authentication, additional ATS connectors, and deployed infrastructure. See [docs/ROADMAP.md](docs/ROADMAP.md).
+RoleSignal is **local/dev/demo-ready**, not production-deployed or multi-tenant. See [docs/ROADMAP.md](docs/ROADMAP.md) for completed milestones, deferred work, and planned branches.
 
 ## Tech stack
 
@@ -20,7 +22,7 @@ This repository is a TypeScript monorepo with a React frontend, Express API, Pos
 - **Backend:** Node.js, Express, TypeScript
 - **Database:** PostgreSQL, Prisma
 - **Queue / worker:** Redis, BullMQ
-- **Testing:** Vitest, Supertest (254 tests across API and worker)
+- **Testing:** Vitest, Supertest, React Testing Library (roughly 500 tests across API, worker, and web)
 - **Local infrastructure:** Docker Compose (PostgreSQL and Redis)
 
 ## Prerequisites
@@ -69,7 +71,12 @@ Default URLs:
 - **API:** `http://localhost:4000` (configurable via `API_PORT` in `.env`)
 - **Web UI:** `http://localhost:5173` (Vite default)
 
-The web app proxies `/search` to the API during local development. Set `VITE_API_BASE_URL` in `apps/web/.env` if you need the frontend to call the API directly.
+The web app proxies API routes during local development. Set `VITE_API_BASE_URL` in `apps/web/.env` if you need the frontend to call the API directly.
+
+Web navigation:
+
+- **Search** — `http://localhost:5173/` (search, saved searches, job detail drawer)
+- **Ingestion admin** — `http://localhost:5173/admin/ingestion` (companies, ATS sources, enqueue, run history)
 
 ### Optional: run ingestion
 
@@ -79,7 +86,7 @@ With Redis running, start the worker in a separate terminal:
 pnpm --filter @rolesignal/worker dev
 ```
 
-Trigger a synchronous Greenhouse fetch (no Redis required):
+Trigger a synchronous ATS fetch (no Redis required):
 
 ```bash
 curl -s -X POST "http://localhost:4000/ingestion/sources/<companySourceId>/run"
@@ -100,8 +107,12 @@ See [apps/worker/README.md](apps/worker/README.md) for scheduled ingestion, CLI 
 1. Open `http://localhost:5173`.
 2. Optionally select one or more target companies using the searchable company selector.
 3. Search for one of the demo queries below.
-4. Review ranked results. Each card shows a numeric score, matched signals, and penalties.
-5. Click a result to open the job detail drawer with full metadata, lifecycle timestamps, and match explanation.
+4. Review ranked results. Each card shows score, matched signals, penalties, and an experience badge when applicable.
+5. Click a result to open the job detail drawer with metadata, lifecycle timestamps, experience requirements, and match explanation.
+6. **Save search** to persist the query and company filter. **Click** a saved search to apply it (normal search). **Check for new matches** to run a persisted check via `POST /saved-searches/:id/runs` and surface **New match** badges.
+7. Optionally open **Ingestion admin** to register a Greenhouse, Lever, or Ashby source and enqueue a sync.
+
+For a fuller scripted demo (saved-search diff behavior, ingestion admin, curl examples), see [docs/DEMO.md](docs/DEMO.md).
 
 ### Demo queries
 
@@ -215,6 +226,10 @@ List open jobs with nested company summary.
       "roleFamily": "software_engineering",
       "seniority": "entry",
       "employmentType": "full_time",
+      "experienceMinYears": 0,
+      "experienceMaxYears": 2,
+      "experienceRequirementText": "0-2 years of experience",
+      "experienceConfidence": "medium",
       "status": "open",
       "firstSeenAt": "...",
       "lastSeenAt": "...",
@@ -238,13 +253,19 @@ List open jobs with nested company summary.
 
 ### `POST /companies/:companyId/sources/register`
 
-Register or reuse a Greenhouse `CompanySource` for an existing company. Accepts a bare board token (for example, `stripe`) or a recognized Greenhouse board/API URL. Does not run ingestion.
+Register or reuse a `CompanySource` for an existing company. Supports **Greenhouse**, **Lever**, and **Ashby**. Does not run ingestion.
 
 **Request body:**
 
 ```json
-{ "input": "https://boards.greenhouse.io/stripe" }
+{
+  "input": "https://boards.greenhouse.io/stripe",
+  "provider": "greenhouse"
+}
 ```
+
+- `input` (required) — board/site slug or recognized provider URL (for example, `stripe`, `https://jobs.lever.co/acme`, `https://jobs.ashbyhq.com/exampleco`)
+- `provider` (optional) — `"greenhouse"` (default), `"lever"`, or `"ashby"`
 
 **Response `200`:**
 
@@ -261,6 +282,22 @@ Register or reuse a Greenhouse `CompanySource` for an existing company. Accepts 
 ```
 
 `outcome` is `"reused"` when a matching source already exists for the company.
+
+Examples:
+
+```bash
+curl -s -X POST "http://localhost:4000/companies/<companyId>/sources/register" \
+  -H "Content-Type: application/json" \
+  -d '{"input":"stripe","provider":"greenhouse"}'
+
+curl -s -X POST "http://localhost:4000/companies/<companyId>/sources/register" \
+  -H "Content-Type: application/json" \
+  -d '{"input":"acme","provider":"lever"}'
+
+curl -s -X POST "http://localhost:4000/companies/<companyId>/sources/register" \
+  -H "Content-Type: application/json" \
+  -d '{"input":"exampleco","provider":"ashby"}'
+```
 
 ### `GET /companies/:companyId/sources`
 
@@ -450,6 +487,145 @@ Results are sorted by score descending. When scores tie, titles are ordered alph
 { "error": "query is required" }
 ```
 
+### Saved searches
+
+Saved searches are **global and unauthenticated** — there are no user accounts or per-user ownership yet. The search UI uses two distinct actions:
+
+- **Apply** (click saved search row) — runs `GET /search` with the saved query; no persisted run.
+- **Check for new matches** — runs `POST /saved-searches/:id/runs`; creates `SavedSearchRun` and `SavedSearchMatch` rows and returns `newMatchJobIds`.
+
+`POST /saved-searches/:id/run` is a **non-persistent preview** (no run history); the UI check button does not use it.
+
+#### `GET /saved-searches`
+
+List all saved searches.
+
+**Response `200`:**
+
+```json
+{
+  "savedSearches": [
+    {
+      "id": "...",
+      "name": "Entry-level SWE",
+      "query": "entry level software engineer",
+      "companySlugs": ["lumina-software"],
+      "createdAt": "...",
+      "updatedAt": "..."
+    }
+  ]
+}
+```
+
+#### `POST /saved-searches`
+
+Create a saved search.
+
+**Request body:**
+
+```json
+{
+  "query": "entry level software engineer",
+  "companySlugs": ["lumina-software", "harbor-analytics"],
+  "name": "Entry-level SWE"
+}
+```
+
+- `query` (required) — non-empty string
+- `companySlugs` (optional) — array of company slugs
+- `name` (optional) — string or `null`
+
+**Response `201`:** `{ "savedSearch": { ... } }`
+
+#### `GET /saved-searches/:id`
+
+Get one saved search. **Response `404`** if not found.
+
+#### `PATCH /saved-searches/:id`
+
+Update `name`, `query`, and/or `companySlugs` (at least one field required).
+
+#### `DELETE /saved-searches/:id`
+
+Delete a saved search. **Response `204`** on success.
+
+#### `POST /saved-searches/:id/run`
+
+**Non-persistent preview.** Re-runs the saved query and returns current search results without creating run history.
+
+**Response `200`:**
+
+```json
+{
+  "savedSearch": { "...": "..." },
+  "search": { "...": "same shape as GET /search" }
+}
+```
+
+#### `POST /saved-searches/:id/runs`
+
+**Persisted check.** Creates a `SavedSearchRun`, stores `SavedSearchMatch` rows, and diffs against the prior run to compute new matches.
+
+**Response `201`:**
+
+```json
+{
+  "savedSearch": { "...": "..." },
+  "run": {
+    "id": "...",
+    "savedSearchId": "...",
+    "query": "entry level software engineer",
+    "companySlugs": ["lumina-software"],
+    "status": "success",
+    "startedAt": "...",
+    "finishedAt": "...",
+    "matchCount": 2,
+    "newMatchCount": 1
+  },
+  "search": { "...": "same shape as GET /search" },
+  "matches": [
+    {
+      "jobId": "...",
+      "rank": 1,
+      "score": 90,
+      "isNewMatch": true,
+      "matchedSignals": ["..."],
+      "penalties": []
+    }
+  ],
+  "newMatchJobIds": ["..."]
+}
+```
+
+#### `GET /saved-searches/:id/runs`
+
+List run summaries for a saved search (newest first). The UI uses the latest run for check status. Does not include per-match detail.
+
+**Response `200`:**
+
+```json
+{
+  "savedSearch": { "...": "..." },
+  "runs": [
+    {
+      "id": "...",
+      "savedSearchId": "...",
+      "query": "...",
+      "companySlugs": ["..."],
+      "status": "success",
+      "startedAt": "...",
+      "finishedAt": "...",
+      "matchCount": 2,
+      "newMatchCount": 1
+    }
+  ]
+}
+```
+
+#### `GET /saved-searches/:id/runs/:runId`
+
+Run detail with per-match metadata (`jobId`, `rank`, `score`, `isNewMatch`, signals, penalties). Does not embed full job objects.
+
 ## How search scoring works
 
 Search is deterministic rule-based scoring, not embeddings or LLM ranking.
@@ -457,56 +633,61 @@ Search is deterministic rule-based scoring, not embeddings or LLM ranking.
 1. **Query normalization** — The query is trimmed, lowercased, punctuation is removed, and whitespace is collapsed before matching.
 2. **Role family intent** — The engine infers whether the query targets software engineering, sales engineering, or another focus. A sales query treats generic "engineer" overlap differently from a software engineering query.
 3. **Seniority intent** — The engine detects entry-level, senior IC, and management signals in the query (for example, "entry", "senior", "manager").
-4. **Matched signals** — Positive evidence is recorded in `matchedSignals` (title/metadata matches, query token overlap, role-family alignment).
-5. **Penalties** — Mismatches reduce the score and are listed in `penalties` (for example, a senior title when the query asks for entry level).
-6. **Ranked results** — Each open job receives a score from 0–100. Jobs scoring below the relevance threshold are omitted. Remaining results are ordered highest score first.
+4. **Experience alignment** — For entry-level and new-grad queries, listed experience requirements can add matched signals or penalties (surfaced in result cards and the job detail drawer).
+5. **Matched signals** — Positive evidence is recorded in `matchedSignals` (title/metadata matches, query token overlap, role-family alignment).
+6. **Penalties** — Mismatches reduce the score and are listed in `penalties` (for example, a senior title when the query asks for entry level).
+7. **Ranked results** — Each open job receives a score from 0–100. Jobs scoring below the relevance threshold are omitted. Remaining results are ordered highest score first.
 
 Every result includes the explanation fields so you can see why a job ranked where it did.
 
 ## How ingestion and lifecycle tracking work
 
-1. **Source registration** — A Greenhouse board token or URL is stored as a `CompanySource` linked to a company.
-2. **Fetch and persist** — The connector pulls job listings, stores each raw payload in `raw_job_posts`, and normalizes title, location, URL, and taxonomy fields.
-3. **Upsert jobs** — Normalized jobs are created or updated with `lastSeenAt` refreshed on every successful sighting.
+1. **Source registration** — A Greenhouse, Lever, or Ashby board/site slug or URL is stored as a `CompanySource` linked to a company (`provider` field selects the connector).
+2. **Fetch and persist** — The connector pulls job listings, stores each raw payload in `raw_job_posts`, and normalizes title, location, URL, taxonomy fields, and experience requirements.
+3. **Upsert jobs** — Normalized jobs are created or updated idempotently with `lastSeenAt` refreshed on every successful sighting.
 4. **Closure rule** — Jobs missing from consecutive successful syncs increment `missingRunCount`; after a configurable threshold, status moves to closed and `closedAt` is set.
 5. **Reopen detection** — A previously closed job that reappears is reopened with `reopenedAt` and lifecycle counters reset.
-6. **Observability** — Each run records counts (`jobsFetched`, `jobsCreated`, `jobsUpdated`, `jobsClosed`) and any connector errors.
+6. **Observability** — Each run records counts (`jobsFetched`, `jobsCreated`, `jobsUpdated`, `jobsClosed`) and any connector errors. The ingestion admin UI at `/admin/ingestion` exposes registration, enqueue, and run history.
 
 ## Running tests
 
 ```bash
 pnpm --filter @rolesignal/api test
 pnpm --filter @rolesignal/worker test
+pnpm --filter @rolesignal/web test
 ```
 
-Vitest covers search ranking, ingestion lifecycle, Greenhouse connector mapping, company/source routes, repositories, and worker job processing (254 tests total).
+Vitest covers search ranking, experience alignment, ingestion lifecycle, multi-provider connectors, saved-search routes, company/source routes, repositories, worker job processing, and web display utilities (roughly 500 tests across API, worker, and web as of this docs update).
 
 ## Current limitations
 
-- **Demo search uses seeded data** — The search UI and demo queries exercise hand-authored seed jobs. Live ingested jobs appear in search after a successful Greenhouse sync.
-- **Greenhouse only** — The first ATS connector is implemented; Lever and others are planned.
-- **No saved searches or alerts**
-- **No authentication**
-- **No admin UI for ingestion** — Source registration, ingestion triggers, and run status are API-accessible; the frontend focuses on search.
+- **Local/dev/demo scope** — Not production-deployed; no hosted multi-tenant environment.
+- **Demo search uses seeded data** — Demo queries exercise hand-authored seed jobs. Live ingested jobs appear in search after a successful ATS sync.
+- **Saved searches are global** — No user accounts, authentication, or per-user saved-search ownership.
+- **No alerts or scheduled checks** — No in-app notifications, email, quotas, subscriptions, or background saved-search evaluation.
+- **No dedicated check-summary API** — Latest check status is inferred from `GET /saved-searches/:id/runs` (optional polish: `feat/saved-search-check-summary-api`).
 - **Scheduled ingestion is opt-in** — Set `INGESTION_SCHEDULER_ENABLED=true` to enable periodic sync in the worker.
+
+Planned next branches are listed in [docs/ROADMAP.md](docs/ROADMAP.md), starting with `feat/search-ui-polish`.
 
 ## Project structure
 
 ```text
-apps/api              Express API, search engine, connectors, ingestion services
-apps/web              React search UI (company selector, results, detail drawer)
+apps/api              Express API, search engine, connectors, ingestion, saved searches
+apps/web              React UI (search, saved searches, ingestion admin)
 apps/worker           BullMQ consumer and optional scheduled ingestion
 packages/shared       Shared TypeScript types
 packages/ingestion-queue
                       BullMQ queue definitions shared by API and worker
 prisma                Schema, migrations, seed data
-docs                  Project spec, architecture, roadmap
+docs                  Project spec, architecture, roadmap, demo guide
 ```
 
 ## Further reading
 
+- [docs/DEMO.md](docs/DEMO.md) — scripted local demo (search, saved searches, ingestion admin)
 - [docs/PROJECT_SPEC.md](docs/PROJECT_SPEC.md) — product problem and MVP scope
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — system layout and layering
-- [docs/ROADMAP.md](docs/ROADMAP.md) — phased delivery plan
+- [docs/ROADMAP.md](docs/ROADMAP.md) — completed milestones and planned branches
 - [apps/worker/README.md](apps/worker/README.md) — worker setup, async ingestion, and scheduling
 - [AGENTS.md](AGENTS.md) — engineering conventions for contributors and AI assistants

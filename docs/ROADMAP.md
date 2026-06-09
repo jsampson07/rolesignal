@@ -2,117 +2,121 @@
 
 ## Current status
 
-**Phase 1 (seeded jobs and search):** Complete. The repo supports local setup, seeded data, REST endpoints, deterministic search with explanations, and a basic search UI. See [README.md](../README.md) for demo instructions.
+RoleSignal is **local/dev/demo-ready**, not production-deployed or multi-tenant. The repo runs end-to-end on Docker Compose with seeded data, live ATS ingestion, deterministic search, saved-search run tracking, and a basic web UI.
 
-**Next planned direction:** Company-targeted search and filtering (for example, limiting results to selected companies or a watchlist).
+See [README.md](../README.md) for setup and [docs/DEMO.md](DEMO.md) for a practical walkthrough.
 
-External ATS ingestion, saved searches, and other items below remain planned future work—not the immediate next slice.
+### Completed milestones
 
-## Phase 0: Local Engineering Foundation
+- **Phase 0 — Local foundation:** Monorepo, Docker Postgres/Redis, API, web, worker, health check, docs.
+- **Phase 1 — Seeded jobs and search:** Prisma schema, seed companies/jobs, `GET /jobs`, `GET /search`, deterministic ranking with explanations, search UI with company filter and job detail drawer.
+- **Phase 2 — Company sources and ATS ingestion:** `company_sources`, `raw_job_posts`, `ingestion_runs`, connector errors; **Greenhouse, Lever, and Ashby** connectors; manual sync, async enqueue, opt-in scheduled sync; ingestion admin UI at `/admin/ingestion`.
+- **Phase 3 — Job lifecycle tracking:** `firstSeenAt`, `lastSeenAt`, `closedAt`, `missingRunCount`, conservative closure/reopening across syncs.
+- **Experience requirements:** Extraction during ingestion; experience-aware entry/new-grad scoring; badges and drawer display in search UI.
+- **Saved searches (partial Phase 4):** Global CRUD, apply vs check-for-new-matches UX, persisted `SavedSearchRun` / `SavedSearchMatch`, new-match badges via `newMatchJobIds`.
+
+### Current MVP capabilities
+
+| Area | Shipped |
+| --- | --- |
+| Search | Role-family/seniority intent, company slug filter, experience alignment, compact result cards, match explanations |
+| Saved searches | Save/apply/delete; **Check for new matches** persists runs; latest check status from run history |
+| Ingestion | Greenhouse, Lever, Ashby; raw storage; idempotent upserts; lifecycle; run logging |
+| Admin | `/admin/ingestion` — company/source CRUD, register sources by provider, enqueue sync, run history |
+| Worker | BullMQ async ingestion; opt-in scheduled sync for enabled sources |
+
+### Not implemented yet
+
+- User accounts or authentication
+- Per-user saved-search ownership (saved searches are global/unauthenticated today)
+- Alerts, notifications, or email
+- Check quotas, rate limits, or subscriptions
+- Scheduled saved-search evaluation (worker/cron)
+- Dedicated check-summary API (UI infers status from `GET /saved-searches/:id/runs`)
+- Production deployment (hosted API/web/DB)
+- Full-text / fuzzy search (Phase 5)
+
+---
+
+## Recommended next branch
+
+**`feat/search-ui-polish`** — UI refinements on the search and saved-search experience after this documentation update.
+
+## Later branches (ordered)
+
+1. **`feat/auth-user-accounts`** — Sign-in and session model.
+2. **`feat/per-user-saved-searches`** — Scoped ownership once auth exists.
+3. **`feat/saved-search-check-limits`** — Quotas or rate limits on persisted checks.
+4. **`feat/scheduled-saved-search-checks`** — Background evaluation of saved searches.
+5. **`feat/in-app-alerts-for-new-matches`** — In-app notification surface for new matches.
+
+## Deferred optional polish
+
+- **`feat/saved-search-check-summary-api`** — Dedicated endpoint for latest check status instead of listing full run history.
+
+---
+
+## Phase reference (historical)
+
+Phases below describe the original delivery plan. Status reflects the codebase as of `main`.
+
+### Phase 0: Local Engineering Foundation
+
+**Status:** Complete.
 
 Goal: Create the project skeleton and verify that the frontend, backend, worker, PostgreSQL, and Redis can run locally.
 
-Acceptance criteria:
-
-- Repo exists locally.
-- Git is initialized.
-- Cursor can open the repo.
-- AGENTS.md exists.
-- Docs folder exists.
-- apps/api exists.
-- apps/web exists.
-- apps/worker exists.
-- packages/shared exists.
-- prisma exists.
-- docker-compose.yml exists.
-- PostgreSQL runs in Docker.
-- Redis runs in Docker.
-- Express API runs.
-- React frontend runs.
-- Worker process starts.
-- GET /health works.
-- Initial commit is made.
-
-## Phase 1: Seeded Jobs and Search
+### Phase 1: Seeded Jobs and Search
 
 **Status:** Complete.
 
 Goal: Build the first useful vertical slice without external ATS ingestion.
 
-Features:
+Features: Prisma schema, seed data, jobs/search endpoints, deterministic matching, explanations, search UI.
 
-- Basic Prisma schema
-- Seed companies
-- Seed normalized jobs
-- API endpoint for jobs
-- API endpoint for search
-- Deterministic matching engine
-- Match explanations
-- Basic frontend search UI
+### Phase 2: Company Sources and ATS Ingestion
 
-## Phase 2: Company Sources and Greenhouse Ingestion
+**Status:** Complete.
 
-Goal: Add the first real external connector.
+Goal: Add real external connectors and observability.
 
-Features:
+Features: Company sources, raw job storage, ingestion runs, Greenhouse/Lever/Ashby connectors, manual and async ingestion, ingestion admin UI.
 
-- company_sources table
-- raw_job_posts table
-- ingestion_runs table
-- connector_errors table
-- Greenhouse connector
-- Manual ingestion trigger
-- Worker job for ingestion
-- Admin ingestion status view
+### Phase 3: Job Lifecycle Tracking
 
-## Phase 3: Job Lifecycle Tracking
+**Status:** Complete.
 
-Goal: Track when jobs are new, still active, closed, or possibly reposted.
+Goal: Track when jobs are new, active, closed, or reposted.
 
-Features:
+Features: Lifecycle timestamps, `missingRunCount`, closure after repeated sync misses, reopen detection.
 
-- first_seen_at
-- last_seen_at
-- closed_at
-- missing_run_count
-- status
-- closure rule after repeated successful sync misses
+### Phase 4: Saved Searches and Alerts
 
-## Phase 4: Saved Searches and Alerts
+**Status:** Partial.
 
 Goal: Let users save role searches and see newly matched jobs.
 
-Features:
+| Feature | Status |
+| --- | --- |
+| `saved_searches` CRUD | Done |
+| Persisted runs and match rows | Done |
+| New-match UI (`newMatchJobIds`, badges) | Done |
+| Alerts / in-app notifications | Deferred |
+| Email notifications | Deferred |
+| Scheduled saved-search checks | Deferred |
 
-- saved_searches
-- matched_jobs
-- alerts
-- in-app notifications
-- optional email later
+### Phase 5: Stronger Search and Ranking
 
-## Phase 5: Stronger Search and Ranking
+**Status:** Not started.
 
-Goal: Improve matching quality.
+Goal: Improve matching quality beyond deterministic rules.
 
-Features:
+Features: PostgreSQL full-text search, `pg_trgm` fuzzy matching, richer taxonomy, optional embeddings later.
 
-- PostgreSQL full-text search
-- pg_trgm fuzzy matching
-- richer role taxonomy
-- better seniority detection
-- optional embeddings later
+### Phase 6: Deployment and Polish
 
-## Phase 6: Deployment and Polish
+**Status:** Not started.
 
-Goal: Make the project portfolio-ready.
+Goal: Portfolio-ready hosted demo.
 
-Features:
-
-- deployed frontend
-- deployed API
-- deployed database
-- deployed Redis
-- README screenshots
-- architecture diagram
-- demo video
-- resume bullet points
+Features: Deployed frontend/API/database/Redis, screenshots, architecture diagram, demo video.

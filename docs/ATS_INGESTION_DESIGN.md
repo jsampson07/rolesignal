@@ -1,10 +1,12 @@
 # ATS Ingestion Pipeline — Engineering Design
 
-**Status:** Design (pre-implementation)  
+> **Historical design doc.** The ingestion pipeline described here has been implemented for **Greenhouse, Lever, and Ashby**, including raw storage, lifecycle tracking, worker enqueue/schedule, and the `/admin/ingestion` UI. For current setup and API behavior, see [README.md](../README.md) and [ROADMAP.md](ROADMAP.md). This file is retained as design context for contributors.
+
+**Original status:** Design (pre-implementation)  
 **Branch target:** `docs/ats-ingestion-design`  
 **Audience:** Contributors implementing Phase 2 ingestion in this monorepo
 
-This document describes how RoleSignal should ingest public job postings from applicant tracking systems (ATS), starting with Greenhouse. It is aligned with the current codebase (`apps/api`, `apps/worker`, `prisma`, `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, `AGENTS.md`) and intentionally does **not** change application code or the Prisma schema.
+This document describes how RoleSignal should ingest public job postings from applicant tracking systems (ATS), starting with Greenhouse. It is aligned with the codebase (`apps/api`, `apps/worker`, `prisma`, `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, `AGENTS.md`).
 
 ---
 
