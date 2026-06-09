@@ -1,6 +1,7 @@
 import { Router, type Response } from "express";
 
 import type { AtsProvider } from "../connectors/types.js";
+import { requireAdmin } from "../middleware/admin.middleware.js";
 import {
   companySourceManagementService,
   parseUpdateCompanySourceBody,
@@ -70,6 +71,8 @@ function respondToManagementError(
 }
 
 const companySourcesRouter = Router({ mergeParams: true });
+
+companySourcesRouter.use(requireAdmin);
 
 companySourcesRouter.post<{ companyId: string }>("/register", async (req, res) => {
   const { companyId } = req.params;

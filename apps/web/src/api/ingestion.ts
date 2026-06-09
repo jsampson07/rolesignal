@@ -6,6 +6,7 @@ import type {
 } from "../types/ingestion.js";
 
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL ?? "";
+const credentials: RequestCredentials = "include";
 
 export class IngestionRequestError extends Error {
   constructor(message: string) {
@@ -36,7 +37,7 @@ export async function fetchIngestionRuns(
   let response: Response;
 
   try {
-    response = await fetch(url);
+    response = await fetch(url, { credentials });
   } catch {
     throw new IngestionRequestError("Could not reach the API. Is the backend running?");
   }
@@ -57,7 +58,7 @@ export async function fetchIngestionRun(ingestionRunId: string): Promise<Ingesti
   let response: Response;
 
   try {
-    response = await fetch(url);
+    response = await fetch(url, { credentials });
   } catch {
     throw new IngestionRequestError("Could not reach the API. Is the backend running?");
   }
@@ -84,6 +85,7 @@ export async function enqueueIngestion(
     response = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      credentials,
       body: JSON.stringify({ triggeredBy }),
     });
   } catch {

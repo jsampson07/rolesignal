@@ -9,6 +9,12 @@ vi.mock("../../services/ingestion.service.js", () => ({
   },
 }));
 
+vi.mock("../../repositories/user.repository.js", () => ({
+  userRepository: {
+    findById: vi.fn(),
+  },
+}));
+
 vi.mock("../../services/ingestion-enqueue.service.js", () => ({
   ingestionEnqueueService: {
     enqueueCompanySourceIngestion: vi.fn(),
@@ -22,6 +28,12 @@ vi.mock("../../services/ingestion-enqueue.service.js", () => ({
 }));
 
 import { createApp } from "../../app.js";
+import {
+  adminRequest,
+  authCookie,
+  nonAdminUserId,
+  useAdminRouteTestEnv,
+} from "./admin-auth.helpers.js";
 import {
   IngestionFailedError,
   IngestionServiceError,
@@ -40,6 +52,8 @@ import type {
 } from "../../services/ingestion.service.js";
 
 const app = createApp();
+
+useAdminRouteTestEnv();
 
 const companySourceId = "src_abc";
 const ingestionRunId = "run_1";
@@ -143,7 +157,7 @@ describe("GET /ingestion/sources/:companySourceId/runs", () => {
       payload,
     );
 
-    const response = await request(app).get(
+    const response = await adminRequest(app).get(
       `/ingestion/sources/${companySourceId}/runs`,
     );
 
@@ -161,7 +175,7 @@ describe("GET /ingestion/sources/:companySourceId/runs", () => {
       payload,
     );
 
-    const response = await request(app).get(
+    const response = await adminRequest(app).get(
       `/ingestion/sources/${companySourceId}/runs`,
     );
 
@@ -175,7 +189,7 @@ describe("GET /ingestion/sources/:companySourceId/runs", () => {
       payload,
     );
 
-    const response = await request(app)
+    const response = await adminRequest(app)
       .get(`/ingestion/sources/${companySourceId}/runs`)
       .query({ limit: "5" });
 
@@ -194,7 +208,7 @@ describe("GET /ingestion/sources/:companySourceId/runs", () => {
       ),
     );
 
-    const response = await request(app).get(
+    const response = await adminRequest(app).get(
       `/ingestion/sources/${companySourceId}/runs`,
     );
 
@@ -210,7 +224,7 @@ describe("GET /ingestion/sources/:companySourceId/runs", () => {
       new Error("database unavailable"),
     );
 
-    const response = await request(app).get(
+    const response = await adminRequest(app).get(
       `/ingestion/sources/${companySourceId}/runs`,
     );
 
@@ -229,7 +243,7 @@ describe("GET /ingestion/runs/:ingestionRunId", () => {
     const payload = mockIngestionRunStatus();
     vi.mocked(ingestionService.getIngestionRunById).mockResolvedValue(payload);
 
-    const response = await request(app).get(`/ingestion/runs/${ingestionRunId}`);
+    const response = await adminRequest(app).get(`/ingestion/runs/${ingestionRunId}`);
 
     expect(response.status).toBe(200);
     expect(response.body).toEqual(JSON.parse(JSON.stringify(payload)));
@@ -244,7 +258,7 @@ describe("GET /ingestion/runs/:ingestionRunId", () => {
       ),
     );
 
-    const response = await request(app).get(`/ingestion/runs/${ingestionRunId}`);
+    const response = await adminRequest(app).get(`/ingestion/runs/${ingestionRunId}`);
 
     expect(response.status).toBe(404);
     expect(response.body).toEqual({
@@ -259,7 +273,7 @@ describe("GET /ingestion/runs/:ingestionRunId", () => {
       new Error("database unavailable"),
     );
 
-    const response = await request(app).get(`/ingestion/runs/${ingestionRunId}`);
+    const response = await adminRequest(app).get(`/ingestion/runs/${ingestionRunId}`);
 
     expect(response.status).toBe(500);
     expect(response.body).toEqual({ error: "Internal server error" });
@@ -284,7 +298,7 @@ describe("GET /ingestion/runs/:ingestionRunId", () => {
     });
     vi.mocked(ingestionService.getIngestionRunById).mockResolvedValue(payload);
 
-    const response = await request(app).get(`/ingestion/runs/${ingestionRunId}`);
+    const response = await adminRequest(app).get(`/ingestion/runs/${ingestionRunId}`);
 
     expect(response.status).toBe(200);
     expect(response.body).toEqual(JSON.parse(JSON.stringify(payload)));
@@ -307,7 +321,7 @@ describe("POST /ingestion/sources/:companySourceId/run", () => {
     const payload = mockIngestResult();
     vi.mocked(ingestionService.ingestCompanySource).mockResolvedValue(payload);
 
-    const response = await request(app).post(
+    const response = await adminRequest(app).post(
       `/ingestion/sources/${companySourceId}/run`,
     );
 
@@ -327,7 +341,7 @@ describe("POST /ingestion/sources/:companySourceId/run", () => {
       ),
     );
 
-    const response = await request(app).post(
+    const response = await adminRequest(app).post(
       `/ingestion/sources/${companySourceId}/run`,
     );
 
@@ -349,7 +363,7 @@ describe("POST /ingestion/sources/:companySourceId/run", () => {
       ),
     );
 
-    const response = await request(app).post(
+    const response = await adminRequest(app).post(
       `/ingestion/sources/${companySourceId}/run`,
     );
 
@@ -368,7 +382,7 @@ describe("POST /ingestion/sources/:companySourceId/run", () => {
       new IngestionFailedError("run_1", "Board not found"),
     );
 
-    const response = await request(app).post(
+    const response = await adminRequest(app).post(
       `/ingestion/sources/${companySourceId}/run`,
     );
 
@@ -389,7 +403,7 @@ describe("POST /ingestion/sources/:companySourceId/run", () => {
       new Error("database unavailable"),
     );
 
-    const response = await request(app).post(
+    const response = await adminRequest(app).post(
       `/ingestion/sources/${companySourceId}/run`,
     );
 
@@ -414,7 +428,7 @@ describe("POST /ingestion/sources/:companySourceId/enqueue", () => {
       payload,
     );
 
-    const response = await request(app).post(
+    const response = await adminRequest(app).post(
       `/ingestion/sources/${companySourceId}/enqueue`,
     );
 
@@ -432,7 +446,7 @@ describe("POST /ingestion/sources/:companySourceId/enqueue", () => {
       payload,
     );
 
-    const response = await request(app)
+    const response = await adminRequest(app)
       .post(`/ingestion/sources/${companySourceId}/enqueue`)
       .send({ triggeredBy: "custom-trigger" });
 
@@ -450,7 +464,7 @@ describe("POST /ingestion/sources/:companySourceId/enqueue", () => {
       payload,
     );
 
-    const response = await request(app)
+    const response = await adminRequest(app)
       .post(`/ingestion/sources/${companySourceId}/enqueue`)
       .send({ triggeredBy: 42 });
 
@@ -469,7 +483,7 @@ describe("POST /ingestion/sources/:companySourceId/enqueue", () => {
       ),
     );
 
-    const response = await request(app).post(
+    const response = await adminRequest(app).post(
       `/ingestion/sources/${companySourceId}/enqueue`,
     );
 
@@ -487,7 +501,7 @@ describe("POST /ingestion/sources/:companySourceId/enqueue", () => {
       ),
     );
 
-    const response = await request(app).post(
+    const response = await adminRequest(app).post(
       `/ingestion/sources/${companySourceId}/enqueue`,
     );
 
@@ -502,7 +516,7 @@ describe("POST /ingestion/sources/:companySourceId/enqueue", () => {
       new IngestionEnqueueUnavailableError("Ingestion queue is unavailable"),
     );
 
-    const response = await request(app).post(
+    const response = await adminRequest(app).post(
       `/ingestion/sources/${companySourceId}/enqueue`,
     );
 
@@ -518,12 +532,52 @@ describe("POST /ingestion/sources/:companySourceId/enqueue", () => {
       new Error("database unavailable"),
     );
 
-    const response = await request(app).post(
+    const response = await adminRequest(app).post(
       `/ingestion/sources/${companySourceId}/enqueue`,
     );
 
     expect(response.status).toBe(500);
     expect(response.body).toEqual({ error: "Internal server error" });
     errorSpy.mockRestore();
+  });
+});
+
+describe("ingestion admin authorization", () => {
+  beforeEach(() => {
+    vi.mocked(ingestionService.listIngestionRunsForCompanySource).mockReset();
+  });
+
+  it("returns 401 for unauthenticated requests", async () => {
+    const response = await request(app).get(
+      `/ingestion/sources/${companySourceId}/runs`,
+    );
+
+    expect(response.status).toBe(401);
+    expect(response.body).toEqual({ error: "Authentication required" });
+    expect(ingestionService.listIngestionRunsForCompanySource).not.toHaveBeenCalled();
+  });
+
+  it("returns 403 for authenticated non-admin requests", async () => {
+    const response = await request(app)
+      .get(`/ingestion/sources/${companySourceId}/runs`)
+      .set("Cookie", authCookie(nonAdminUserId));
+
+    expect(response.status).toBe(403);
+    expect(response.body).toEqual({ error: "Admin access required" });
+    expect(ingestionService.listIngestionRunsForCompanySource).not.toHaveBeenCalled();
+  });
+
+  it("allows admin requests to reach the route handler", async () => {
+    const payload = mockIngestionRunListResult({ runs: [] });
+    vi.mocked(ingestionService.listIngestionRunsForCompanySource).mockResolvedValue(
+      payload,
+    );
+
+    const response = await adminRequest(app).get(
+      `/ingestion/sources/${companySourceId}/runs`,
+    );
+
+    expect(response.status).toBe(200);
+    expect(ingestionService.listIngestionRunsForCompanySource).toHaveBeenCalled();
   });
 });

@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 
+import { isAdminEmail } from "../lib/admin.js";
 import { isValidEmail, normalizeEmail } from "../lib/email.js";
 import { hashPassword, verifyPassword } from "../lib/password.js";
 import { userRepository } from "../repositories/user.repository.js";
@@ -18,6 +19,7 @@ function toUserResponse(user: {
   return {
     id: user.id,
     email: user.email,
+    isAdmin: isAdminEmail(user.email),
     createdAt: user.createdAt,
     updatedAt: user.updatedAt,
   };

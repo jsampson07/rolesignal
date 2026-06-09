@@ -23,6 +23,7 @@ function mockUserResponse(overrides?: Partial<UserResponse>): UserResponse {
   return {
     id: "user_1",
     email: "user@example.com",
+    isAdmin: false,
     createdAt: now,
     updatedAt: now,
     ...overrides,

@@ -1,5 +1,6 @@
 import { NavLink, Route, Routes } from "react-router-dom";
 
+import { AdminRoute } from "./components/AdminRoute.js";
 import { AuthProvider, useAuth } from "./context/AuthContext.js";
 import { IngestionAdminPage } from "./pages/IngestionAdminPage.js";
 import { LoginPage } from "./pages/LoginPage.js";
@@ -23,14 +24,16 @@ function SiteNav() {
           >
             Search
           </NavLink>
-          <NavLink
-            className={({ isActive }) =>
-              isActive ? "site-nav__link site-nav__link--active" : "site-nav__link"
-            }
-            to="/admin/ingestion"
-          >
-            Ingestion admin
-          </NavLink>
+          {user?.isAdmin === true ? (
+            <NavLink
+              className={({ isActive }) =>
+                isActive ? "site-nav__link site-nav__link--active" : "site-nav__link"
+              }
+              to="/admin/ingestion"
+            >
+              Ingestion admin
+            </NavLink>
+          ) : null}
 
           <span className="site-nav__auth" aria-label="Account">
             {isLoading ? (
@@ -84,7 +87,14 @@ function AppRoutes() {
         <Route path="/" element={<SearchPage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
-        <Route path="/admin/ingestion" element={<IngestionAdminPage />} />
+        <Route
+          path="/admin/ingestion"
+          element={
+            <AdminRoute>
+              <IngestionAdminPage />
+            </AdminRoute>
+          }
+        />
       </Routes>
     </>
   );

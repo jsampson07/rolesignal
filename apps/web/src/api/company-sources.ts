@@ -8,6 +8,7 @@ import type {
 } from "../types/company-source.js";
 
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL ?? "";
+const credentials: RequestCredentials = "include";
 
 export class CompanySourcesRequestError extends Error {
   constructor(message: string) {
@@ -34,7 +35,7 @@ export async function fetchCompanySources(companyId: string): Promise<CompanySou
   let response: Response;
 
   try {
-    response = await fetch(url);
+    response = await fetch(url, { credentials });
   } catch {
     throw new CompanySourcesRequestError("Could not reach the API. Is the backend running?");
   }
@@ -62,6 +63,7 @@ export async function updateCompanySource(
     response = await fetch(url, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
+      credentials,
       body: JSON.stringify(body),
     });
   } catch {
@@ -90,6 +92,7 @@ export async function registerCompanySource(
     response = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      credentials,
       body: JSON.stringify(body),
     });
   } catch {
