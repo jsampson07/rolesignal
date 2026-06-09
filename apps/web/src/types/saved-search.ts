@@ -23,6 +23,16 @@ export type CreateSavedSearchResponse = {
   savedSearch: SavedSearch;
 };
 
+export type UpdateSavedSearchRequest = {
+  name?: string | null;
+  query?: string;
+  companySlugs?: string[];
+};
+
+export type UpdateSavedSearchResponse = {
+  savedSearch: SavedSearch;
+};
+
 export type SavedSearchErrorResponse = {
   error: string;
 };
@@ -67,7 +77,12 @@ export type SavedSearchCheckSummary = {
   matchCount: number;
 };
 
+export type SavedSearchRunCriteria = {
+  query: string;
+  companySlugs: string[];
+};
+
 export type SavedSearchCheckStatusState =
   | { kind: "never_checked" }
-  | { kind: "summary"; summary: SavedSearchCheckSummary }
+  | { kind: "summary"; summary: SavedSearchCheckSummary; latestRunCriteria: SavedSearchRunCriteria }
   | { kind: "unavailable" };

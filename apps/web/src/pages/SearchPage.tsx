@@ -8,6 +8,7 @@ import {
   fetchSavedSearches,
   listSavedSearchRuns,
   SavedSearchesRequestError,
+  updateSavedSearch,
 } from "../api/saved-searches.js";
 import { SearchRequestError, searchJobs } from "../api/search.js";
 import { CompanySelector } from "../components/CompanySelector.js";
@@ -16,12 +17,16 @@ import { SavedSearchesPanel } from "../components/SavedSearchesPanel.js";
 import { SaveSearchForm } from "../components/SaveSearchForm.js";
 import { SearchResultCard } from "../components/SearchResultCard.js";
 import { useAuth } from "../context/AuthContext.js";
-import type { SavedSearch, SavedSearchCheckStatusState } from "../types/saved-search.js";
+import type {
+  SavedSearch,
+  SavedSearchCheckStatusState,
+  UpdateSavedSearchRequest,
+} from "../types/saved-search.js";
 import type { CompanyResponse, SearchResponse, SearchResultItem } from "../types/search.js";
 import type { CheckedSearchResultsSummary } from "../utils/savedSearchDisplay.js";
 import {
   buildCheckedSearchSummary,
-  savedSearchCheckSummaryFromLatestRun,
+  savedSearchCheckStatusFromLatestRun,
   savedSearchScopeLabel,
   savedSearchTitle,
 } from "../utils/savedSearchDisplay.js";
@@ -80,6 +85,11 @@ export function SearchPage() {
   const [saveSearchErrorMessage, setSaveSearchErrorMessage] = useState<string | null>(null);
   const [deletingSavedSearchId, setDeletingSavedSearchId] = useState<string | null>(null);
   const [checkingSavedSearchId, setCheckingSavedSearchId] = useState<string | null>(null);
+  const [editingSavedSearchId, setEditingSavedSearchId] = useState<string | null>(null);
+  const [savingSavedSearchId, setSavingSavedSearchId] = useState<string | null>(null);
+  const [editSavedSearchErrorMessage, setEditSavedSearchErrorMessage] = useState<string | null>(
+    null,
+  );
   const [checkStatuses, setCheckStatuses] = useState<
     Record<string, SavedSearchCheckStatusState | undefined>
   >({});
@@ -103,6 +113,9 @@ export function SearchPage() {
     setSaveSearchErrorMessage(null);
     setDeletingSavedSearchId(null);
     setCheckingSavedSearchId(null);
+    setEditingSavedSearchId(null);
+    setSavingSavedSearchId(null);
+    setEditSavedSearchErrorMessage(null);
     setIsLoadingSavedSearches(false);
     clearCheckedMatchContext();
   }, [clearCheckedMatchContext]);
@@ -112,11 +125,7 @@ export function SearchPage() {
       searches.map(async (savedSearch) => {
         try {
           const response = await listSavedSearchRuns(savedSearch.id);
-          const summary = savedSearchCheckSummaryFromLatestRun(response.runs[0]);
-          const status: SavedSearchCheckStatusState =
-            summary === null
-              ? { kind: "never_checked" }
-              : { kind: "summary", summary };
+          const status = savedSearchCheckStatusFromLatestRun(response.runs[0]);
 
           return { id: savedSearch.id, status };
         } catch {
@@ -313,13 +322,10 @@ export function SearchPage() {
       setCheckedSavedSearchId(savedSearch.id);
       setCheckedNewMatchCount(response.run.newMatchCount);
 
-      const summary = savedSearchCheckSummaryFromLatestRun(response.run);
-      if (summary !== null) {
-        setCheckStatuses((current) => ({
-          ...current,
-          [savedSearch.id]: { kind: "summary", summary },
-        }));
-      }
+      setCheckStatuses((current) => ({
+        ...current,
+        [savedSearch.id]: savedSearchCheckStatusFromLatestRun(response.run),
+      }));
 
       setSavedSearchesSuccessMessage(
         buildCheckSuccessMessage(response.run.newMatchCount, response.run.matchCount),
@@ -334,6 +340,56 @@ export function SearchPage() {
       }
     } finally {
       setCheckingSavedSearchId(null);
+    }
+  };
+
+  const handleEditSavedSearch = (savedSearch: SavedSearch) => {
+    setEditingSavedSearchId(savedSearch.id);
+    setEditSavedSearchErrorMessage(null);
+    setSavedSearchesSuccessMessage(null);
+  };
+
+  const handleCancelEditSavedSearch = () => {
+    setEditingSavedSearchId(null);
+    setEditSavedSearchErrorMessage(null);
+    setSavingSavedSearchId(null);
+  };
+
+  const replaceSavedSearchInList = (updated: SavedSearch) => {
+    setSavedSearches((current) =>
+      current.map((entry) => (entry.id === updated.id ? updated : entry)),
+    );
+  };
+
+  const handleSaveSavedSearchEdit = async (
+    savedSearch: SavedSearch,
+    payload: UpdateSavedSearchRequest,
+    criteriaChanged: boolean,
+  ) => {
+    setSavingSavedSearchId(savedSearch.id);
+    setEditSavedSearchErrorMessage(null);
+    setSavedSearchesErrorMessage(null);
+    setSavedSearchesSuccessMessage(null);
+
+    try {
+      const response = await updateSavedSearch(savedSearch.id, payload);
+
+      replaceSavedSearchInList(response.savedSearch);
+
+      if (criteriaChanged && checkedSavedSearchId === savedSearch.id) {
+        clearCheckedMatchContext();
+      }
+
+      setSavedSearchesSuccessMessage("Saved search updated.");
+      handleCancelEditSavedSearch();
+    } catch (error) {
+      if (error instanceof SavedSearchesRequestError) {
+        setEditSavedSearchErrorMessage(error.message);
+      } else {
+        setEditSavedSearchErrorMessage("Something went wrong while updating the saved search.");
+      }
+    } finally {
+      setSavingSavedSearchId(null);
     }
   };
 
@@ -353,6 +409,10 @@ export function SearchPage() {
 
       if (checkedSavedSearchId === savedSearch.id) {
         clearCheckedMatchContext();
+      }
+
+      if (editingSavedSearchId === savedSearch.id) {
+        handleCancelEditSavedSearch();
       }
 
       setSavedSearchesSuccessMessage("Saved search deleted.");
@@ -487,11 +547,17 @@ export function SearchPage() {
         successMessage={savedSearchesSuccessMessage}
         deletingId={deletingSavedSearchId}
         checkingId={checkingSavedSearchId}
+        editingId={editingSavedSearchId}
+        savingId={savingSavedSearchId}
+        editErrorMessage={editSavedSearchErrorMessage}
         checkStatuses={checkStatuses}
         activeQuery={query}
         activeCompanySlugs={selectedCompanySlugs}
         onApply={handleApplySavedSearch}
         onCheck={handleCheckForNewMatches}
+        onEdit={handleEditSavedSearch}
+        onCancelEdit={handleCancelEditSavedSearch}
+        onSaveEdit={handleSaveSavedSearchEdit}
         onDelete={handleDeleteSavedSearch}
       />
 

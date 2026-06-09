@@ -2,7 +2,9 @@ import type {
   SavedSearch,
   SavedSearchCheckStatusState,
   SavedSearchCheckSummary,
+  SavedSearchRunCriteria,
   SavedSearchRunSummary,
+  UpdateSavedSearchRequest,
 } from "../types/saved-search.js";
 import type { CompanyResponse } from "../types/search.js";
 
@@ -60,6 +62,110 @@ export function savedSearchMatchesFormState(
 
   const selected = new Set(selectedCompanySlugs);
   return savedSearch.companySlugs.every((slug) => selected.has(slug));
+}
+
+export function savedSearchCriteriaMatch(
+  left: Pick<SavedSearch, "query" | "companySlugs">,
+  right: Pick<SavedSearch, "query" | "companySlugs"> | SavedSearchRunCriteria,
+): boolean {
+  return savedSearchMatchesFormState(left, right.query, right.companySlugs);
+}
+
+export function savedSearchNameChanged(
+  currentName: string | null,
+  editedName: string,
+): boolean {
+  const resolvedCurrent = currentName?.trim() ?? null;
+  const resolvedEdited = editedName.trim().length > 0 ? editedName.trim() : null;
+
+  return resolvedEdited !== resolvedCurrent;
+}
+
+export type SavedSearchEditDraft = {
+  name: string;
+  query: string;
+  companySlugs: string[];
+};
+
+export type SavedSearchEditPatchResult =
+  | { kind: "no_changes" }
+  | { kind: "invalid"; reason: "empty_query" }
+  | {
+      kind: "patch";
+      payload: UpdateSavedSearchRequest;
+      nameChanged: boolean;
+      criteriaChanged: boolean;
+    };
+
+export function buildSavedSearchEditPatch(
+  savedSearch: Pick<SavedSearch, "name" | "query" | "companySlugs">,
+  draft: SavedSearchEditDraft,
+): SavedSearchEditPatchResult {
+  const nameChanged = savedSearchNameChanged(savedSearch.name, draft.name);
+  const criteriaChanged = !savedSearchMatchesFormState(
+    savedSearch,
+    draft.query,
+    draft.companySlugs,
+  );
+
+  if (!nameChanged && !criteriaChanged) {
+    return { kind: "no_changes" };
+  }
+
+  if (criteriaChanged && draft.query.trim().length === 0) {
+    return { kind: "invalid", reason: "empty_query" };
+  }
+
+  const payload: UpdateSavedSearchRequest = {};
+
+  if (nameChanged) {
+    payload.name = draft.name.trim().length > 0 ? draft.name.trim() : null;
+  }
+
+  if (criteriaChanged) {
+    payload.query = draft.query.trim();
+    payload.companySlugs = draft.companySlugs;
+  }
+
+  return {
+    kind: "patch",
+    payload,
+    nameChanged,
+    criteriaChanged,
+  };
+}
+
+export function canSaveSavedSearchEdit(result: SavedSearchEditPatchResult): boolean {
+  return result.kind === "patch";
+}
+
+export function savedSearchCheckStatusFromLatestRun(
+  latestRun: SavedSearchRunSummary | undefined,
+): SavedSearchCheckStatusState {
+  const summary = savedSearchCheckSummaryFromLatestRun(latestRun);
+  if (summary === null || latestRun === undefined) {
+    return { kind: "never_checked" };
+  }
+
+  return {
+    kind: "summary",
+    summary,
+    latestRunCriteria: {
+      query: latestRun.query,
+      companySlugs: latestRun.companySlugs,
+    },
+  };
+}
+
+export function isSavedSearchCheckCriteriaStale(
+  savedSearch: Pick<SavedSearch, "query" | "companySlugs">,
+  status: SavedSearchCheckStatusState | undefined,
+): boolean {
+  if (status?.kind !== "summary") {
+    return false;
+  }
+
+  return !savedSearchCriteriaMatch(savedSearch, status.latestRunCriteria);
 }
 
 export function resolveSavedSearchCheckTimestamp(run: SavedSearchRunSummary): string {
@@ -122,17 +228,22 @@ export type SavedSearchCheckStatusParts = {
   lastChecked: string | null;
   newMatchBadge: string | null;
   totalMatches: string | null;
+  criteriaFreshnessNote: string | null;
   unavailable: boolean;
 };
 
+export const SAVED_SEARCH_CRITERIA_STALE_NOTE = "Updated since last check";
+
 export function getSavedSearchCheckStatusParts(
   status: SavedSearchCheckStatusState | undefined,
+  savedSearch?: Pick<SavedSearch, "query" | "companySlugs">,
 ): SavedSearchCheckStatusParts {
   if (status === undefined) {
     return {
       lastChecked: null,
       newMatchBadge: null,
       totalMatches: null,
+      criteriaFreshnessNote: null,
       unavailable: false,
     };
   }
@@ -142,6 +253,7 @@ export function getSavedSearchCheckStatusParts(
       lastChecked: "Never checked",
       newMatchBadge: null,
       totalMatches: null,
+      criteriaFreshnessNote: null,
       unavailable: false,
     };
   }
@@ -151,7 +263,18 @@ export function getSavedSearchCheckStatusParts(
       lastChecked: "Check status unavailable",
       newMatchBadge: null,
       totalMatches: null,
+      criteriaFreshnessNote: null,
       unavailable: true,
+    };
+  }
+
+  if (savedSearch !== undefined && isSavedSearchCheckCriteriaStale(savedSearch, status)) {
+    return {
+      lastChecked: null,
+      newMatchBadge: null,
+      totalMatches: null,
+      criteriaFreshnessNote: SAVED_SEARCH_CRITERIA_STALE_NOTE,
+      unavailable: false,
     };
   }
 
@@ -162,6 +285,7 @@ export function getSavedSearchCheckStatusParts(
         ? formatNewMatchLabel(status.summary.newMatchCount)
         : null,
     totalMatches: formatTotalMatchLabel(status.summary.matchCount),
+    criteriaFreshnessNote: null,
     unavailable: false,
   };
 }
