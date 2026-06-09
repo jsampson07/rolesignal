@@ -4,16 +4,23 @@ import type { SavedSearch, SavedSearchRunSummary } from "../../types/saved-searc
 import type { CompanyResponse } from "../../types/search.js";
 import {
   buildCheckedSearchSummary,
+  buildSavedSearchEditPatch,
+  canSaveSavedSearchEdit,
   formatLastCheckedLabel,
   formatNewMatchLabel,
   formatSavedSearchCheckStatus,
   formatTotalMatchLabel,
   getSavedSearchCheckStatusParts,
+  isSavedSearchCheckCriteriaStale,
   resolveSavedSearchCheckTimestamp,
+  savedSearchCheckStatusFromLatestRun,
   savedSearchCheckSummaryFromLatestRun,
+  savedSearchCriteriaMatch,
   savedSearchMatchesFormState,
+  savedSearchNameChanged,
   savedSearchScopeLabel,
   savedSearchTitle,
+  SAVED_SEARCH_CRITERIA_STALE_NOTE,
 } from "../savedSearchDisplay.js";
 
 const companies: CompanyResponse[] = [
@@ -98,6 +105,135 @@ describe("savedSearchDisplay", () => {
     });
   });
 
+  describe("savedSearchCriteriaMatch", () => {
+    it("matches when query and company slugs align", () => {
+      expect(
+        savedSearchCriteriaMatch(
+          { query: "software engineer", companySlugs: ["acme"] },
+          { query: "software engineer", companySlugs: ["acme"] },
+        ),
+      ).toBe(true);
+    });
+
+    it("does not match when the query differs", () => {
+      expect(
+        savedSearchCriteriaMatch(
+          { query: "software engineer", companySlugs: [] },
+          { query: "data engineer", companySlugs: [] },
+        ),
+      ).toBe(false);
+    });
+  });
+
+  describe("buildSavedSearchEditPatch", () => {
+    it("returns no_changes when nothing changed", () => {
+      expect(
+        buildSavedSearchEditPatch(baseSavedSearch, {
+          name: "",
+          query: "entry level software engineer",
+          companySlugs: [],
+        }),
+      ).toEqual({ kind: "no_changes" });
+    });
+
+    it("returns a name-only patch", () => {
+      expect(
+        buildSavedSearchEditPatch(baseSavedSearch, {
+          name: "Entry SWE",
+          query: "entry level software engineer",
+          companySlugs: [],
+        }),
+      ).toEqual({
+        kind: "patch",
+        payload: { name: "Entry SWE" },
+        nameChanged: true,
+        criteriaChanged: false,
+      });
+    });
+
+    it("returns a criteria-only patch with trimmed query", () => {
+      expect(
+        buildSavedSearchEditPatch(baseSavedSearch, {
+          name: "",
+          query: " backend engineer ",
+          companySlugs: ["acme"],
+        }),
+      ).toEqual({
+        kind: "patch",
+        payload: { query: "backend engineer", companySlugs: ["acme"] },
+        nameChanged: false,
+        criteriaChanged: true,
+      });
+    });
+
+    it("returns a combined patch when name and criteria changed", () => {
+      expect(
+        buildSavedSearchEditPatch(baseSavedSearch, {
+          name: "Backend SWE",
+          query: "backend engineer",
+          companySlugs: ["globex"],
+        }),
+      ).toEqual({
+        kind: "patch",
+        payload: {
+          name: "Backend SWE",
+          query: "backend engineer",
+          companySlugs: ["globex"],
+        },
+        nameChanged: true,
+        criteriaChanged: true,
+      });
+    });
+
+    it("treats company slug order as unchanged", () => {
+      expect(
+        buildSavedSearchEditPatch(
+          { ...baseSavedSearch, companySlugs: ["acme", "globex"] },
+          {
+            name: "",
+            query: "entry level software engineer",
+            companySlugs: ["globex", "acme"],
+          },
+        ),
+      ).toEqual({ kind: "no_changes" });
+    });
+
+    it("returns invalid when criteria changed but query is blank", () => {
+      expect(
+        buildSavedSearchEditPatch(baseSavedSearch, {
+          name: "",
+          query: "   ",
+          companySlugs: ["acme"],
+        }),
+      ).toEqual({ kind: "invalid", reason: "empty_query" });
+    });
+
+    it("returns invalid when the query is cleared even if the name changed", () => {
+      const result = buildSavedSearchEditPatch(baseSavedSearch, {
+        name: "Entry SWE",
+        query: "   ",
+        companySlugs: [],
+      });
+
+      expect(result).toEqual({ kind: "invalid", reason: "empty_query" });
+      expect(canSaveSavedSearchEdit(result)).toBe(false);
+    });
+  });
+
+  describe("savedSearchNameChanged", () => {
+    it("detects a rename", () => {
+      expect(savedSearchNameChanged("Entry SWE", "New Grad Backend SWE")).toBe(true);
+    });
+
+    it("treats blank input as clearing the name", () => {
+      expect(savedSearchNameChanged("Entry SWE", "   ")).toBe(true);
+    });
+
+    it("returns false when the trimmed name is unchanged", () => {
+      expect(savedSearchNameChanged("Entry SWE", " Entry SWE ")).toBe(false);
+    });
+  });
+
   describe("savedSearchMatchesFormState", () => {
     it("matches when query and slugs align", () => {
       expect(
@@ -142,6 +278,44 @@ describe("savedSearchDisplay", () => {
           finishedAt: null,
         }),
       ).toBe("2026-06-08T10:00:00.000Z");
+    });
+  });
+
+  describe("savedSearchCheckStatusFromLatestRun", () => {
+    it("returns never_checked when there is no latest run", () => {
+      expect(savedSearchCheckStatusFromLatestRun(undefined)).toEqual({ kind: "never_checked" });
+    });
+
+    it("includes the latest run criteria snapshot", () => {
+      expect(savedSearchCheckStatusFromLatestRun(baseRun)).toEqual({
+        kind: "summary",
+        summary: {
+          lastCheckedAt: "2026-06-08T10:00:01.000Z",
+          newMatchCount: 3,
+          matchCount: 12,
+        },
+        latestRunCriteria: {
+          query: "entry level software engineer",
+          companySlugs: [],
+        },
+      });
+    });
+  });
+
+  describe("isSavedSearchCheckCriteriaStale", () => {
+    it("returns false when the saved search still matches the latest run criteria", () => {
+      expect(
+        isSavedSearchCheckCriteriaStale(baseSavedSearch, savedSearchCheckStatusFromLatestRun(baseRun)),
+      ).toBe(false);
+    });
+
+    it("returns true when the saved search criteria diverged from the latest run", () => {
+      expect(
+        isSavedSearchCheckCriteriaStale(
+          { ...baseSavedSearch, query: "backend engineer" },
+          savedSearchCheckStatusFromLatestRun(baseRun),
+        ),
+      ).toBe(true);
     });
   });
 
@@ -209,6 +383,7 @@ describe("savedSearchDisplay", () => {
         lastChecked: "Never checked",
         newMatchBadge: null,
         totalMatches: null,
+        criteriaFreshnessNote: null,
         unavailable: false,
       });
     });
@@ -218,42 +393,85 @@ describe("savedSearchDisplay", () => {
         lastChecked: "Check status unavailable",
         newMatchBadge: null,
         totalMatches: null,
+        criteriaFreshnessNote: null,
         unavailable: true,
       });
     });
 
     it("splits summary into scannable parts", () => {
       expect(
-        getSavedSearchCheckStatusParts({
-          kind: "summary",
-          summary: {
-            lastCheckedAt: "2026-06-08T10:00:01.000Z",
-            newMatchCount: 3,
-            matchCount: 12,
+        getSavedSearchCheckStatusParts(
+          {
+            kind: "summary",
+            summary: {
+              lastCheckedAt: "2026-06-08T10:00:01.000Z",
+              newMatchCount: 3,
+              matchCount: 12,
+            },
+            latestRunCriteria: {
+              query: "entry level software engineer",
+              companySlugs: [],
+            },
           },
-        }),
+          baseSavedSearch,
+        ),
       ).toEqual({
         lastChecked: "Last checked today",
         newMatchBadge: "3 new matches",
         totalMatches: "12 matches total",
+        criteriaFreshnessNote: null,
         unavailable: false,
       });
     });
 
     it("omits the new-match badge when there are no new matches", () => {
       expect(
-        getSavedSearchCheckStatusParts({
-          kind: "summary",
-          summary: {
-            lastCheckedAt: "2026-06-08T10:00:01.000Z",
-            newMatchCount: 0,
-            matchCount: 4,
+        getSavedSearchCheckStatusParts(
+          {
+            kind: "summary",
+            summary: {
+              lastCheckedAt: "2026-06-08T10:00:01.000Z",
+              newMatchCount: 0,
+              matchCount: 4,
+            },
+            latestRunCriteria: {
+              query: "entry level software engineer",
+              companySlugs: [],
+            },
           },
-        }),
+          baseSavedSearch,
+        ),
       ).toEqual({
         lastChecked: "Last checked today",
         newMatchBadge: null,
         totalMatches: "4 matches total",
+        criteriaFreshnessNote: null,
+        unavailable: false,
+      });
+    });
+
+    it("shows a stale criteria note instead of stale new-match badges", () => {
+      expect(
+        getSavedSearchCheckStatusParts(
+          {
+            kind: "summary",
+            summary: {
+              lastCheckedAt: "2026-06-08T10:00:01.000Z",
+              newMatchCount: 3,
+              matchCount: 12,
+            },
+            latestRunCriteria: {
+              query: "entry level software engineer",
+              companySlugs: [],
+            },
+          },
+          { ...baseSavedSearch, query: "backend engineer" },
+        ),
+      ).toEqual({
+        lastChecked: null,
+        newMatchBadge: null,
+        totalMatches: null,
+        criteriaFreshnessNote: SAVED_SEARCH_CRITERIA_STALE_NOTE,
         unavailable: false,
       });
     });
@@ -280,6 +498,10 @@ describe("savedSearchDisplay", () => {
             lastCheckedAt: "2026-06-08T10:00:01.000Z",
             newMatchCount: 3,
             matchCount: 12,
+          },
+          latestRunCriteria: {
+            query: "entry level software engineer",
+            companySlugs: [],
           },
         }),
       ).toBe("Last checked today · 3 new matches · 12 matches total");

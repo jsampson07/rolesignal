@@ -1,6 +1,10 @@
 import { Link } from "react-router-dom";
 
-import type { SavedSearch, SavedSearchCheckStatusState } from "../types/saved-search.js";
+import type {
+  SavedSearch,
+  SavedSearchCheckStatusState,
+  UpdateSavedSearchRequest,
+} from "../types/saved-search.js";
 import type { CompanyResponse } from "../types/search.js";
 import {
   getSavedSearchCheckStatusParts,
@@ -8,6 +12,7 @@ import {
   savedSearchScopeLabel,
   savedSearchTitle,
 } from "../utils/savedSearchDisplay.js";
+import { EditSavedSearchForm } from "./EditSavedSearchForm.js";
 
 type SavedSearchesPanelProps = {
   isAuthenticated: boolean;
@@ -18,11 +23,21 @@ type SavedSearchesPanelProps = {
   successMessage: string | null;
   deletingId: string | null;
   checkingId: string | null;
+  editingId: string | null;
+  savingId: string | null;
+  editErrorMessage: string | null;
   checkStatuses: Record<string, SavedSearchCheckStatusState | undefined>;
   activeQuery: string;
   activeCompanySlugs: string[];
   onApply: (savedSearch: SavedSearch) => void;
   onCheck: (savedSearch: SavedSearch) => void;
+  onEdit: (savedSearch: SavedSearch) => void;
+  onCancelEdit: () => void;
+  onSaveEdit: (
+    savedSearch: SavedSearch,
+    payload: UpdateSavedSearchRequest,
+    criteriaChanged: boolean,
+  ) => void;
   onDelete: (savedSearch: SavedSearch) => void;
 };
 
@@ -35,11 +50,17 @@ export function SavedSearchesPanel({
   successMessage,
   deletingId,
   checkingId,
+  editingId,
+  savingId,
+  editErrorMessage,
   checkStatuses,
   activeQuery,
   activeCompanySlugs,
   onApply,
   onCheck,
+  onEdit,
+  onCancelEdit,
+  onSaveEdit,
   onDelete,
 }: SavedSearchesPanelProps) {
   return (
@@ -100,14 +121,20 @@ export function SavedSearchesPanel({
             );
             const isDeleting = deletingId === savedSearch.id;
             const isChecking = checkingId === savedSearch.id;
-            const isRowBusy = isDeleting || isChecking;
+            const isEditing = editingId === savedSearch.id;
+            const isSavingEdit = savingId === savedSearch.id;
+            const isRowBusy = isDeleting || isChecking || isSavingEdit;
             const title = savedSearchTitle(savedSearch);
             const scopeLabel = savedSearchScopeLabel(savedSearch.companySlugs, companies);
             const showQueryLine = savedSearch.name !== null;
-            const statusParts = getSavedSearchCheckStatusParts(checkStatuses[savedSearch.id]);
+            const statusParts = getSavedSearchCheckStatusParts(
+              checkStatuses[savedSearch.id],
+              savedSearch,
+            );
 
             return (
               <li key={savedSearch.id} className="saved-searches__item">
+                <div className="saved-searches__row">
                 <button
                   className={
                     isActive
@@ -129,27 +156,38 @@ export function SavedSearchesPanel({
                       <span className="saved-searches__query">{savedSearch.query}</span>
                     ) : null}
                     <span className="saved-searches__scope">{scopeLabel}</span>
-                    {statusParts.lastChecked ? (
+                    {statusParts.criteriaFreshnessNote ||
+                    statusParts.lastChecked ||
+                    statusParts.newMatchBadge ||
+                    statusParts.totalMatches ? (
                       <span className="saved-searches__status-row">
-                        <span
-                          className={
-                            statusParts.unavailable
-                              ? "saved-searches__status saved-searches__status--unavailable"
-                              : "saved-searches__status"
-                          }
-                        >
-                          {statusParts.lastChecked}
-                        </span>
-                        {statusParts.newMatchBadge ? (
-                          <span className="saved-searches__status-badge">
-                            {statusParts.newMatchBadge}
+                        {statusParts.criteriaFreshnessNote ? (
+                          <span className="saved-searches__status saved-searches__status--stale">
+                            {statusParts.criteriaFreshnessNote}
                           </span>
-                        ) : null}
-                        {statusParts.totalMatches ? (
-                          <span className="saved-searches__status-total">
-                            {statusParts.totalMatches}
-                          </span>
-                        ) : null}
+                        ) : (
+                          <>
+                            <span
+                              className={
+                                statusParts.unavailable
+                                  ? "saved-searches__status saved-searches__status--unavailable"
+                                  : "saved-searches__status"
+                              }
+                            >
+                              {statusParts.lastChecked}
+                            </span>
+                            {statusParts.newMatchBadge ? (
+                              <span className="saved-searches__status-badge">
+                                {statusParts.newMatchBadge}
+                              </span>
+                            ) : null}
+                            {statusParts.totalMatches ? (
+                              <span className="saved-searches__status-total">
+                                {statusParts.totalMatches}
+                              </span>
+                            ) : null}
+                          </>
+                        )}
                       </span>
                     ) : null}
                   </span>
@@ -164,9 +202,27 @@ export function SavedSearchesPanel({
                       event.stopPropagation();
                       onCheck(savedSearch);
                     }}
-                    disabled={isRowBusy}
+                    disabled={isRowBusy || isEditing}
                   >
                     {isChecking ? "Checking…" : "Check for new matches"}
+                  </button>
+
+                  <button
+                    className="saved-searches__edit"
+                    type="button"
+                    aria-label={`Edit saved search ${title}`}
+                    aria-expanded={isEditing}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      if (isEditing) {
+                        onCancelEdit();
+                      } else {
+                        onEdit(savedSearch);
+                      }
+                    }}
+                    disabled={isRowBusy && !isEditing}
+                  >
+                    {isEditing ? "Close" : "Edit"}
                   </button>
 
                   <button
@@ -177,11 +233,27 @@ export function SavedSearchesPanel({
                       event.stopPropagation();
                       onDelete(savedSearch);
                     }}
-                    disabled={isRowBusy}
+                    disabled={isRowBusy || isEditing}
                   >
                     {isDeleting ? "Deleting…" : "Delete"}
                   </button>
                 </div>
+                </div>
+
+                {isEditing ? (
+                  <EditSavedSearchForm
+                    key={savedSearch.id}
+                    savedSearch={savedSearch}
+                    companies={companies}
+                    checkStatus={checkStatuses[savedSearch.id]}
+                    isSaving={isSavingEdit}
+                    errorMessage={editErrorMessage}
+                    onSave={(payload, criteriaChanged) =>
+                      onSaveEdit(savedSearch, payload, criteriaChanged)
+                    }
+                    onCancel={onCancelEdit}
+                  />
+                ) : null}
               </li>
             );
           })}

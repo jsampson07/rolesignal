@@ -5,6 +5,8 @@ import type {
   ListSavedSearchRunsResponse,
   SavedSearchErrorResponse,
   SavedSearchesResponse,
+  UpdateSavedSearchRequest,
+  UpdateSavedSearchResponse,
 } from "../types/saved-search.js";
 
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL ?? "";
@@ -159,6 +161,63 @@ export async function createSavedSearchRun(
   return parseJsonResponse<CreateSavedSearchRunResponse>(
     response,
     "Unexpected response while checking saved search for new matches.",
+  );
+}
+
+export async function updateSavedSearch(
+  id: string,
+  body: UpdateSavedSearchRequest,
+): Promise<UpdateSavedSearchResponse> {
+  const payload: UpdateSavedSearchRequest = {};
+
+  if ("name" in body) {
+    const trimmedName = body.name?.trim() ?? "";
+    payload.name = trimmedName.length > 0 ? trimmedName : null;
+  }
+
+  if (body.query !== undefined) {
+    const trimmedQuery = body.query.trim();
+    if (trimmedQuery.length === 0) {
+      throw new SavedSearchesRequestError("Saved search query is required.");
+    }
+    payload.query = trimmedQuery;
+  }
+
+  if (body.companySlugs !== undefined) {
+    payload.companySlugs = body.companySlugs;
+  }
+
+  if (Object.keys(payload).length === 0) {
+    throw new SavedSearchesRequestError(
+      "At least one of name, query, or company filters must be provided.",
+    );
+  }
+
+  const url = `${apiBaseUrl}/saved-searches/${encodeURIComponent(id)}`;
+  let response: Response;
+
+  try {
+    response = await fetch(url, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      credentials,
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    throw new SavedSearchesRequestError("Could not reach the API. Is the backend running?");
+  }
+
+  if (!response.ok) {
+    const message = await readErrorMessage(
+      response,
+      `Failed to update saved search (${response.status}).`,
+    );
+    throw new SavedSearchesRequestError(message);
+  }
+
+  return parseJsonResponse<UpdateSavedSearchResponse>(
+    response,
+    "Unexpected response while updating the saved search.",
   );
 }
 
