@@ -1,16 +1,18 @@
 # RoleSignal
 
-RoleSignal is a company-focused job intelligence platform. It helps job seekers find relevant roles at target companies even when career pages use inconsistent titles and weak filters.
+RoleSignal is a company-targeted job intelligence platform and role-matching engine. It helps job seekers find relevant roles at target companies even when career pages use inconsistent titles and weak filters.
 
 This repository is a TypeScript monorepo with a React frontend, Express API, PostgreSQL database, BullMQ worker, and a deterministic search engine that ranks jobs against role intent and explains each result.
 
 **What works today:**
 
-- **Search and ranking** — Deterministic role-family and seniority intent, optional company-targeted filtering, experience-aware entry/new-grad matching, compact result cards, and a job detail drawer with match explanations and experience fields.
-- **Saved searches** — Global CRUD (no auth), apply vs **Check for new matches**, persisted `SavedSearchRun` / `SavedSearchMatch` rows, and **New match** badges from `newMatchJobIds`.
-- **Company and source management** — Company CRUD; register **Greenhouse, Lever, and Ashby** sources; enable/disable sources via REST API and ingestion admin UI.
-- **ATS ingestion** — Multi-provider connectors fetch live postings, store raw payloads, normalize jobs (including experience requirements), upsert idempotently, and record ingestion runs with connector errors.
-- **Ingestion admin UI** — `/admin/ingestion` for source registration, source management, ingestion enqueue, and run history.
+- **Search and ranking** — Deterministic role-family and seniority intent, optional company-targeted filtering, experience-aware entry/new-grad matching, compact result cards, and a job detail drawer with match explanations and experience fields. Public search works without signing in.
+- **Auth and user accounts** — Register, login, logout, and `GET /auth/me` with JWT-backed httpOnly cookie sessions (`rolesignal_session`). Frontend `AuthContext` drives nav auth state.
+- **Per-user saved searches** — Authenticated users can save, apply, check, edit, and delete their own saved searches. Cross-user access returns `404`. Responses do not expose `userId`.
+- **Saved-search checking and editing** — Apply vs **Check for new matches**, persisted `SavedSearchRun` / `SavedSearchMatch` rows, **New match** badges from `newMatchJobIds`, and inline edit for name, role query, and target companies. Criteria freshness shows **Updated since last check** when criteria changed since the latest check; checking again clears the warning.
+- **Company and source management** — `GET /companies` is public for search/company filtering. Company create, ATS source register/list/update, and ingestion endpoints require an authenticated admin (`ADMIN_EMAILS` allowlist).
+- **ATS ingestion** — **Greenhouse, Lever, and Ashby** connectors fetch live postings, store raw payloads, normalize jobs (including experience requirements), upsert idempotently, and record ingestion runs with connector errors.
+- **Admin-gated ingestion UI** — `/admin/ingestion` for admins only: source registration, source management, ingestion enqueue, and run history. Nav link is hidden unless `isAdmin` is true on the current user.
 - **Job lifecycle tracking** — `firstSeenAt`, `lastSeenAt`, `closedAt`, `missingRunCount`, conservative closure, and reopen detection across repeated syncs.
 - **Background worker** — BullMQ consumer for async ingestion and opt-in scheduled sync of enabled sources.
 
@@ -46,6 +48,22 @@ pnpm db:seed
 
 The seed script loads **8 fictional companies** and **35 hand-authored open jobs** designed to exercise entry-level, backend/platform, senior, sales, and near-miss search behavior. It also creates a **Stripe Greenhouse demo source** (no pre-seeded jobs) for manual or async ingestion testing. The seed output prints the `companySourceId` to use with ingestion endpoints.
 
+### Environment variables
+
+Copy `.env.example` to `.env` and adjust as needed:
+
+| Variable | Required | Description |
+| --- | --- | --- |
+| `DATABASE_URL` | Yes | PostgreSQL connection string |
+| `REDIS_URL` | Yes (for worker/async ingestion) | Redis connection string |
+| `API_PORT` | No | API listen port (default `4000`) |
+| `JWT_SECRET` | Yes | Secret for signing session JWTs |
+| `JWT_EXPIRES_IN` | No | Token lifetime (default `7d`; supports `Nd` or `Nh`) |
+| `COOKIE_SECURE` | No | Set `true` when serving HTTPS (default off for local dev) |
+| `ADMIN_EMAILS` | No | Comma-separated allowlist of admin emails for ingestion admin access. Empty or unset means no admins. Admin status is derived at runtime from normalized email membership — not stored in the database. |
+
+To demo ingestion admin, register a user whose email is listed in `ADMIN_EMAILS`, then sign in.
+
 Start the API and web app in separate terminals:
 
 ```bash
@@ -75,8 +93,9 @@ The web app proxies API routes during local development. Set `VITE_API_BASE_URL`
 
 Web navigation:
 
-- **Search** — `http://localhost:5173/` (search, saved searches, job detail drawer)
-- **Ingestion admin** — `http://localhost:5173/admin/ingestion` (companies, ATS sources, enqueue, run history)
+- **Search** — `http://localhost:5173/` (public search; saved searches when signed in)
+- **Sign in / Register** — `/login`, `/register`
+- **Ingestion admin** — `http://localhost:5173/admin/ingestion` (admins only; nav link hidden for others)
 
 ### Optional: run ingestion
 
@@ -86,10 +105,11 @@ With Redis running, start the worker in a separate terminal:
 pnpm --filter @rolesignal/worker dev
 ```
 
-Trigger a synchronous ATS fetch (no Redis required):
+Admin-authenticated requests (browser session cookie or equivalent) are required for ingestion and source-management API calls. Example curl with a session cookie after logging in as an admin:
 
 ```bash
-curl -s -X POST "http://localhost:4000/ingestion/sources/<companySourceId>/run"
+curl -s -X POST "http://localhost:4000/ingestion/sources/<companySourceId>/run" \
+  --cookie "rolesignal_session=<token>"
 ```
 
 Or enqueue async ingestion (requires Redis and the worker):
@@ -97,22 +117,26 @@ Or enqueue async ingestion (requires Redis and the worker):
 ```bash
 curl -s -X POST "http://localhost:4000/ingestion/sources/<companySourceId>/enqueue" \
   -H "Content-Type: application/json" \
-  -d '{}'
+  -d '{}' \
+  --cookie "rolesignal_session=<token>"
 ```
 
 See [apps/worker/README.md](apps/worker/README.md) for scheduled ingestion, CLI enqueue, and polling run status.
 
 ## Demo walkthrough
 
-1. Open `http://localhost:5173`.
+1. Open `http://localhost:5173` and search without signing in.
 2. Optionally select one or more target companies using the searchable company selector.
 3. Search for one of the demo queries below.
 4. Review ranked results. Each card shows score, matched signals, penalties, and an experience badge when applicable.
 5. Click a result to open the job detail drawer with metadata, lifecycle timestamps, experience requirements, and match explanation.
-6. **Save search** to persist the query and company filter. **Click** a saved search to apply it (normal search). **Check for new matches** to run a persisted check via `POST /saved-searches/:id/runs` and surface **New match** badges.
-7. Optionally open **Ingestion admin** to register a Greenhouse, Lever, or Ashby source and enqueue a sync.
+6. Note the saved-search panel prompts you to **Sign in** while logged out.
+7. **Register** or **Sign in**, then **Save search** to persist the query and company filter.
+8. **Click** a saved search to apply it (normal search). **Check for new matches** runs a persisted check and surfaces **New match** badges.
+9. **Edit** a saved search (name, query, target companies). After criteria change, **Updated since last check** appears until you check again.
+10. If your account email is in `ADMIN_EMAILS`, open **Ingestion admin** to register a Greenhouse, Lever, or Ashby source and enqueue a sync.
 
-For a fuller scripted demo (saved-search diff behavior, ingestion admin, curl examples), see [docs/DEMO.md](docs/DEMO.md).
+For a fuller scripted demo (auth, saved-search edit/freshness, admin gating), see [docs/DEMO.md](docs/DEMO.md).
 
 ### Demo queries
 
@@ -151,9 +175,74 @@ Health check.
 { "status": "ok" }
 ```
 
+### Auth
+
+Session auth uses an httpOnly cookie (`rolesignal_session`) set on register/login. The browser sends it automatically; curl clients must pass `--cookie`.
+
+#### `POST /auth/register`
+
+Create an account and start a session.
+
+**Request body:**
+
+```json
+{
+  "email": "you@example.com",
+  "password": "your-password"
+}
+```
+
+**Response `201`:**
+
+```json
+{
+  "user": {
+    "id": "...",
+    "email": "you@example.com",
+    "isAdmin": false,
+    "createdAt": "...",
+    "updatedAt": "..."
+  }
+}
+```
+
+`isAdmin` is `true` when the normalized email is in `ADMIN_EMAILS`. Admin status is not stored in the database.
+
+#### `POST /auth/login`
+
+Sign in and refresh the session cookie. **Response `200`:** same user shape as register.
+
+#### `POST /auth/logout`
+
+Clear the session cookie. **Response `204`.**
+
+#### `GET /auth/me`
+
+Return the current user or `null`. Works without a session.
+
+**Response `200` (signed in):**
+
+```json
+{
+  "user": {
+    "id": "...",
+    "email": "you@example.com",
+    "isAdmin": true,
+    "createdAt": "...",
+    "updatedAt": "..."
+  }
+}
+```
+
+**Response `200` (signed out):**
+
+```json
+{ "user": null }
+```
+
 ### `GET /companies`
 
-List companies.
+List companies. **Public** — no auth required (supports logged-out search and company filtering).
 
 **Response `200`:**
 
@@ -174,7 +263,7 @@ List companies.
 
 ### `POST /companies`
 
-Create a company.
+Create a company. **Requires admin** (authenticated user whose email is in `ADMIN_EMAILS`).
 
 **Request body:**
 
@@ -205,11 +294,11 @@ Create a company.
 }
 ```
 
-**Response `409`:** duplicate slug.
+**Response `401`:** not signed in. **Response `403`:** not an admin. **Response `409`:** duplicate slug.
 
 ### `GET /jobs`
 
-List open jobs with nested company summary.
+List open jobs with nested company summary. **Public.**
 
 **Response `200`:**
 
@@ -253,7 +342,7 @@ List open jobs with nested company summary.
 
 ### `POST /companies/:companyId/sources/register`
 
-Register or reuse a `CompanySource` for an existing company. Supports **Greenhouse**, **Lever**, and **Ashby**. Does not run ingestion.
+Register or reuse a `CompanySource` for an existing company. Supports **Greenhouse**, **Lever**, and **Ashby**. Does not run ingestion. **Requires admin.**
 
 **Request body:**
 
@@ -283,25 +372,9 @@ Register or reuse a `CompanySource` for an existing company. Supports **Greenhou
 
 `outcome` is `"reused"` when a matching source already exists for the company.
 
-Examples:
-
-```bash
-curl -s -X POST "http://localhost:4000/companies/<companyId>/sources/register" \
-  -H "Content-Type: application/json" \
-  -d '{"input":"stripe","provider":"greenhouse"}'
-
-curl -s -X POST "http://localhost:4000/companies/<companyId>/sources/register" \
-  -H "Content-Type: application/json" \
-  -d '{"input":"acme","provider":"lever"}'
-
-curl -s -X POST "http://localhost:4000/companies/<companyId>/sources/register" \
-  -H "Content-Type: application/json" \
-  -d '{"input":"exampleco","provider":"ashby"}'
-```
-
 ### `GET /companies/:companyId/sources`
 
-List registered ATS sources for a company (including disabled sources). Does not run ingestion.
+List registered ATS sources for a company (including disabled sources). Does not run ingestion. **Requires admin.**
 
 **Response `200`:**
 
@@ -327,7 +400,7 @@ List registered ATS sources for a company (including disabled sources). Does not
 
 ### `GET /companies/:companyId/sources/:sourceId`
 
-Get one registered source by id within a company. A source id that belongs to another company returns `404`.
+Get one registered source by id within a company. **Requires admin.** A source id that belongs to another company returns `404`.
 
 **Response `200`:** same source object shape as a list item (top-level, not wrapped).
 
@@ -335,7 +408,7 @@ Get one registered source by id within a company. A source id that belongs to an
 
 ### `PATCH /companies/:companyId/sources/:sourceId`
 
-Update editable source fields. Does not run ingestion.
+Update editable source fields. Does not run ingestion. **Requires admin.**
 
 **Request body** (at least one field required):
 
@@ -355,19 +428,9 @@ Update editable source fields. Does not run ingestion.
 
 **Response `404`:** company or source not found.
 
-Example (API default port `4000`, overridable with `API_PORT`):
-
-```bash
-curl -s "http://localhost:4000/companies/<companyId>/sources"
-curl -s "http://localhost:4000/companies/<companyId>/sources/<sourceId>"
-curl -s -X PATCH "http://localhost:4000/companies/<companyId>/sources/<sourceId>" \
-  -H "Content-Type: application/json" \
-  -d '{"enabled":false}'
-```
-
 ### `POST /ingestion/sources/:companySourceId/run`
 
-Run ingestion synchronously for one enabled source. Fetches from the ATS connector, stores raw payloads, upserts normalized jobs, and applies lifecycle rules.
+Run ingestion synchronously for one enabled source. **Requires admin.**
 
 **Response `200`:**
 
@@ -390,7 +453,7 @@ Run ingestion synchronously for one enabled source. Fetches from the ATS connect
 
 ### `POST /ingestion/sources/:companySourceId/enqueue`
 
-Enqueue async ingestion via BullMQ. Requires Redis and a running worker.
+Enqueue async ingestion via BullMQ. Requires Redis, a running worker, and **admin** auth.
 
 **Request body** (optional):
 
@@ -415,7 +478,7 @@ Enqueue async ingestion via BullMQ. Requires Redis and a running worker.
 
 ### `GET /ingestion/sources/:companySourceId/runs`
 
-List recent ingestion runs for a source. Optional query parameter: `limit` (default 20, max 100).
+List recent ingestion runs for a source. **Requires admin.** Optional query parameter: `limit` (default 20, max 100).
 
 **Response `200`:**
 
@@ -442,7 +505,7 @@ List recent ingestion runs for a source. Optional query parameter: `limit` (defa
 
 ### `GET /ingestion/runs/:ingestionRunId`
 
-Get one ingestion run with company source context and connector errors.
+Get one ingestion run with company source context and connector errors. **Requires admin.**
 
 **Response `200`:** run object including nested `companySource` and `connectorErrors`.
 
@@ -450,7 +513,7 @@ Get one ingestion run with company source context and connector errors.
 
 ### `GET /search?query=...&companySlugs=...`
 
-Rank open jobs against a natural-language query. Optionally limit results to selected companies.
+Rank open jobs against a natural-language query. **Public.** Optionally limit results to selected companies.
 
 **Query parameters:**
 
@@ -489,16 +552,20 @@ Results are sorted by score descending. When scores tie, titles are ordered alph
 
 ### Saved searches
 
-Saved searches are **global and unauthenticated** — there are no user accounts or per-user ownership yet. The search UI uses two distinct actions:
+Saved searches are **authenticated and per-user**. All `/saved-searches*` routes require a valid session. Cross-user access returns `404`. Responses do not include `userId`.
+
+The search UI uses two distinct actions:
 
 - **Apply** (click saved search row) — runs `GET /search` with the saved query; no persisted run.
 - **Check for new matches** — runs `POST /saved-searches/:id/runs`; creates `SavedSearchRun` and `SavedSearchMatch` rows and returns `newMatchJobIds`.
 
 `POST /saved-searches/:id/run` is a **non-persistent preview** (no run history); the UI check button does not use it.
 
+After editing criteria (query or target companies), the UI shows **Updated since last check** until the user runs **Check for new matches** again.
+
 #### `GET /saved-searches`
 
-List all saved searches.
+List the current user's saved searches. **Requires auth.**
 
 **Response `200`:**
 
@@ -519,7 +586,7 @@ List all saved searches.
 
 #### `POST /saved-searches`
 
-Create a saved search.
+Create a saved search. **Requires auth.**
 
 **Request body:**
 
@@ -539,11 +606,11 @@ Create a saved search.
 
 #### `GET /saved-searches/:id`
 
-Get one saved search. **Response `404`** if not found.
+Get one saved search owned by the current user. **Response `404`** if not found or not owned.
 
 #### `PATCH /saved-searches/:id`
 
-Update `name`, `query`, and/or `companySlugs` (at least one field required).
+Update `name`, `query`, and/or `companySlugs` (at least one field required). **Requires auth.**
 
 #### `DELETE /saved-searches/:id`
 
@@ -551,7 +618,7 @@ Delete a saved search. **Response `204`** on success.
 
 #### `POST /saved-searches/:id/run`
 
-**Non-persistent preview.** Re-runs the saved query and returns current search results without creating run history.
+**Non-persistent preview.** Re-runs the saved query and returns current search results without creating run history. **Requires auth.**
 
 **Response `200`:**
 
@@ -564,7 +631,7 @@ Delete a saved search. **Response `204`** on success.
 
 #### `POST /saved-searches/:id/runs`
 
-**Persisted check.** Creates a `SavedSearchRun`, stores `SavedSearchMatch` rows, and diffs against the prior run to compute new matches.
+**Persisted check.** Creates a `SavedSearchRun`, stores `SavedSearchMatch` rows, and diffs against the prior run to compute new matches. **Requires auth.**
 
 **Response `201`:**
 
@@ -599,7 +666,7 @@ Delete a saved search. **Response `204`** on success.
 
 #### `GET /saved-searches/:id/runs`
 
-List run summaries for a saved search (newest first). The UI uses the latest run for check status. Does not include per-match detail.
+List run summaries for a saved search (newest first). The UI uses the latest run for check status. Does not include per-match detail. **Requires auth.**
 
 **Response `200`:**
 
@@ -624,7 +691,7 @@ List run summaries for a saved search (newest first). The UI uses the latest run
 
 #### `GET /saved-searches/:id/runs/:runId`
 
-Run detail with per-match metadata (`jobId`, `rank`, `score`, `isNewMatch`, signals, penalties). Does not embed full job objects.
+Run detail with per-match metadata (`jobId`, `rank`, `score`, `isNewMatch`, signals, penalties). Does not embed full job objects. **Requires auth.**
 
 ## How search scoring works
 
@@ -642,12 +709,12 @@ Every result includes the explanation fields so you can see why a job ranked whe
 
 ## How ingestion and lifecycle tracking work
 
-1. **Source registration** — A Greenhouse, Lever, or Ashby board/site slug or URL is stored as a `CompanySource` linked to a company (`provider` field selects the connector).
+1. **Source registration** — An admin registers a Greenhouse, Lever, or Ashby board/site slug or URL as a `CompanySource` linked to a company (`provider` field selects the connector).
 2. **Fetch and persist** — The connector pulls job listings, stores each raw payload in `raw_job_posts`, and normalizes title, location, URL, taxonomy fields, and experience requirements.
 3. **Upsert jobs** — Normalized jobs are created or updated idempotently with `lastSeenAt` refreshed on every successful sighting.
 4. **Closure rule** — Jobs missing from consecutive successful syncs increment `missingRunCount`; after a configurable threshold, status moves to closed and `closedAt` is set.
 5. **Reopen detection** — A previously closed job that reappears is reopened with `reopenedAt` and lifecycle counters reset.
-6. **Observability** — Each run records counts (`jobsFetched`, `jobsCreated`, `jobsUpdated`, `jobsClosed`) and any connector errors. The ingestion admin UI at `/admin/ingestion` exposes registration, enqueue, and run history.
+6. **Observability** — Each run records counts (`jobsFetched`, `jobsCreated`, `jobsUpdated`, `jobsClosed`) and any connector errors. The ingestion admin UI at `/admin/ingestion` exposes registration, enqueue, and run history for admin users.
 
 ## Running tests
 
@@ -657,24 +724,24 @@ pnpm --filter @rolesignal/worker test
 pnpm --filter @rolesignal/web test
 ```
 
-Vitest covers search ranking, experience alignment, ingestion lifecycle, multi-provider connectors, saved-search routes, company/source routes, repositories, worker job processing, and web display utilities (roughly 500 tests across API, worker, and web as of this docs update).
+Vitest covers search ranking, experience alignment, ingestion lifecycle, multi-provider connectors, auth, saved-search routes, company/source routes, repositories, worker job processing, and web display utilities (roughly 500 tests across API, worker, and web as of this docs update).
 
 ## Current limitations
 
 - **Local/dev/demo scope** — Not production-deployed; no hosted multi-tenant environment.
 - **Demo search uses seeded data** — Demo queries exercise hand-authored seed jobs. Live ingested jobs appear in search after a successful ATS sync.
-- **Saved searches are global** — No user accounts, authentication, or per-user saved-search ownership.
+- **Admin access is an email allowlist** — `ADMIN_EMAILS` gates ingestion admin; there is no `User.isAdmin` column, RBAC, or admin-management UI.
 - **No alerts or scheduled checks** — No in-app notifications, email, quotas, subscriptions, or background saved-search evaluation.
 - **No dedicated check-summary API** — Latest check status is inferred from `GET /saved-searches/:id/runs` (optional polish: `feat/saved-search-check-summary-api`).
 - **Scheduled ingestion is opt-in** — Set `INGESTION_SCHEDULER_ENABLED=true` to enable periodic sync in the worker.
 
-Planned next branches are listed in [docs/ROADMAP.md](docs/ROADMAP.md), starting with `feat/search-ui-polish`.
+Planned next work is listed in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Project structure
 
 ```text
-apps/api              Express API, search engine, connectors, ingestion, saved searches
-apps/web              React UI (search, saved searches, ingestion admin)
+apps/api              Express API, search engine, connectors, ingestion, auth, saved searches
+apps/web              React UI (search, auth, saved searches, ingestion admin)
 apps/worker           BullMQ consumer and optional scheduled ingestion
 packages/shared       Shared TypeScript types
 packages/ingestion-queue
@@ -685,7 +752,7 @@ docs                  Project spec, architecture, roadmap, demo guide
 
 ## Further reading
 
-- [docs/DEMO.md](docs/DEMO.md) — scripted local demo (search, saved searches, ingestion admin)
+- [docs/DEMO.md](docs/DEMO.md) — scripted local demo (search, auth, saved searches, ingestion admin)
 - [docs/PROJECT_SPEC.md](docs/PROJECT_SPEC.md) — product problem and MVP scope
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — system layout and layering
 - [docs/ROADMAP.md](docs/ROADMAP.md) — completed milestones and planned branches
