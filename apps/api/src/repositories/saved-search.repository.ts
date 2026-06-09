@@ -1,21 +1,28 @@
 import { prisma } from "../db/prisma.js";
 
 export const savedSearchRepository = {
-  findAll() {
+  findAllByUserId(userId: string) {
     return prisma.savedSearch.findMany({
+      where: { userId },
       orderBy: { createdAt: "desc" },
     });
   },
 
-  findById(id: string) {
-    return prisma.savedSearch.findUnique({
-      where: { id },
+  findByIdForUser(id: string, userId: string) {
+    return prisma.savedSearch.findFirst({
+      where: { id, userId },
     });
   },
 
-  create(data: { name: string | null; query: string; companySlugs: string[] }) {
+  create(data: {
+    userId: string;
+    name: string | null;
+    query: string;
+    companySlugs: string[];
+  }) {
     return prisma.savedSearch.create({
       data: {
+        userId: data.userId,
         name: data.name,
         query: data.query,
         companySlugs: data.companySlugs,

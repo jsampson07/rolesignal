@@ -1,5 +1,6 @@
 import { Router, type Response } from "express";
 
+import { requireAuth } from "../middleware/auth.middleware.js";
 import { SavedSearchError } from "../services/saved-search.errors.js";
 import { savedSearchService } from "../services/saved-search.service.js";
 import type {
@@ -8,6 +9,8 @@ import type {
 } from "../types/saved-search.types.js";
 
 const savedSearchesRouter = Router();
+
+savedSearchesRouter.use(requireAuth);
 
 function parseCompanySlugsField(value: unknown): string[] | null | undefined {
   if (value === undefined) {
@@ -125,9 +128,9 @@ function respondToSavedSearchError(error: unknown, res: Response, routeLabel: st
   res.status(500).json({ error: "Internal server error" });
 }
 
-savedSearchesRouter.get("/", async (_req, res) => {
+savedSearchesRouter.get("/", async (req, res) => {
   try {
-    const savedSearches = await savedSearchService.listSavedSearches();
+    const savedSearches = await savedSearchService.listSavedSearches(req.userId!);
     res.status(200).json({ savedSearches });
   } catch (error) {
     respondToSavedSearchError(error, res, "GET /saved-searches");
@@ -145,7 +148,7 @@ savedSearchesRouter.post("/", async (req, res) => {
   }
 
   try {
-    const savedSearch = await savedSearchService.createSavedSearch(body);
+    const savedSearch = await savedSearchService.createSavedSearch(req.userId!, body);
     res.status(201).json({ savedSearch });
   } catch (error) {
     respondToSavedSearchError(error, res, "POST /saved-searches");
@@ -156,7 +159,7 @@ savedSearchesRouter.get("/:id/runs", async (req, res) => {
   const { id } = req.params;
 
   try {
-    const result = await savedSearchService.listSavedSearchRuns(id);
+    const result = await savedSearchService.listSavedSearchRuns(id, req.userId!);
     res.status(200).json(result);
   } catch (error) {
     respondToSavedSearchError(error, res, "GET /saved-searches/:id/runs");
@@ -167,7 +170,7 @@ savedSearchesRouter.get("/:id/runs/:runId", async (req, res) => {
   const { id, runId } = req.params;
 
   try {
-    const result = await savedSearchService.getSavedSearchRun(id, runId);
+    const result = await savedSearchService.getSavedSearchRun(id, req.userId!, runId);
     res.status(200).json(result);
   } catch (error) {
     respondToSavedSearchError(error, res, "GET /saved-searches/:id/runs/:runId");
@@ -178,7 +181,7 @@ savedSearchesRouter.post("/:id/runs", async (req, res) => {
   const { id } = req.params;
 
   try {
-    const result = await savedSearchService.createSavedSearchRun(id);
+    const result = await savedSearchService.createSavedSearchRun(id, req.userId!);
     res.status(201).json(result);
   } catch (error) {
     respondToSavedSearchError(error, res, "POST /saved-searches/:id/runs");
@@ -189,7 +192,7 @@ savedSearchesRouter.post("/:id/run", async (req, res) => {
   const { id } = req.params;
 
   try {
-    const result = await savedSearchService.runSavedSearch(id);
+    const result = await savedSearchService.runSavedSearch(id, req.userId!);
     res.status(200).json(result);
   } catch (error) {
     respondToSavedSearchError(error, res, "POST /saved-searches/:id/run");
@@ -200,7 +203,7 @@ savedSearchesRouter.get("/:id", async (req, res) => {
   const { id } = req.params;
 
   try {
-    const savedSearch = await savedSearchService.getSavedSearch(id);
+    const savedSearch = await savedSearchService.getSavedSearch(id, req.userId!);
     res.status(200).json({ savedSearch });
   } catch (error) {
     respondToSavedSearchError(error, res, "GET /saved-searches/:id");
@@ -220,7 +223,7 @@ savedSearchesRouter.patch("/:id", async (req, res) => {
   }
 
   try {
-    const savedSearch = await savedSearchService.updateSavedSearch(id, body);
+    const savedSearch = await savedSearchService.updateSavedSearch(id, req.userId!, body);
     res.status(200).json({ savedSearch });
   } catch (error) {
     respondToSavedSearchError(error, res, "PATCH /saved-searches/:id");
@@ -231,7 +234,7 @@ savedSearchesRouter.delete("/:id", async (req, res) => {
   const { id } = req.params;
 
   try {
-    await savedSearchService.deleteSavedSearch(id);
+    await savedSearchService.deleteSavedSearch(id, req.userId!);
     res.status(204).send();
   } catch (error) {
     respondToSavedSearchError(error, res, "DELETE /saved-searches/:id");

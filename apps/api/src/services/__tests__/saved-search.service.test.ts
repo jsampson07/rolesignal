@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../repositories/saved-search.repository.js", () => ({
   savedSearchRepository: {
-    findAll: vi.fn(),
-    findById: vi.fn(),
+    findAllByUserId: vi.fn(),
+    findByIdForUser: vi.fn(),
     create: vi.fn(),
     update: vi.fn(),
     delete: vi.fn(),
@@ -32,9 +32,11 @@ import { savedSearchService } from "../saved-search.service.js";
 import { searchService } from "../search.service.js";
 
 const now = new Date("2026-06-07T12:00:00.000Z");
+const userId = "user_1";
 
 const savedSearchRecord = {
   id: "saved_search_1",
+  userId,
   name: "Entry-level SWE",
   query: "entry level software engineer",
   companySlugs: ["lumina-software", "harbor-analytics"],
@@ -50,13 +52,14 @@ describe("savedSearchService.createSavedSearch", () => {
   it("creates a saved search with trimmed query and normalized company slugs", async () => {
     vi.mocked(savedSearchRepository.create).mockResolvedValue(savedSearchRecord);
 
-    const result = await savedSearchService.createSavedSearch({
+    const result = await savedSearchService.createSavedSearch(userId, {
       name: " Entry-level SWE ",
       query: " entry level software engineer ",
       companySlugs: [" Lumina-Software ", "lumina-software", "Harbor_Analytics"],
     });
 
     expect(savedSearchRepository.create).toHaveBeenCalledWith({
+      userId,
       name: "Entry-level SWE",
       query: "entry level software engineer",
       companySlugs: ["lumina-software", "harbor-analytics"],
@@ -71,11 +74,12 @@ describe("savedSearchService.createSavedSearch", () => {
       companySlugs: [],
     });
 
-    await savedSearchService.createSavedSearch({
+    await savedSearchService.createSavedSearch(userId, {
       query: "entry level software engineer",
     });
 
     expect(savedSearchRepository.create).toHaveBeenCalledWith({
+      userId,
       name: null,
       query: "entry level software engineer",
       companySlugs: [],
@@ -88,12 +92,13 @@ describe("savedSearchService.createSavedSearch", () => {
       name: null,
     });
 
-    await savedSearchService.createSavedSearch({
+    await savedSearchService.createSavedSearch(userId, {
       name: "   ",
       query: "entry level software engineer",
     });
 
     expect(savedSearchRepository.create).toHaveBeenCalledWith({
+      userId,
       name: null,
       query: "entry level software engineer",
       companySlugs: [],
@@ -102,7 +107,7 @@ describe("savedSearchService.createSavedSearch", () => {
 
   it("throws when query is empty", async () => {
     await expect(
-      savedSearchService.createSavedSearch({ query: "   " }),
+      savedSearchService.createSavedSearch(userId, { query: "   " }),
     ).rejects.toMatchObject({
       code: "INVALID_INPUT",
     });
@@ -112,7 +117,7 @@ describe("savedSearchService.createSavedSearch", () => {
 
   it("throws when a company slug has invalid format", async () => {
     await expect(
-      savedSearchService.createSavedSearch({
+      savedSearchService.createSavedSearch(userId, {
         query: "entry level software engineer",
         companySlugs: ["###"],
       }),
@@ -126,18 +131,18 @@ describe("savedSearchService.createSavedSearch", () => {
 
 describe("savedSearchService.updateSavedSearch", () => {
   beforeEach(() => {
-    vi.mocked(savedSearchRepository.findById).mockReset();
+    vi.mocked(savedSearchRepository.findByIdForUser).mockReset();
     vi.mocked(savedSearchRepository.update).mockReset();
   });
 
   it("updates only provided fields", async () => {
-    vi.mocked(savedSearchRepository.findById).mockResolvedValue(savedSearchRecord);
+    vi.mocked(savedSearchRepository.findByIdForUser).mockResolvedValue(savedSearchRecord);
     vi.mocked(savedSearchRepository.update).mockResolvedValue({
       ...savedSearchRecord,
       name: "Updated name",
     });
 
-    const result = await savedSearchService.updateSavedSearch("saved_search_1", {
+    const result = await savedSearchService.updateSavedSearch("saved_search_1", userId, {
       name: " Updated name ",
     });
 
@@ -148,13 +153,13 @@ describe("savedSearchService.updateSavedSearch", () => {
   });
 
   it("replaces companySlugs with an empty array when provided", async () => {
-    vi.mocked(savedSearchRepository.findById).mockResolvedValue(savedSearchRecord);
+    vi.mocked(savedSearchRepository.findByIdForUser).mockResolvedValue(savedSearchRecord);
     vi.mocked(savedSearchRepository.update).mockResolvedValue({
       ...savedSearchRecord,
       companySlugs: [],
     });
 
-    await savedSearchService.updateSavedSearch("saved_search_1", {
+    await savedSearchService.updateSavedSearch("saved_search_1", userId, {
       companySlugs: [],
     });
 
@@ -164,10 +169,10 @@ describe("savedSearchService.updateSavedSearch", () => {
   });
 
   it("throws when no updatable fields are provided", async () => {
-    vi.mocked(savedSearchRepository.findById).mockResolvedValue(savedSearchRecord);
+    vi.mocked(savedSearchRepository.findByIdForUser).mockResolvedValue(savedSearchRecord);
 
     await expect(
-      savedSearchService.updateSavedSearch("saved_search_1", {}),
+      savedSearchService.updateSavedSearch("saved_search_1", userId, {}),
     ).rejects.toMatchObject({
       code: "INVALID_INPUT",
     });
@@ -176,10 +181,10 @@ describe("savedSearchService.updateSavedSearch", () => {
   });
 
   it("throws when the saved search does not exist", async () => {
-    vi.mocked(savedSearchRepository.findById).mockResolvedValue(null);
+    vi.mocked(savedSearchRepository.findByIdForUser).mockResolvedValue(null);
 
     await expect(
-      savedSearchService.updateSavedSearch("missing", { query: "software engineer" }),
+      savedSearchService.updateSavedSearch("missing", userId, { query: "software engineer" }),
     ).rejects.toSatisfy(
       (error: unknown) => error instanceof SavedSearchError && error.code === "NOT_FOUND",
     );
@@ -188,23 +193,23 @@ describe("savedSearchService.updateSavedSearch", () => {
 
 describe("savedSearchService.deleteSavedSearch", () => {
   beforeEach(() => {
-    vi.mocked(savedSearchRepository.findById).mockReset();
+    vi.mocked(savedSearchRepository.findByIdForUser).mockReset();
     vi.mocked(savedSearchRepository.delete).mockReset();
   });
 
   it("deletes an existing saved search", async () => {
-    vi.mocked(savedSearchRepository.findById).mockResolvedValue(savedSearchRecord);
+    vi.mocked(savedSearchRepository.findByIdForUser).mockResolvedValue(savedSearchRecord);
     vi.mocked(savedSearchRepository.delete).mockResolvedValue(savedSearchRecord);
 
-    await savedSearchService.deleteSavedSearch("saved_search_1");
+    await savedSearchService.deleteSavedSearch("saved_search_1", userId);
 
     expect(savedSearchRepository.delete).toHaveBeenCalledWith("saved_search_1");
   });
 
   it("throws when the saved search does not exist", async () => {
-    vi.mocked(savedSearchRepository.findById).mockResolvedValue(null);
+    vi.mocked(savedSearchRepository.findByIdForUser).mockResolvedValue(null);
 
-    await expect(savedSearchService.deleteSavedSearch("missing")).rejects.toMatchObject({
+    await expect(savedSearchService.deleteSavedSearch("missing", userId)).rejects.toMatchObject({
       code: "NOT_FOUND",
     });
 
@@ -225,19 +230,19 @@ describe("savedSearchService.runSavedSearch", () => {
   };
 
   beforeEach(() => {
-    vi.mocked(savedSearchRepository.findById).mockReset();
+    vi.mocked(savedSearchRepository.findByIdForUser).mockReset();
     vi.mocked(searchService.search).mockReset();
     vi.mocked(savedSearchRunRepository.findPreviouslyMatchedJobIds).mockReset();
     vi.mocked(savedSearchRunRepository.createSuccessfulRunWithMatches).mockReset();
   });
 
   it("loads the saved search and returns search results for scoped company slugs", async () => {
-    vi.mocked(savedSearchRepository.findById).mockResolvedValue(savedSearchRecord);
+    vi.mocked(savedSearchRepository.findByIdForUser).mockResolvedValue(savedSearchRecord);
     vi.mocked(searchService.search).mockResolvedValue(mockSearchResponse);
 
-    const result = await savedSearchService.runSavedSearch("saved_search_1");
+    const result = await savedSearchService.runSavedSearch("saved_search_1", userId);
 
-    expect(savedSearchRepository.findById).toHaveBeenCalledWith("saved_search_1");
+    expect(savedSearchRepository.findByIdForUser).toHaveBeenCalledWith("saved_search_1", userId);
     expect(searchService.search).toHaveBeenCalledWith("entry level software engineer", {
       companySlugs: ["lumina-software", "harbor-analytics"],
     });
@@ -258,10 +263,10 @@ describe("savedSearchService.runSavedSearch", () => {
       meta: { resultCount: 0 },
     };
 
-    vi.mocked(savedSearchRepository.findById).mockResolvedValue(allCompaniesRecord);
+    vi.mocked(savedSearchRepository.findByIdForUser).mockResolvedValue(allCompaniesRecord);
     vi.mocked(searchService.search).mockResolvedValue(allCompaniesSearchResponse);
 
-    const result = await savedSearchService.runSavedSearch("saved_search_1");
+    const result = await savedSearchService.runSavedSearch("saved_search_1", userId);
 
     expect(searchService.search).toHaveBeenCalledWith("entry level software engineer", {
       companySlugs: [],
@@ -273,9 +278,9 @@ describe("savedSearchService.runSavedSearch", () => {
   });
 
   it("throws when the saved search does not exist", async () => {
-    vi.mocked(savedSearchRepository.findById).mockResolvedValue(null);
+    vi.mocked(savedSearchRepository.findByIdForUser).mockResolvedValue(null);
 
-    await expect(savedSearchService.runSavedSearch("missing")).rejects.toMatchObject({
+    await expect(savedSearchService.runSavedSearch("missing", userId)).rejects.toMatchObject({
       code: "NOT_FOUND",
     });
 
@@ -283,10 +288,10 @@ describe("savedSearchService.runSavedSearch", () => {
   });
 
   it("does not persist saved-search runs or matches", async () => {
-    vi.mocked(savedSearchRepository.findById).mockResolvedValue(savedSearchRecord);
+    vi.mocked(savedSearchRepository.findByIdForUser).mockResolvedValue(savedSearchRecord);
     vi.mocked(searchService.search).mockResolvedValue(mockSearchResponse);
 
-    await savedSearchService.runSavedSearch("saved_search_1");
+    await savedSearchService.runSavedSearch("saved_search_1", userId);
 
     expect(savedSearchRunRepository.findPreviouslyMatchedJobIds).not.toHaveBeenCalled();
     expect(savedSearchRunRepository.createSuccessfulRunWithMatches).not.toHaveBeenCalled();
@@ -380,21 +385,21 @@ describe("savedSearchService.createSavedSearchRun", () => {
   };
 
   beforeEach(() => {
-    vi.mocked(savedSearchRepository.findById).mockReset();
+    vi.mocked(savedSearchRepository.findByIdForUser).mockReset();
     vi.mocked(searchService.search).mockReset();
     vi.mocked(savedSearchRunRepository.findPreviouslyMatchedJobIds).mockReset();
     vi.mocked(savedSearchRunRepository.createSuccessfulRunWithMatches).mockReset();
   });
 
   it("persists a run with criteria snapshot and marks all first-run matches as new", async () => {
-    vi.mocked(savedSearchRepository.findById).mockResolvedValue(savedSearchRecord);
+    vi.mocked(savedSearchRepository.findByIdForUser).mockResolvedValue(savedSearchRecord);
     vi.mocked(searchService.search).mockResolvedValue(mockSearchResponseWithResults);
     vi.mocked(savedSearchRunRepository.findPreviouslyMatchedJobIds).mockResolvedValue([]);
     vi.mocked(savedSearchRunRepository.createSuccessfulRunWithMatches).mockResolvedValue(
       createdRun,
     );
 
-    const result = await savedSearchService.createSavedSearchRun("saved_search_1");
+    const result = await savedSearchService.createSavedSearchRun("saved_search_1", userId);
 
     expect(savedSearchRunRepository.findPreviouslyMatchedJobIds).toHaveBeenCalledWith(
       "saved_search_1",
@@ -436,7 +441,7 @@ describe("savedSearchService.createSavedSearchRun", () => {
   });
 
   it("marks repeated jobs as not new on a second run with the same criteria", async () => {
-    vi.mocked(savedSearchRepository.findById).mockResolvedValue(savedSearchRecord);
+    vi.mocked(savedSearchRepository.findByIdForUser).mockResolvedValue(savedSearchRecord);
     vi.mocked(searchService.search).mockResolvedValue(mockSearchResponseWithResults);
     vi.mocked(savedSearchRunRepository.findPreviouslyMatchedJobIds).mockResolvedValue([
       "job_1",
@@ -448,7 +453,7 @@ describe("savedSearchService.createSavedSearchRun", () => {
       matches: createdRun.matches.map((match) => ({ ...match, isNewMatch: false })),
     });
 
-    const result = await savedSearchService.createSavedSearchRun("saved_search_1");
+    const result = await savedSearchService.createSavedSearchRun("saved_search_1", userId);
 
     expect(savedSearchRunRepository.createSuccessfulRunWithMatches).toHaveBeenCalledWith({
       savedSearchId: "saved_search_1",
@@ -466,7 +471,7 @@ describe("savedSearchService.createSavedSearchRun", () => {
   });
 
   it("marks only never-before-seen jobs as new when criteria match partially overlaps prior runs", async () => {
-    vi.mocked(savedSearchRepository.findById).mockResolvedValue(savedSearchRecord);
+    vi.mocked(savedSearchRepository.findByIdForUser).mockResolvedValue(savedSearchRecord);
     vi.mocked(searchService.search).mockResolvedValue(mockSearchResponseWithResults);
     vi.mocked(savedSearchRunRepository.findPreviouslyMatchedJobIds).mockResolvedValue(["job_1"]);
     vi.mocked(savedSearchRunRepository.createSuccessfulRunWithMatches).mockResolvedValue({
@@ -478,7 +483,7 @@ describe("savedSearchService.createSavedSearchRun", () => {
       ],
     });
 
-    const result = await savedSearchService.createSavedSearchRun("saved_search_1");
+    const result = await savedSearchService.createSavedSearchRun("saved_search_1", userId);
 
     expect(savedSearchRunRepository.createSuccessfulRunWithMatches).toHaveBeenCalledWith({
       savedSearchId: "saved_search_1",
@@ -511,7 +516,7 @@ describe("savedSearchService.createSavedSearchRun", () => {
       },
     };
 
-    vi.mocked(savedSearchRepository.findById).mockResolvedValue(updatedSavedSearch);
+    vi.mocked(savedSearchRepository.findByIdForUser).mockResolvedValue(updatedSavedSearch);
     vi.mocked(searchService.search).mockResolvedValue(updatedSearchResponse);
     vi.mocked(savedSearchRunRepository.findPreviouslyMatchedJobIds).mockResolvedValue([]);
     vi.mocked(savedSearchRunRepository.createSuccessfulRunWithMatches).mockResolvedValue({
@@ -534,7 +539,7 @@ describe("savedSearchService.createSavedSearchRun", () => {
       ],
     });
 
-    const result = await savedSearchService.createSavedSearchRun("saved_search_1");
+    const result = await savedSearchService.createSavedSearchRun("saved_search_1", userId);
 
     expect(savedSearchRunRepository.findPreviouslyMatchedJobIds).toHaveBeenCalledWith(
       "saved_search_1",
@@ -549,9 +554,9 @@ describe("savedSearchService.createSavedSearchRun", () => {
   });
 
   it("throws when the saved search does not exist", async () => {
-    vi.mocked(savedSearchRepository.findById).mockResolvedValue(null);
+    vi.mocked(savedSearchRepository.findByIdForUser).mockResolvedValue(null);
 
-    await expect(savedSearchService.createSavedSearchRun("missing")).rejects.toMatchObject({
+    await expect(savedSearchService.createSavedSearchRun("missing", userId)).rejects.toMatchObject({
       code: "NOT_FOUND",
     });
 
@@ -589,15 +594,15 @@ describe("savedSearchService.listSavedSearchRuns", () => {
   ];
 
   beforeEach(() => {
-    vi.mocked(savedSearchRepository.findById).mockReset();
+    vi.mocked(savedSearchRepository.findByIdForUser).mockReset();
     vi.mocked(savedSearchRunRepository.findBySavedSearchId).mockReset();
   });
 
   it("returns saved search metadata and run summaries without matches", async () => {
-    vi.mocked(savedSearchRepository.findById).mockResolvedValue(savedSearchRecord);
+    vi.mocked(savedSearchRepository.findByIdForUser).mockResolvedValue(savedSearchRecord);
     vi.mocked(savedSearchRunRepository.findBySavedSearchId).mockResolvedValue(runSummaries);
 
-    const result = await savedSearchService.listSavedSearchRuns("saved_search_1");
+    const result = await savedSearchService.listSavedSearchRuns("saved_search_1", userId);
 
     expect(savedSearchRunRepository.findBySavedSearchId).toHaveBeenCalledWith("saved_search_1");
     expect(result).toEqual({
@@ -630,9 +635,9 @@ describe("savedSearchService.listSavedSearchRuns", () => {
   });
 
   it("throws when the saved search does not exist", async () => {
-    vi.mocked(savedSearchRepository.findById).mockResolvedValue(null);
+    vi.mocked(savedSearchRepository.findByIdForUser).mockResolvedValue(null);
 
-    await expect(savedSearchService.listSavedSearchRuns("missing")).rejects.toMatchObject({
+    await expect(savedSearchService.listSavedSearchRuns("missing", userId)).rejects.toMatchObject({
       code: "NOT_FOUND",
     });
 
@@ -677,15 +682,15 @@ describe("savedSearchService.getSavedSearchRun", () => {
   };
 
   beforeEach(() => {
-    vi.mocked(savedSearchRepository.findById).mockReset();
+    vi.mocked(savedSearchRepository.findByIdForUser).mockReset();
     vi.mocked(savedSearchRunRepository.findByIdWithMatches).mockReset();
   });
 
   it("returns saved search metadata, run metadata, and match metadata", async () => {
-    vi.mocked(savedSearchRepository.findById).mockResolvedValue(savedSearchRecord);
+    vi.mocked(savedSearchRepository.findByIdForUser).mockResolvedValue(savedSearchRecord);
     vi.mocked(savedSearchRunRepository.findByIdWithMatches).mockResolvedValue(runWithMatches);
 
-    const result = await savedSearchService.getSavedSearchRun("saved_search_1", "run_1");
+    const result = await savedSearchService.getSavedSearchRun("saved_search_1", userId, "run_1");
 
     expect(savedSearchRunRepository.findByIdWithMatches).toHaveBeenCalledWith("run_1");
     expect(result).toEqual({
@@ -723,10 +728,10 @@ describe("savedSearchService.getSavedSearchRun", () => {
   });
 
   it("throws when the saved search does not exist", async () => {
-    vi.mocked(savedSearchRepository.findById).mockResolvedValue(null);
+    vi.mocked(savedSearchRepository.findByIdForUser).mockResolvedValue(null);
 
     await expect(
-      savedSearchService.getSavedSearchRun("missing", "run_1"),
+      savedSearchService.getSavedSearchRun("missing", userId, "run_1"),
     ).rejects.toMatchObject({
       code: "NOT_FOUND",
     });
@@ -735,11 +740,11 @@ describe("savedSearchService.getSavedSearchRun", () => {
   });
 
   it("throws when the run does not exist", async () => {
-    vi.mocked(savedSearchRepository.findById).mockResolvedValue(savedSearchRecord);
+    vi.mocked(savedSearchRepository.findByIdForUser).mockResolvedValue(savedSearchRecord);
     vi.mocked(savedSearchRunRepository.findByIdWithMatches).mockResolvedValue(null);
 
     await expect(
-      savedSearchService.getSavedSearchRun("saved_search_1", "missing"),
+      savedSearchService.getSavedSearchRun("saved_search_1", userId, "missing"),
     ).rejects.toMatchObject({
       code: "NOT_FOUND",
       message: 'Saved search run "missing" was not found',
@@ -747,17 +752,89 @@ describe("savedSearchService.getSavedSearchRun", () => {
   });
 
   it("throws when the run belongs to a different saved search", async () => {
-    vi.mocked(savedSearchRepository.findById).mockResolvedValue(savedSearchRecord);
+    vi.mocked(savedSearchRepository.findByIdForUser).mockResolvedValue(savedSearchRecord);
     vi.mocked(savedSearchRunRepository.findByIdWithMatches).mockResolvedValue({
       ...runWithMatches,
       savedSearchId: "saved_search_2",
     });
 
     await expect(
-      savedSearchService.getSavedSearchRun("saved_search_1", "run_1"),
+      savedSearchService.getSavedSearchRun("saved_search_1", userId, "run_1"),
     ).rejects.toMatchObject({
       code: "NOT_FOUND",
       message: 'Saved search run "run_1" was not found',
     });
+  });
+});
+
+describe("savedSearchService ownership", () => {
+  const otherUserId = "user_2";
+
+  beforeEach(() => {
+    vi.mocked(savedSearchRepository.findByIdForUser).mockReset();
+    vi.mocked(savedSearchRepository.update).mockReset();
+    vi.mocked(savedSearchRepository.delete).mockReset();
+    vi.mocked(searchService.search).mockReset();
+    vi.mocked(savedSearchRunRepository.createSuccessfulRunWithMatches).mockReset();
+  });
+
+  it("returns NOT_FOUND when a different user tries to read a saved search", async () => {
+    vi.mocked(savedSearchRepository.findByIdForUser).mockResolvedValue(null);
+
+    await expect(
+      savedSearchService.getSavedSearch("saved_search_1", otherUserId),
+    ).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+  });
+
+  it("returns NOT_FOUND when a different user tries to update a saved search", async () => {
+    vi.mocked(savedSearchRepository.findByIdForUser).mockResolvedValue(null);
+
+    await expect(
+      savedSearchService.updateSavedSearch("saved_search_1", otherUserId, {
+        name: "Updated",
+      }),
+    ).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+
+    expect(savedSearchRepository.update).not.toHaveBeenCalled();
+  });
+
+  it("returns NOT_FOUND when a different user tries to delete a saved search", async () => {
+    vi.mocked(savedSearchRepository.findByIdForUser).mockResolvedValue(null);
+
+    await expect(
+      savedSearchService.deleteSavedSearch("saved_search_1", otherUserId),
+    ).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+
+    expect(savedSearchRepository.delete).not.toHaveBeenCalled();
+  });
+
+  it("returns NOT_FOUND when a different user tries to run a preview check", async () => {
+    vi.mocked(savedSearchRepository.findByIdForUser).mockResolvedValue(null);
+
+    await expect(
+      savedSearchService.runSavedSearch("saved_search_1", otherUserId),
+    ).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+
+    expect(searchService.search).not.toHaveBeenCalled();
+  });
+
+  it("returns NOT_FOUND when a different user tries to create a persisted run", async () => {
+    vi.mocked(savedSearchRepository.findByIdForUser).mockResolvedValue(null);
+
+    await expect(
+      savedSearchService.createSavedSearchRun("saved_search_1", otherUserId),
+    ).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+
+    expect(savedSearchRunRepository.createSuccessfulRunWithMatches).not.toHaveBeenCalled();
   });
 });

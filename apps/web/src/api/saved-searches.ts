@@ -9,6 +9,8 @@ import type {
 
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL ?? "";
 
+const credentials: RequestCredentials = "include";
+
 export class SavedSearchesRequestError extends Error {
   constructor(message: string) {
     super(message);
@@ -42,7 +44,7 @@ export async function fetchSavedSearches(): Promise<SavedSearchesResponse> {
   let response: Response;
 
   try {
-    response = await fetch(url);
+    response = await fetch(url, { credentials });
   } catch {
     throw new SavedSearchesRequestError("Could not reach the API. Is the backend running?");
   }
@@ -87,6 +89,7 @@ export async function createSavedSearch(
     response = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      credentials,
       body: JSON.stringify(payload),
     });
   } catch {
@@ -114,7 +117,7 @@ export async function listSavedSearchRuns(
   let response: Response;
 
   try {
-    response = await fetch(url);
+    response = await fetch(url, { credentials });
   } catch {
     throw new SavedSearchesRequestError("Could not reach the API. Is the backend running?");
   }
@@ -140,7 +143,7 @@ export async function createSavedSearchRun(
   let response: Response;
 
   try {
-    response = await fetch(url, { method: "POST" });
+    response = await fetch(url, { method: "POST", credentials });
   } catch {
     throw new SavedSearchesRequestError("Could not reach the API. Is the backend running?");
   }
@@ -164,7 +167,7 @@ export async function deleteSavedSearch(id: string): Promise<void> {
   let response: Response;
 
   try {
-    response = await fetch(url, { method: "DELETE" });
+    response = await fetch(url, { method: "DELETE", credentials });
   } catch {
     throw new SavedSearchesRequestError("Could not reach the API. Is the backend running?");
   }
