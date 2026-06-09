@@ -152,6 +152,28 @@ savedSearchesRouter.post("/", async (req, res) => {
   }
 });
 
+savedSearchesRouter.get("/:id/runs", async (req, res) => {
+  const { id } = req.params;
+
+  try {
+    const result = await savedSearchService.listSavedSearchRuns(id);
+    res.status(200).json(result);
+  } catch (error) {
+    respondToSavedSearchError(error, res, "GET /saved-searches/:id/runs");
+  }
+});
+
+savedSearchesRouter.get("/:id/runs/:runId", async (req, res) => {
+  const { id, runId } = req.params;
+
+  try {
+    const result = await savedSearchService.getSavedSearchRun(id, runId);
+    res.status(200).json(result);
+  } catch (error) {
+    respondToSavedSearchError(error, res, "GET /saved-searches/:id/runs/:runId");
+  }
+});
+
 savedSearchesRouter.post("/:id/runs", async (req, res) => {
   const { id } = req.params;
 
