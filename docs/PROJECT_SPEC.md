@@ -56,11 +56,13 @@ A job seeker who has specific companies they care about and wants a focused way 
 
 As of `main`, the repo exceeds the original MVP sketch in several areas while remaining local/dev-oriented (not production-deployed):
 
-- **ATS ingestion:** Greenhouse, Lever, and Ashby connectors; manual sync, async worker ingestion, opt-in scheduled sync; ingestion admin UI at `/admin/ingestion`.
-- **Search:** Company slug filtering, experience requirement extraction and display, experience-aware entry/new-grad scoring.
-- **Saved searches:** Global CRUD, persisted check runs (`SavedSearchRun` / `SavedSearchMatch`), new-match UI — without auth, per-user ownership, alerts, or scheduled checks.
+- **Search:** Public search without login; company slug filtering; experience requirement extraction and display; experience-aware entry/new-grad scoring; compact result cards and job detail drawer.
+- **Auth:** User accounts with register/login/logout; JWT-backed httpOnly cookie sessions; `GET /auth/me`; frontend auth state in nav.
+- **Saved searches:** Per-user ownership (`SavedSearch.userId`); authenticated create/list/apply/check/delete/edit; persisted check runs (`SavedSearchRun` / `SavedSearchMatch`); new-match UI; criteria freshness (**Updated since last check**) when criteria changed since the latest check. No alerts, scheduled checks, or subscriptions.
+- **ATS ingestion:** Greenhouse, Lever, and Ashby connectors; manual sync, async worker ingestion, opt-in scheduled sync.
+- **Admin ingestion:** `ADMIN_EMAILS` comma-separated allowlist determines `isAdmin` on auth responses; ingestion and source-management API routes and `/admin/ingestion` UI require an authenticated admin. `GET /companies` stays public for search and company filtering. Admin status is not stored in the database (`User.isAdmin` does not exist).
 
-Deferred items from the original MVP list (screenshots, hosted deployment) and new deferred work (auth, alerts, quotas) are tracked in [ROADMAP.md](ROADMAP.md).
+Deferred items from the original MVP list (screenshots, hosted deployment) and new deferred work (alerts, scheduled checks, production hardening) are tracked in [ROADMAP.md](ROADMAP.md).
 
 ## Out of Scope for MVP
 
@@ -75,3 +77,5 @@ Deferred items from the original MVP list (screenshots, hosted deployment) and n
 - Every ATS connector
 - Full semantic embedding search
 - Salary prediction
+- Subscriptions, quotas, or billing for saved-search checks
+- Email or push alerts (may be added later)

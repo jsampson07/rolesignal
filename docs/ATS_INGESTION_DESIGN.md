@@ -1,6 +1,6 @@
 # ATS Ingestion Pipeline — Engineering Design
 
-> **Historical design doc.** The ingestion pipeline described here has been implemented for **Greenhouse, Lever, and Ashby**, including raw storage, lifecycle tracking, worker enqueue/schedule, and the `/admin/ingestion` UI. For current setup and API behavior, see [README.md](../README.md) and [ROADMAP.md](ROADMAP.md). This file is retained as design context for contributors.
+> **Historical design doc.** The ingestion pipeline described here has been implemented for **Greenhouse, Lever, and Ashby**, including raw storage, lifecycle tracking, worker enqueue/schedule, and the `/admin/ingestion` UI. Ingestion and source-management API routes plus the admin UI are gated by an **`ADMIN_EMAILS` env allowlist** (not a database admin role). `GET /companies` remains public for search. For current setup and API behavior, see [README.md](../README.md) and [ROADMAP.md](ROADMAP.md). This file is retained as design context for contributors.
 
 **Original status:** Design (pre-implementation)  
 **Branch target:** `docs/ats-ingestion-design`  
