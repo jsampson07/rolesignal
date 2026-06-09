@@ -52,6 +52,16 @@ A job seeker who has specific companies they care about and wants a focused way 
 - Docker Compose local environment
 - README with architecture and screenshots
 
+## Implementation status
+
+As of `main`, the repo exceeds the original MVP sketch in several areas while remaining local/dev-oriented (not production-deployed):
+
+- **ATS ingestion:** Greenhouse, Lever, and Ashby connectors; manual sync, async worker ingestion, opt-in scheduled sync; ingestion admin UI at `/admin/ingestion`.
+- **Search:** Company slug filtering, experience requirement extraction and display, experience-aware entry/new-grad scoring.
+- **Saved searches:** Global CRUD, persisted check runs (`SavedSearchRun` / `SavedSearchMatch`), new-match UI — without auth, per-user ownership, alerts, or scheduled checks.
+
+Deferred items from the original MVP list (screenshots, hosted deployment) and new deferred work (auth, alerts, quotas) are tracked in [ROADMAP.md](ROADMAP.md).
+
 ## Out of Scope for MVP
 
 - Workday scraping
