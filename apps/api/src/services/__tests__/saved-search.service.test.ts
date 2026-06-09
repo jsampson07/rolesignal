@@ -44,6 +44,19 @@ const savedSearchRecord = {
   updatedAt: now,
 };
 
+function publicSavedSearchResponse(record: typeof savedSearchRecord) {
+  return {
+    id: record.id,
+    name: record.name,
+    query: record.query,
+    companySlugs: record.companySlugs,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+  };
+}
+
+const savedSearchResponse = publicSavedSearchResponse(savedSearchRecord);
+
 describe("savedSearchService.createSavedSearch", () => {
   beforeEach(() => {
     vi.mocked(savedSearchRepository.create).mockReset();
@@ -64,7 +77,7 @@ describe("savedSearchService.createSavedSearch", () => {
       query: "entry level software engineer",
       companySlugs: ["lumina-software", "harbor-analytics"],
     });
-    expect(result).toEqual(savedSearchRecord);
+    expect(result).toEqual(savedSearchResponse);
   });
 
   it("stores null name and empty companySlugs when omitted", async () => {
@@ -247,7 +260,7 @@ describe("savedSearchService.runSavedSearch", () => {
       companySlugs: ["lumina-software", "harbor-analytics"],
     });
     expect(result).toEqual({
-      savedSearch: savedSearchRecord,
+      savedSearch: savedSearchResponse,
       search: mockSearchResponse,
     });
   });
@@ -272,7 +285,7 @@ describe("savedSearchService.runSavedSearch", () => {
       companySlugs: [],
     });
     expect(result).toEqual({
-      savedSearch: allCompaniesRecord,
+      savedSearch: publicSavedSearchResponse(allCompaniesRecord),
       search: allCompaniesSearchResponse,
     });
   });
@@ -606,7 +619,7 @@ describe("savedSearchService.listSavedSearchRuns", () => {
 
     expect(savedSearchRunRepository.findBySavedSearchId).toHaveBeenCalledWith("saved_search_1");
     expect(result).toEqual({
-      savedSearch: savedSearchRecord,
+      savedSearch: savedSearchResponse,
       runs: [
         {
           id: "run_2",
@@ -694,7 +707,7 @@ describe("savedSearchService.getSavedSearchRun", () => {
 
     expect(savedSearchRunRepository.findByIdWithMatches).toHaveBeenCalledWith("run_1");
     expect(result).toEqual({
-      savedSearch: savedSearchRecord,
+      savedSearch: savedSearchResponse,
       run: {
         id: "run_1",
         savedSearchId: "saved_search_1",
