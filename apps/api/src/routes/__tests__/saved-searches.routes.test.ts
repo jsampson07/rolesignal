@@ -9,6 +9,7 @@ vi.mock("../../services/saved-search.service.js", () => ({
     updateSavedSearch: vi.fn(),
     deleteSavedSearch: vi.fn(),
     runSavedSearch: vi.fn(),
+    createSavedSearchRun: vi.fn(),
   },
 }));
 
@@ -189,6 +190,111 @@ describe("PATCH /saved-searches/:id", () => {
     const response = await request(app)
       .patch("/saved-searches/missing")
       .send({ query: "software engineer" });
+
+    expect(response.status).toBe(404);
+    expect(response.body).toEqual({ error: 'Saved search "missing" was not found' });
+  });
+});
+
+describe("POST /saved-searches/:id/runs", () => {
+  beforeEach(() => {
+    vi.mocked(savedSearchService.createSavedSearchRun).mockReset();
+  });
+
+  it("returns 201 with saved search, run, search, and match metadata", async () => {
+    const savedSearch = mockSavedSearchResponse();
+    const search = mockSearchResponse({
+      results: [
+        {
+          job: {
+            id: "job_1",
+            companyId: "company_1",
+            title: "Software Engineer I",
+            description: null,
+            location: null,
+            jobUrl: null,
+            roleFamily: "software-engineering",
+            seniority: "entry",
+            employmentType: null,
+            experienceMinYears: null,
+            experienceMaxYears: null,
+            experienceRequirementText: null,
+            experienceConfidence: null,
+            status: "open",
+            firstSeenAt: now,
+            lastSeenAt: now,
+            closedAt: null,
+            reopenedAt: null,
+            missingRunCount: 0,
+            externalJobId: null,
+            companySourceId: null,
+            createdAt: now,
+            updatedAt: now,
+            company: {
+              id: "company_1",
+              name: "Lumina Software",
+              slug: "lumina-software",
+              websiteUrl: null,
+            },
+          },
+          score: 90,
+          matchedSignals: ["entry-level title"],
+          penalties: [],
+        },
+      ],
+      meta: {
+        resultCount: 1,
+        searchedCompanySlugs: ["lumina-software", "harbor-analytics"],
+        searchedCompanyCount: 2,
+      },
+    });
+    const runStartedAt = new Date("2026-06-08T12:00:00.000Z");
+    const runFinishedAt = new Date("2026-06-08T12:00:01.000Z");
+
+    vi.mocked(savedSearchService.createSavedSearchRun).mockResolvedValue({
+      savedSearch,
+      run: {
+        id: "run_1",
+        savedSearchId: "saved_search_1",
+        query: "entry level software engineer",
+        companySlugs: ["lumina-software", "harbor-analytics"],
+        status: "success",
+        startedAt: runStartedAt,
+        finishedAt: runFinishedAt,
+        matchCount: 1,
+        newMatchCount: 1,
+      },
+      search,
+      matches: [
+        {
+          jobId: "job_1",
+          rank: 1,
+          score: 90,
+          isNewMatch: true,
+          matchedSignals: ["entry-level title"],
+          penalties: [],
+        },
+      ],
+      newMatchJobIds: ["job_1"],
+    });
+
+    const response = await request(app).post("/saved-searches/saved_search_1/runs");
+
+    expect(response.status).toBe(201);
+    expect(response.body.savedSearch.id).toBe("saved_search_1");
+    expect(response.body.run.id).toBe("run_1");
+    expect(response.body.run.query).toBe("entry level software engineer");
+    expect(response.body.matches).toHaveLength(1);
+    expect(response.body.newMatchJobIds).toEqual(["job_1"]);
+    expect(savedSearchService.createSavedSearchRun).toHaveBeenCalledWith("saved_search_1");
+  });
+
+  it("returns 404 when the saved search does not exist", async () => {
+    vi.mocked(savedSearchService.createSavedSearchRun).mockRejectedValue(
+      new SavedSearchError("NOT_FOUND", 'Saved search "missing" was not found'),
+    );
+
+    const response = await request(app).post("/saved-searches/missing/runs");
 
     expect(response.status).toBe(404);
     expect(response.body).toEqual({ error: 'Saved search "missing" was not found' });

@@ -1,11 +1,16 @@
 import { normalizeCompanySlugList } from "../search/normalizeCompanySlugList.js";
+import { savedSearchRunRepository } from "../repositories/saved-search-run.repository.js";
 import { savedSearchRepository } from "../repositories/saved-search.repository.js";
 import type {
   CreateSavedSearchInput,
+  CreateSavedSearchRunResponse,
   RunSavedSearchResponse,
+  SavedSearchMatchResponse,
   SavedSearchResponse,
+  SavedSearchRunResponse,
   UpdateSavedSearchInput,
 } from "../types/saved-search.types.js";
+import type { SearchResponse } from "../search/search.types.js";
 import { SavedSearchError } from "./saved-search.errors.js";
 import { searchService } from "./search.service.js";
 
@@ -95,6 +100,56 @@ async function getSavedSearchOrThrow(id: string): Promise<SavedSearchResponse> {
   return toSavedSearchResponse(savedSearch);
 }
 
+async function executeSavedSearchQuery(
+  savedSearch: SavedSearchResponse,
+): Promise<SearchResponse> {
+  return searchService.search(savedSearch.query, {
+    companySlugs: savedSearch.companySlugs,
+  });
+}
+
+function toSavedSearchRunResponse(run: {
+  id: string;
+  savedSearchId: string;
+  query: string;
+  companySlugs: string[];
+  status: string;
+  startedAt: Date;
+  finishedAt: Date | null;
+  matchCount: number;
+  newMatchCount: number;
+}): SavedSearchRunResponse {
+  return {
+    id: run.id,
+    savedSearchId: run.savedSearchId,
+    query: run.query,
+    companySlugs: run.companySlugs,
+    status: run.status,
+    startedAt: run.startedAt,
+    finishedAt: run.finishedAt,
+    matchCount: run.matchCount,
+    newMatchCount: run.newMatchCount,
+  };
+}
+
+function toSavedSearchMatchResponse(match: {
+  jobId: string;
+  rank: number;
+  score: number;
+  isNewMatch: boolean;
+  matchedSignals: unknown;
+  penalties: unknown;
+}): SavedSearchMatchResponse {
+  return {
+    jobId: match.jobId,
+    rank: match.rank,
+    score: match.score,
+    isNewMatch: match.isNewMatch,
+    matchedSignals: match.matchedSignals as string[],
+    penalties: match.penalties as string[],
+  };
+}
+
 export const savedSearchService = {
   async listSavedSearches(): Promise<SavedSearchResponse[]> {
     const savedSearches = await savedSearchRepository.findAll();
@@ -171,10 +226,47 @@ export const savedSearchService = {
 
   async runSavedSearch(id: string): Promise<RunSavedSearchResponse> {
     const savedSearch = await getSavedSearchOrThrow(id);
-    const search = await searchService.search(savedSearch.query, {
-      companySlugs: savedSearch.companySlugs,
-    });
+    const search = await executeSavedSearchQuery(savedSearch);
 
     return { savedSearch, search };
+  },
+
+  async createSavedSearchRun(id: string): Promise<CreateSavedSearchRunResponse> {
+    const savedSearch = await getSavedSearchOrThrow(id);
+    const criteria = {
+      query: savedSearch.query,
+      companySlugs: savedSearch.companySlugs,
+    };
+    const search = await executeSavedSearchQuery(savedSearch);
+    const previouslyMatchedJobIds = new Set(
+      await savedSearchRunRepository.findPreviouslyMatchedJobIds(id, criteria),
+    );
+
+    const matches = search.results.map((result, index) => ({
+      jobId: result.job.id,
+      rank: index + 1,
+      score: result.score,
+      isNewMatch: !previouslyMatchedJobIds.has(result.job.id),
+      matchedSignals: result.matchedSignals,
+      penalties: result.penalties,
+    }));
+
+    const run = await savedSearchRunRepository.createSuccessfulRunWithMatches({
+      savedSearchId: id,
+      criteria,
+      matches,
+    });
+
+    const matchResponses = run.matches.map(toSavedSearchMatchResponse);
+
+    return {
+      savedSearch,
+      run: toSavedSearchRunResponse(run),
+      search,
+      matches: matchResponses,
+      newMatchJobIds: matchResponses
+        .filter((match) => match.isNewMatch)
+        .map((match) => match.jobId),
+    };
   },
 };
