@@ -54,3 +54,14 @@ export type CreateSavedSearchRunResponse = {
   matches: SavedSearchMatchResponse[];
   newMatchJobIds: string[];
 };
+
+export type ListSavedSearchRunsResponse = {
+  savedSearch: SavedSearchResponse;
+  runs: SavedSearchRunResponse[];
+};
+
+export type GetSavedSearchRunResponse = {
+  savedSearch: SavedSearchResponse;
+  run: SavedSearchRunResponse;
+  matches: SavedSearchMatchResponse[];
+};

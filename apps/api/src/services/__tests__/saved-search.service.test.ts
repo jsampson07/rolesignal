@@ -20,6 +20,8 @@ vi.mock("../../repositories/saved-search-run.repository.js", () => ({
   savedSearchRunRepository: {
     findPreviouslyMatchedJobIds: vi.fn(),
     createSuccessfulRunWithMatches: vi.fn(),
+    findBySavedSearchId: vi.fn(),
+    findByIdWithMatches: vi.fn(),
   },
 }));
 
@@ -555,5 +557,207 @@ describe("savedSearchService.createSavedSearchRun", () => {
 
     expect(searchService.search).not.toHaveBeenCalled();
     expect(savedSearchRunRepository.createSuccessfulRunWithMatches).not.toHaveBeenCalled();
+  });
+});
+
+describe("savedSearchService.listSavedSearchRuns", () => {
+  const runSummaries = [
+    {
+      id: "run_2",
+      savedSearchId: "saved_search_1",
+      query: "entry level software engineer",
+      companySlugs: ["lumina-software", "harbor-analytics"],
+      status: "success",
+      startedAt: new Date("2026-06-08T13:00:00.000Z"),
+      finishedAt: new Date("2026-06-08T13:00:01.000Z"),
+      matchCount: 1,
+      newMatchCount: 0,
+      errorMessage: null,
+    },
+    {
+      id: "run_1",
+      savedSearchId: "saved_search_1",
+      query: "entry level software engineer",
+      companySlugs: ["lumina-software", "harbor-analytics"],
+      status: "success",
+      startedAt: new Date("2026-06-08T12:00:00.000Z"),
+      finishedAt: new Date("2026-06-08T12:00:01.000Z"),
+      matchCount: 2,
+      newMatchCount: 2,
+      errorMessage: null,
+    },
+  ];
+
+  beforeEach(() => {
+    vi.mocked(savedSearchRepository.findById).mockReset();
+    vi.mocked(savedSearchRunRepository.findBySavedSearchId).mockReset();
+  });
+
+  it("returns saved search metadata and run summaries without matches", async () => {
+    vi.mocked(savedSearchRepository.findById).mockResolvedValue(savedSearchRecord);
+    vi.mocked(savedSearchRunRepository.findBySavedSearchId).mockResolvedValue(runSummaries);
+
+    const result = await savedSearchService.listSavedSearchRuns("saved_search_1");
+
+    expect(savedSearchRunRepository.findBySavedSearchId).toHaveBeenCalledWith("saved_search_1");
+    expect(result).toEqual({
+      savedSearch: savedSearchRecord,
+      runs: [
+        {
+          id: "run_2",
+          savedSearchId: "saved_search_1",
+          query: "entry level software engineer",
+          companySlugs: ["lumina-software", "harbor-analytics"],
+          status: "success",
+          startedAt: runSummaries[0].startedAt,
+          finishedAt: runSummaries[0].finishedAt,
+          matchCount: 1,
+          newMatchCount: 0,
+        },
+        {
+          id: "run_1",
+          savedSearchId: "saved_search_1",
+          query: "entry level software engineer",
+          companySlugs: ["lumina-software", "harbor-analytics"],
+          status: "success",
+          startedAt: runSummaries[1].startedAt,
+          finishedAt: runSummaries[1].finishedAt,
+          matchCount: 2,
+          newMatchCount: 2,
+        },
+      ],
+    });
+  });
+
+  it("throws when the saved search does not exist", async () => {
+    vi.mocked(savedSearchRepository.findById).mockResolvedValue(null);
+
+    await expect(savedSearchService.listSavedSearchRuns("missing")).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+
+    expect(savedSearchRunRepository.findBySavedSearchId).not.toHaveBeenCalled();
+  });
+});
+
+describe("savedSearchService.getSavedSearchRun", () => {
+  const runWithMatches = {
+    id: "run_1",
+    savedSearchId: "saved_search_1",
+    query: "entry level software engineer",
+    companySlugs: ["lumina-software", "harbor-analytics"],
+    status: "success",
+    startedAt: now,
+    finishedAt: new Date("2026-06-08T12:00:01.000Z"),
+    matchCount: 2,
+    newMatchCount: 1,
+    errorMessage: null,
+    matches: [
+      {
+        id: "match_1",
+        savedSearchRunId: "run_1",
+        jobId: "job_1",
+        rank: 1,
+        score: 90,
+        isNewMatch: true,
+        matchedSignals: ["entry-level title"],
+        penalties: [],
+      },
+      {
+        id: "match_2",
+        savedSearchRunId: "run_1",
+        jobId: "job_2",
+        rank: 2,
+        score: 80,
+        isNewMatch: false,
+        matchedSignals: ["software engineer title"],
+        penalties: [],
+      },
+    ],
+  };
+
+  beforeEach(() => {
+    vi.mocked(savedSearchRepository.findById).mockReset();
+    vi.mocked(savedSearchRunRepository.findByIdWithMatches).mockReset();
+  });
+
+  it("returns saved search metadata, run metadata, and match metadata", async () => {
+    vi.mocked(savedSearchRepository.findById).mockResolvedValue(savedSearchRecord);
+    vi.mocked(savedSearchRunRepository.findByIdWithMatches).mockResolvedValue(runWithMatches);
+
+    const result = await savedSearchService.getSavedSearchRun("saved_search_1", "run_1");
+
+    expect(savedSearchRunRepository.findByIdWithMatches).toHaveBeenCalledWith("run_1");
+    expect(result).toEqual({
+      savedSearch: savedSearchRecord,
+      run: {
+        id: "run_1",
+        savedSearchId: "saved_search_1",
+        query: "entry level software engineer",
+        companySlugs: ["lumina-software", "harbor-analytics"],
+        status: "success",
+        startedAt: now,
+        finishedAt: runWithMatches.finishedAt,
+        matchCount: 2,
+        newMatchCount: 1,
+      },
+      matches: [
+        {
+          jobId: "job_1",
+          rank: 1,
+          score: 90,
+          isNewMatch: true,
+          matchedSignals: ["entry-level title"],
+          penalties: [],
+        },
+        {
+          jobId: "job_2",
+          rank: 2,
+          score: 80,
+          isNewMatch: false,
+          matchedSignals: ["software engineer title"],
+          penalties: [],
+        },
+      ],
+    });
+  });
+
+  it("throws when the saved search does not exist", async () => {
+    vi.mocked(savedSearchRepository.findById).mockResolvedValue(null);
+
+    await expect(
+      savedSearchService.getSavedSearchRun("missing", "run_1"),
+    ).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+
+    expect(savedSearchRunRepository.findByIdWithMatches).not.toHaveBeenCalled();
+  });
+
+  it("throws when the run does not exist", async () => {
+    vi.mocked(savedSearchRepository.findById).mockResolvedValue(savedSearchRecord);
+    vi.mocked(savedSearchRunRepository.findByIdWithMatches).mockResolvedValue(null);
+
+    await expect(
+      savedSearchService.getSavedSearchRun("saved_search_1", "missing"),
+    ).rejects.toMatchObject({
+      code: "NOT_FOUND",
+      message: 'Saved search run "missing" was not found',
+    });
+  });
+
+  it("throws when the run belongs to a different saved search", async () => {
+    vi.mocked(savedSearchRepository.findById).mockResolvedValue(savedSearchRecord);
+    vi.mocked(savedSearchRunRepository.findByIdWithMatches).mockResolvedValue({
+      ...runWithMatches,
+      savedSearchId: "saved_search_2",
+    });
+
+    await expect(
+      savedSearchService.getSavedSearchRun("saved_search_1", "run_1"),
+    ).rejects.toMatchObject({
+      code: "NOT_FOUND",
+      message: 'Saved search run "run_1" was not found',
+    });
   });
 });

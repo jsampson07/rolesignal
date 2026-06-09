@@ -76,4 +76,22 @@ export const savedSearchRunRepository = {
       return run;
     });
   },
+
+  findBySavedSearchId(savedSearchId: string) {
+    return prisma.savedSearchRun.findMany({
+      where: { savedSearchId },
+      orderBy: { startedAt: "desc" },
+    });
+  },
+
+  findByIdWithMatches(runId: string) {
+    return prisma.savedSearchRun.findUnique({
+      where: { id: runId },
+      include: {
+        matches: {
+          orderBy: { rank: "asc" },
+        },
+      },
+    });
+  },
 };

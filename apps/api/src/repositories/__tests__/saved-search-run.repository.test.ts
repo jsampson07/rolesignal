@@ -5,6 +5,10 @@ vi.mock("../../db/prisma.js", () => ({
     savedSearchMatch: {
       findMany: vi.fn(),
     },
+    savedSearchRun: {
+      findMany: vi.fn(),
+      findUnique: vi.fn(),
+    },
     $transaction: vi.fn(),
   },
 }));
@@ -121,5 +125,111 @@ describe("savedSearchRunRepository.createSuccessfulRunWithMatches", () => {
 
     expect(result).toEqual(createdRun);
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("savedSearchRunRepository.findBySavedSearchId", () => {
+  beforeEach(() => {
+    vi.mocked(prisma.savedSearchRun.findMany).mockReset();
+  });
+
+  it("queries runs for a saved search ordered by startedAt descending", async () => {
+    const runs = [
+      {
+        id: "run_2",
+        savedSearchId: "saved_search_1",
+        query: "entry level software engineer",
+        companySlugs: ["lumina-software"],
+        status: "success",
+        startedAt: new Date("2026-06-08T13:00:00.000Z"),
+        finishedAt: new Date("2026-06-08T13:00:01.000Z"),
+        matchCount: 1,
+        newMatchCount: 0,
+        errorMessage: null,
+      },
+      {
+        id: "run_1",
+        savedSearchId: "saved_search_1",
+        query: "entry level software engineer",
+        companySlugs: ["lumina-software"],
+        status: "success",
+        startedAt: new Date("2026-06-08T12:00:00.000Z"),
+        finishedAt: new Date("2026-06-08T12:00:01.000Z"),
+        matchCount: 2,
+        newMatchCount: 2,
+        errorMessage: null,
+      },
+    ];
+
+    vi.mocked(prisma.savedSearchRun.findMany).mockResolvedValue(
+      runs as Awaited<ReturnType<typeof prisma.savedSearchRun.findMany>>,
+    );
+
+    const result = await savedSearchRunRepository.findBySavedSearchId("saved_search_1");
+
+    expect(prisma.savedSearchRun.findMany).toHaveBeenCalledWith({
+      where: { savedSearchId: "saved_search_1" },
+      orderBy: { startedAt: "desc" },
+    });
+    expect(result).toEqual(runs);
+  });
+});
+
+describe("savedSearchRunRepository.findByIdWithMatches", () => {
+  beforeEach(() => {
+    vi.mocked(prisma.savedSearchRun.findUnique).mockReset();
+  });
+
+  it("queries a run by id with matches ordered by rank ascending", async () => {
+    const runWithMatches = {
+      id: "run_1",
+      savedSearchId: "saved_search_1",
+      query: "entry level software engineer",
+      companySlugs: ["lumina-software"],
+      status: "success",
+      startedAt: new Date("2026-06-08T12:00:00.000Z"),
+      finishedAt: new Date("2026-06-08T12:00:01.000Z"),
+      matchCount: 2,
+      newMatchCount: 1,
+      errorMessage: null,
+      matches: [
+        {
+          id: "match_1",
+          savedSearchRunId: "run_1",
+          jobId: "job_1",
+          rank: 1,
+          score: 90,
+          isNewMatch: true,
+          matchedSignals: ["entry-level title"],
+          penalties: [],
+        },
+        {
+          id: "match_2",
+          savedSearchRunId: "run_1",
+          jobId: "job_2",
+          rank: 2,
+          score: 80,
+          isNewMatch: false,
+          matchedSignals: ["software engineer title"],
+          penalties: [],
+        },
+      ],
+    };
+
+    vi.mocked(prisma.savedSearchRun.findUnique).mockResolvedValue(
+      runWithMatches as Awaited<ReturnType<typeof prisma.savedSearchRun.findUnique>>,
+    );
+
+    const result = await savedSearchRunRepository.findByIdWithMatches("run_1");
+
+    expect(prisma.savedSearchRun.findUnique).toHaveBeenCalledWith({
+      where: { id: "run_1" },
+      include: {
+        matches: {
+          orderBy: { rank: "asc" },
+        },
+      },
+    });
+    expect(result).toEqual(runWithMatches);
   });
 });

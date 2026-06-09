@@ -4,6 +4,8 @@ import { savedSearchRepository } from "../repositories/saved-search.repository.j
 import type {
   CreateSavedSearchInput,
   CreateSavedSearchRunResponse,
+  GetSavedSearchRunResponse,
+  ListSavedSearchRunsResponse,
   RunSavedSearchResponse,
   SavedSearchMatchResponse,
   SavedSearchResponse,
@@ -267,6 +269,31 @@ export const savedSearchService = {
       newMatchJobIds: matchResponses
         .filter((match) => match.isNewMatch)
         .map((match) => match.jobId),
+    };
+  },
+
+  async listSavedSearchRuns(id: string): Promise<ListSavedSearchRunsResponse> {
+    const savedSearch = await getSavedSearchOrThrow(id);
+    const runs = await savedSearchRunRepository.findBySavedSearchId(id);
+
+    return {
+      savedSearch,
+      runs: runs.map(toSavedSearchRunResponse),
+    };
+  },
+
+  async getSavedSearchRun(id: string, runId: string): Promise<GetSavedSearchRunResponse> {
+    const savedSearch = await getSavedSearchOrThrow(id);
+    const run = await savedSearchRunRepository.findByIdWithMatches(runId);
+
+    if (run === null || run.savedSearchId !== id) {
+      throw new SavedSearchError("NOT_FOUND", `Saved search run "${runId}" was not found`);
+    }
+
+    return {
+      savedSearch,
+      run: toSavedSearchRunResponse(run),
+      matches: run.matches.map(toSavedSearchMatchResponse),
     };
   },
 };
