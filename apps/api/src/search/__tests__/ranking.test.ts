@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { normalizeIngestedJobTaxonomy } from "../../job-taxonomy/normalize-ingested-job-taxonomy.js";
 import { buildQuerySearchText } from "../normalize.js";
 import { parseQueryIntent, scoreJob } from "../scoreJob.js";
 import { filterRelevantResults, MIN_RELEVANCE_SCORE } from "../relevance.js";
@@ -127,6 +128,27 @@ describe("search ranking invariants", () => {
 
       expect(explicitScore).toBeGreaterThan(inferredScore);
       expect(inferredScore).toBeGreaterThanOrEqual(MIN_RELEVANCE_SCORE);
+    });
+
+    it("excludes Expert Engineer with internship commitment from entry-level software engineer results", () => {
+      const taxonomy = normalizeIngestedJobTaxonomy({
+        title: "Expert Engineer",
+        employmentType: "internship",
+      });
+
+      expect(taxonomy.seniority).not.toBe("entry");
+
+      const job = mockJob({
+        title: "Expert Engineer",
+        roleFamily: taxonomy.roleFamily,
+        seniority: taxonomy.seniority,
+      });
+      const normalizedQuery = buildQuerySearchText("entry level software engineer");
+      const scoring = scoreJob(normalizedQuery, job);
+
+      expect(scoring.matchedSignals).not.toContain("entry-level seniority");
+      expect(scoring.score).toBeLessThan(MIN_RELEVANCE_SCORE);
+      expect(filterRelevantResults([{ job, score: scoring.score }])).toEqual([]);
     });
   });
 

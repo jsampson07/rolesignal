@@ -149,6 +149,31 @@ function hasInternTitleSignal(title: string): boolean {
   return /\bintern\b/.test(title);
 }
 
+/** Title signals that should not be downgraded to entry by commitment metadata alone. */
+function hasSeniorPlusTitleSignal(title: string): boolean {
+  if (titleIncludes(title, "principal")) {
+    return true;
+  }
+
+  if (titleIncludes(title, "staff")) {
+    return true;
+  }
+
+  if (titleIncludes(title, "expert")) {
+    return true;
+  }
+
+  if (titleIncludes(title, "senior") || /\bsr\b/.test(title)) {
+    return true;
+  }
+
+  if (titleIncludes(title, "lead") && !titleIncludes(title, "team lead")) {
+    return true;
+  }
+
+  return false;
+}
+
 function hasEntryTitleSignals(title: string, roleFamily: RoleFamily): boolean {
   if (ENTRY_TITLE_PHRASES.some((phrase) => titleIncludesEntryPhrase(title, phrase))) {
     return true;
@@ -206,6 +231,10 @@ function inferSeniority(
     return "staff";
   }
 
+  if (titleIncludes(title, "expert")) {
+    return "senior";
+  }
+
   if (
     titleIncludes(title, "senior") ||
     /\bsr\b/.test(title) ||
@@ -214,7 +243,11 @@ function inferSeniority(
     return "senior";
   }
 
-  if (employmentType === "internship" || hasInternTitleSignal(title)) {
+  if (hasInternTitleSignal(title)) {
+    return "entry";
+  }
+
+  if (employmentType === "internship" && !hasSeniorPlusTitleSignal(title)) {
     return "entry";
   }
 

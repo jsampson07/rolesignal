@@ -39,6 +39,45 @@ describe("normalizeIngestedJobTaxonomy", () => {
         seniority: "entry",
       });
     });
+
+    it.each([
+      ["Expert Engineer", "senior"],
+      ["Software Engineer", "entry"],
+      ["Software Engineering Intern", "entry"],
+      ["Engineering Intern", "entry"],
+      ["Software Engineer Intern", "entry"],
+    ] as const)(
+      'with employmentType "internship", "%s" is classified as %s',
+      (title, seniority) => {
+        expect(
+          normalizeIngestedJobTaxonomy({
+            title,
+            employmentType: "internship",
+          }),
+        ).toEqual({
+          roleFamily: "software_engineering",
+          seniority,
+        });
+      },
+    );
+
+    it.each([
+      ["Senior Engineer", "senior"],
+      ["Staff Engineer", "staff"],
+    ] as const)(
+      'does not classify "%s" as entry when commitment is internship',
+      (title, seniority) => {
+        expect(
+          normalizeIngestedJobTaxonomy({
+            title,
+            employmentType: "internship",
+          }),
+        ).toEqual({
+          roleFamily: "software_engineering",
+          seniority,
+        });
+      },
+    );
   });
 
   describe("senior-plus software engineering", () => {
