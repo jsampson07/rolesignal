@@ -8,11 +8,12 @@ datasource db {
 }
 
 model User {
-  id           String   @id @default(cuid())
-  email        String   @unique
-  passwordHash String
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id            String        @id @default(cuid())
+  email         String        @unique
+  passwordHash  String
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  savedSearches SavedSearch[]
 }
 
 model Company {
@@ -130,12 +131,16 @@ model Job {
 
 model SavedSearch {
   id           String           @id @default(cuid())
+  userId       String?
+  user         User?            @relation(fields: [userId], references: [id], onDelete: Cascade)
   name         String?
   query        String
   companySlugs String[]         @default([])
   createdAt    DateTime         @default(now())
   updatedAt    DateTime         @updatedAt
   runs         SavedSearchRun[]
+
+  @@index([userId])
 }
 
 model SavedSearchRun {

@@ -15,6 +15,7 @@ import { JobDetailDrawer } from "../components/JobDetailDrawer.js";
 import { SavedSearchesPanel } from "../components/SavedSearchesPanel.js";
 import { SaveSearchForm } from "../components/SaveSearchForm.js";
 import { SearchResultCard } from "../components/SearchResultCard.js";
+import { useAuth } from "../context/AuthContext.js";
 import type { SavedSearch, SavedSearchCheckStatusState } from "../types/saved-search.js";
 import type { CompanyResponse, SearchResponse, SearchResultItem } from "../types/search.js";
 import type { CheckedSearchResultsSummary } from "../utils/savedSearchDisplay.js";
@@ -57,6 +58,8 @@ function renderResultsSummary(summary: ResultsSummary) {
 }
 
 export function SearchPage() {
+  const { user, isLoading: isAuthLoading } = useAuth();
+  const isAuthenticated = user !== null;
   const [query, setQuery] = useState("");
   const [companies, setCompanies] = useState<CompanyResponse[]>([]);
   const [selectedCompanySlugs, setSelectedCompanySlugs] = useState<string[]>([]);
@@ -67,7 +70,7 @@ export function SearchPage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [selectedResult, setSelectedResult] = useState<SearchResultItem | null>(null);
   const [savedSearches, setSavedSearches] = useState<SavedSearch[]>([]);
-  const [isLoadingSavedSearches, setIsLoadingSavedSearches] = useState(true);
+  const [isLoadingSavedSearches, setIsLoadingSavedSearches] = useState(false);
   const [savedSearchesErrorMessage, setSavedSearchesErrorMessage] = useState<string | null>(null);
   const [savedSearchesSuccessMessage, setSavedSearchesSuccessMessage] = useState<string | null>(
     null,
@@ -90,6 +93,19 @@ export function SearchPage() {
     setCheckedSavedSearchId(null);
     setCheckedNewMatchCount(0);
   }, []);
+
+  const clearSavedSearchState = useCallback(() => {
+    setSavedSearches([]);
+    setCheckStatuses({});
+    setSavedSearchesErrorMessage(null);
+    setSavedSearchesSuccessMessage(null);
+    setIsSaveFormOpen(false);
+    setSaveSearchErrorMessage(null);
+    setDeletingSavedSearchId(null);
+    setCheckingSavedSearchId(null);
+    setIsLoadingSavedSearches(false);
+    clearCheckedMatchContext();
+  }, [clearCheckedMatchContext]);
 
   const loadCheckStatuses = useCallback(async (searches: SavedSearch[]) => {
     const results = await Promise.all(
@@ -195,12 +211,23 @@ export function SearchPage() {
     }
 
     void loadCompanies();
-    void loadSavedSearches();
 
     return () => {
       isMounted = false;
     };
-  }, [loadSavedSearches]);
+  }, []);
+
+  useEffect(() => {
+    if (isAuthLoading) {
+      return;
+    }
+
+    clearSavedSearchState();
+
+    if (user !== null) {
+      void loadSavedSearches();
+    }
+  }, [user?.id, isAuthLoading, clearSavedSearchState, loadSavedSearches]);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -208,6 +235,10 @@ export function SearchPage() {
   };
 
   const handleOpenSaveForm = () => {
+    if (!isAuthenticated) {
+      return;
+    }
+
     const trimmedQuery = query.trim();
 
     if (trimmedQuery.length === 0) {
@@ -426,14 +457,16 @@ export function SearchPage() {
           <button className="search-form__button" type="submit" disabled={isLoading || isCheckingSavedSearch}>
             {isLoading ? "Searching…" : "Search"}
           </button>
-          <button
-            className="search-form__button search-form__button--secondary"
-            type="button"
-            onClick={handleOpenSaveForm}
-            disabled={isSavingSearch}
-          >
-            Save search
-          </button>
+          {isAuthenticated ? (
+            <button
+              className="search-form__button search-form__button--secondary"
+              type="button"
+              onClick={handleOpenSaveForm}
+              disabled={isSavingSearch}
+            >
+              Save search
+            </button>
+          ) : null}
         </div>
       </form>
 
@@ -446,6 +479,7 @@ export function SearchPage() {
       />
 
       <SavedSearchesPanel
+        isAuthenticated={isAuthenticated}
         savedSearches={savedSearches}
         companies={companies}
         isLoading={isLoadingSavedSearches}

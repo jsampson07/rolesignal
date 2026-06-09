@@ -1,3 +1,5 @@
+import { Link } from "react-router-dom";
+
 import type { SavedSearch, SavedSearchCheckStatusState } from "../types/saved-search.js";
 import type { CompanyResponse } from "../types/search.js";
 import {
@@ -8,6 +10,7 @@ import {
 } from "../utils/savedSearchDisplay.js";
 
 type SavedSearchesPanelProps = {
+  isAuthenticated: boolean;
   savedSearches: SavedSearch[];
   companies: CompanyResponse[];
   isLoading: boolean;
@@ -24,6 +27,7 @@ type SavedSearchesPanelProps = {
 };
 
 export function SavedSearchesPanel({
+  isAuthenticated,
   savedSearches,
   companies,
   isLoading,
@@ -44,37 +48,49 @@ export function SavedSearchesPanel({
         <h2 className="saved-searches__heading" id="saved-searches-heading">
           Saved searches
         </h2>
-        <p className="saved-searches__hint">
-          <strong>Search</strong> — click a saved search to run it again (live search, no check
-          saved).
-        </p>
-        <p className="saved-searches__hint">
-          <strong>Check for new matches</strong> — saves a check and highlights roles new since your
-          last run.
-        </p>
+        {isAuthenticated ? (
+          <>
+            <p className="saved-searches__hint">
+              <strong>Search</strong> — click a saved search to run it again (live search, no check
+              saved).
+            </p>
+            <p className="saved-searches__hint">
+              <strong>Check for new matches</strong> — saves a check and highlights roles new since
+              your last run.
+            </p>
+          </>
+        ) : null}
       </div>
 
-      {isLoading ? (
+      {!isAuthenticated ? (
+        <p className="saved-searches__message">
+          <Link to="/login">Sign in</Link> to save searches and check for new matches.
+        </p>
+      ) : null}
+
+      {isAuthenticated && isLoading ? (
         <p className="saved-searches__message">Loading saved searches…</p>
       ) : null}
 
-      {!isLoading && errorMessage ? (
+      {isAuthenticated && !isLoading && errorMessage ? (
         <p className="saved-searches__message saved-searches__message--error" role="alert">
           {errorMessage}
         </p>
       ) : null}
 
-      {!isLoading && successMessage ? (
+      {isAuthenticated && !isLoading && successMessage ? (
         <p className="saved-searches__message saved-searches__message--success" role="status">
           {successMessage}
         </p>
       ) : null}
 
-      {!isLoading && !errorMessage && savedSearches.length === 0 ? (
-        <p className="saved-searches__message">No saved searches yet. Save your current search above.</p>
+      {isAuthenticated && !isLoading && !errorMessage && savedSearches.length === 0 ? (
+        <p className="saved-searches__message">
+          No saved searches yet. Save your current search above.
+        </p>
       ) : null}
 
-      {!isLoading && savedSearches.length > 0 ? (
+      {isAuthenticated && !isLoading && savedSearches.length > 0 ? (
         <ul className="saved-searches__list">
           {savedSearches.map((savedSearch) => {
             const isActive = savedSearchMatchesFormState(

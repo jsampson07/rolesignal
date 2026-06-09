@@ -93,8 +93,11 @@ function resolveCompanySlugs(companySlugs: string[] | undefined): string[] {
   }
 }
 
-async function getSavedSearchOrThrow(id: string): Promise<SavedSearchResponse> {
-  const savedSearch = await savedSearchRepository.findById(id);
+async function getSavedSearchOrThrow(
+  id: string,
+  userId: string,
+): Promise<SavedSearchResponse> {
+  const savedSearch = await savedSearchRepository.findByIdForUser(id, userId);
   if (savedSearch === null) {
     throw new SavedSearchError("NOT_FOUND", `Saved search "${id}" was not found`);
   }
@@ -153,22 +156,26 @@ function toSavedSearchMatchResponse(match: {
 }
 
 export const savedSearchService = {
-  async listSavedSearches(): Promise<SavedSearchResponse[]> {
-    const savedSearches = await savedSearchRepository.findAll();
+  async listSavedSearches(userId: string): Promise<SavedSearchResponse[]> {
+    const savedSearches = await savedSearchRepository.findAllByUserId(userId);
     return savedSearches.map(toSavedSearchResponse);
   },
 
-  async getSavedSearch(id: string): Promise<SavedSearchResponse> {
-    return getSavedSearchOrThrow(id);
+  async getSavedSearch(id: string, userId: string): Promise<SavedSearchResponse> {
+    return getSavedSearchOrThrow(id, userId);
   },
 
-  async createSavedSearch(input: CreateSavedSearchInput): Promise<SavedSearchResponse> {
+  async createSavedSearch(
+    userId: string,
+    input: CreateSavedSearchInput,
+  ): Promise<SavedSearchResponse> {
     const query = validateQuery(input.query);
     const name = resolveName(input.name);
     validateName(name);
     const companySlugs = resolveCompanySlugs(input.companySlugs);
 
     const created = await savedSearchRepository.create({
+      userId,
       name,
       query,
       companySlugs,
@@ -179,9 +186,10 @@ export const savedSearchService = {
 
   async updateSavedSearch(
     id: string,
+    userId: string,
     input: UpdateSavedSearchInput,
   ): Promise<SavedSearchResponse> {
-    const existing = await savedSearchRepository.findById(id);
+    const existing = await savedSearchRepository.findByIdForUser(id, userId);
     if (existing === null) {
       throw new SavedSearchError("NOT_FOUND", `Saved search "${id}" was not found`);
     }
@@ -217,8 +225,8 @@ export const savedSearchService = {
     return toSavedSearchResponse(updated);
   },
 
-  async deleteSavedSearch(id: string): Promise<void> {
-    const existing = await savedSearchRepository.findById(id);
+  async deleteSavedSearch(id: string, userId: string): Promise<void> {
+    const existing = await savedSearchRepository.findByIdForUser(id, userId);
     if (existing === null) {
       throw new SavedSearchError("NOT_FOUND", `Saved search "${id}" was not found`);
     }
@@ -226,15 +234,18 @@ export const savedSearchService = {
     await savedSearchRepository.delete(id);
   },
 
-  async runSavedSearch(id: string): Promise<RunSavedSearchResponse> {
-    const savedSearch = await getSavedSearchOrThrow(id);
+  async runSavedSearch(id: string, userId: string): Promise<RunSavedSearchResponse> {
+    const savedSearch = await getSavedSearchOrThrow(id, userId);
     const search = await executeSavedSearchQuery(savedSearch);
 
     return { savedSearch, search };
   },
 
-  async createSavedSearchRun(id: string): Promise<CreateSavedSearchRunResponse> {
-    const savedSearch = await getSavedSearchOrThrow(id);
+  async createSavedSearchRun(
+    id: string,
+    userId: string,
+  ): Promise<CreateSavedSearchRunResponse> {
+    const savedSearch = await getSavedSearchOrThrow(id, userId);
     const criteria = {
       query: savedSearch.query,
       companySlugs: savedSearch.companySlugs,
@@ -272,8 +283,11 @@ export const savedSearchService = {
     };
   },
 
-  async listSavedSearchRuns(id: string): Promise<ListSavedSearchRunsResponse> {
-    const savedSearch = await getSavedSearchOrThrow(id);
+  async listSavedSearchRuns(
+    id: string,
+    userId: string,
+  ): Promise<ListSavedSearchRunsResponse> {
+    const savedSearch = await getSavedSearchOrThrow(id, userId);
     const runs = await savedSearchRunRepository.findBySavedSearchId(id);
 
     return {
@@ -282,8 +296,12 @@ export const savedSearchService = {
     };
   },
 
-  async getSavedSearchRun(id: string, runId: string): Promise<GetSavedSearchRunResponse> {
-    const savedSearch = await getSavedSearchOrThrow(id);
+  async getSavedSearchRun(
+    id: string,
+    userId: string,
+    runId: string,
+  ): Promise<GetSavedSearchRunResponse> {
+    const savedSearch = await getSavedSearchOrThrow(id, userId);
     const run = await savedSearchRunRepository.findByIdWithMatches(runId);
 
     if (run === null || run.savedSearchId !== id) {
