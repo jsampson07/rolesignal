@@ -104,6 +104,11 @@ export function SearchPage() {
     setCheckedNewMatchCount(0);
   }, []);
 
+  const clearSavedSearchAlert = useCallback(() => {
+    setSavedSearchesSuccessMessage(null);
+    setSavedSearchesErrorMessage(null);
+  }, []);
+
   const clearSavedSearchState = useCallback(() => {
     setSavedSearches([]);
     setCheckStatuses({});
@@ -119,6 +124,17 @@ export function SearchPage() {
     setIsLoadingSavedSearches(false);
     clearCheckedMatchContext();
   }, [clearCheckedMatchContext]);
+
+  const resetToLoggedOutState = useCallback(() => {
+    setQuery("");
+    setSelectedCompanySlugs([]);
+    setSearchResponse(null);
+    setErrorMessage(null);
+    setSelectedResult(null);
+    setIsLoading(false);
+    detailsTriggerRef.current = null;
+    clearSavedSearchState();
+  }, [clearSavedSearchState]);
 
   const loadCheckStatuses = useCallback(async (searches: SavedSearch[]) => {
     const results = await Promise.all(
@@ -151,6 +167,7 @@ export function SearchPage() {
 
   const runSearch = useCallback(
     async (nextQuery: string, nextCompanySlugs: string[]) => {
+      clearSavedSearchAlert();
       clearCheckedMatchContext();
       setIsLoading(true);
       setErrorMessage(null);
@@ -170,7 +187,7 @@ export function SearchPage() {
         setIsLoading(false);
       }
     },
-    [clearCheckedMatchContext],
+    [clearCheckedMatchContext, clearSavedSearchAlert],
   );
 
   const loadSavedSearches = useCallback(async () => {
@@ -231,12 +248,14 @@ export function SearchPage() {
       return;
     }
 
-    clearSavedSearchState();
-
-    if (user !== null) {
-      void loadSavedSearches();
+    if (user === null) {
+      resetToLoggedOutState();
+      return;
     }
-  }, [user?.id, isAuthLoading, clearSavedSearchState, loadSavedSearches]);
+
+    clearSavedSearchState();
+    void loadSavedSearches();
+  }, [user?.id, isAuthLoading, resetToLoggedOutState, clearSavedSearchState, loadSavedSearches]);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -259,7 +278,7 @@ export function SearchPage() {
     }
 
     setSaveSearchErrorMessage(null);
-    setSavedSearchesSuccessMessage(null);
+    clearSavedSearchAlert();
     setIsSaveFormOpen(true);
   };
 
@@ -271,7 +290,7 @@ export function SearchPage() {
   const handleSaveSearch = async (name: string) => {
     setIsSavingSearch(true);
     setSaveSearchErrorMessage(null);
-    setSavedSearchesSuccessMessage(null);
+    clearSavedSearchAlert();
 
     try {
       const response = await createSavedSearch({
@@ -299,16 +318,15 @@ export function SearchPage() {
   };
 
   const handleApplySavedSearch = async (savedSearch: SavedSearch) => {
+    clearSavedSearchAlert();
     setQuery(savedSearch.query);
     setSelectedCompanySlugs(savedSearch.companySlugs);
-    setSavedSearchesSuccessMessage(null);
     await runSearch(savedSearch.query, savedSearch.companySlugs);
   };
 
   const handleCheckForNewMatches = async (savedSearch: SavedSearch) => {
     setCheckingSavedSearchId(savedSearch.id);
-    setSavedSearchesErrorMessage(null);
-    setSavedSearchesSuccessMessage(null);
+    clearSavedSearchAlert();
     setErrorMessage(null);
     setSelectedResult(null);
 
@@ -344,12 +362,13 @@ export function SearchPage() {
   };
 
   const handleEditSavedSearch = (savedSearch: SavedSearch) => {
+    clearSavedSearchAlert();
     setEditingSavedSearchId(savedSearch.id);
     setEditSavedSearchErrorMessage(null);
-    setSavedSearchesSuccessMessage(null);
   };
 
   const handleCancelEditSavedSearch = () => {
+    clearSavedSearchAlert();
     setEditingSavedSearchId(null);
     setEditSavedSearchErrorMessage(null);
     setSavingSavedSearchId(null);
@@ -368,8 +387,7 @@ export function SearchPage() {
   ) => {
     setSavingSavedSearchId(savedSearch.id);
     setEditSavedSearchErrorMessage(null);
-    setSavedSearchesErrorMessage(null);
-    setSavedSearchesSuccessMessage(null);
+    clearSavedSearchAlert();
 
     try {
       const response = await updateSavedSearch(savedSearch.id, payload);
@@ -395,8 +413,7 @@ export function SearchPage() {
 
   const handleDeleteSavedSearch = async (savedSearch: SavedSearch) => {
     setDeletingSavedSearchId(savedSearch.id);
-    setSavedSearchesErrorMessage(null);
-    setSavedSearchesSuccessMessage(null);
+    clearSavedSearchAlert();
 
     try {
       await deleteSavedSearch(savedSearch.id);
@@ -469,12 +486,13 @@ export function SearchPage() {
   return (
     <main className="app">
       <header className="app__header">
-        <h1>RoleSignal</h1>
+        <h1>Find the role for you</h1>
         <p className="app__subtitle">
-          Search seeded roles with explainable matching against your target query.
+          Search target companies and review explainable match summaries for each role.
         </p>
       </header>
 
+      <section className="search-workspace" aria-label="Search controls">
       <form className="search-form" onSubmit={handleSubmit}>
         <fieldset className="company-filter">
           <legend className="company-filter__legend">Target companies</legend>
@@ -492,7 +510,10 @@ export function SearchPage() {
             <CompanySelector
               companies={companies}
               selectedSlugs={selectedCompanySlugs}
-              onSelectedSlugsChange={setSelectedCompanySlugs}
+              onSelectedSlugsChange={(slugs) => {
+                clearSavedSearchAlert();
+                setSelectedCompanySlugs(slugs);
+              }}
             />
           ) : null}
 
@@ -510,7 +531,10 @@ export function SearchPage() {
             className="search-form__input"
             type="search"
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => {
+              clearSavedSearchAlert();
+              setQuery(event.target.value);
+            }}
             placeholder='e.g. entry level software engineer'
             autoComplete="off"
           />
@@ -529,6 +553,7 @@ export function SearchPage() {
           ) : null}
         </div>
       </form>
+      </section>
 
       <SaveSearchForm
         isOpen={isSaveFormOpen}
@@ -564,10 +589,11 @@ export function SearchPage() {
       {showInitialEmptyState ? (
         <section className="search-empty-state" aria-labelledby="search-empty-state-heading">
           <h2 className="search-empty-state__heading" id="search-empty-state-heading">
-            Find roles that match your intent
+            Get started with a role query
           </h2>
           <p className="search-empty-state__copy">
-            Search target companies, then review explainable match summaries for each role.
+            Pick target companies above, enter what you are looking for, then run Search to see
+            explainable matches.
           </p>
           <p className="search-empty-state__label">Try a query</p>
           <ul className="search-empty-state__examples">
@@ -576,7 +602,10 @@ export function SearchPage() {
                 <button
                   className="search-empty-state__example"
                   type="button"
-                  onClick={() => setQuery(exampleQuery)}
+                  onClick={() => {
+                    clearSavedSearchAlert();
+                    setQuery(exampleQuery);
+                  }}
                 >
                   {exampleQuery}
                 </button>

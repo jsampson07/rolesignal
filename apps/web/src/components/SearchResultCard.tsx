@@ -73,7 +73,7 @@ export function SearchResultCard({ result, isNewMatch = false, onViewDetails }: 
         </button>
         {job.jobUrl ? (
           <a
-            className="result-card__link"
+            className="result-card__link result-card__link--posting"
             href={job.jobUrl}
             target="_blank"
             rel="noopener noreferrer"

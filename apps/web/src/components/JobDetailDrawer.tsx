@@ -202,7 +202,7 @@ export function JobDetailDrawer({ result, onClose }: JobDetailDrawerProps) {
 
           {job.jobUrl ? (
             <a
-              className="job-drawer__posting-link"
+              className="job-drawer__posting-link job-drawer__posting-link--posting"
               href={job.jobUrl}
               target="_blank"
               rel="noopener noreferrer"
