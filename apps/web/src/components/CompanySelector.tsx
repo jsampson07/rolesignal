@@ -87,23 +87,32 @@ export function CompanySelector({
       </p>
 
       {selectedSlugs.length > 0 ? (
-        <ul className="company-selector__chips" aria-label="Selected companies">
-          {selectedSlugs.map((slug) => (
-            <li key={slug} className="company-selector__chip">
-              <span className="company-selector__chip-label">
-                {companyNameForSlug(companies, slug)}
-              </span>
-              <button
-                className="company-selector__chip-remove"
-                type="button"
-                aria-label={`Remove ${companyNameForSlug(companies, slug)}`}
-                onClick={() => removeCompany(slug)}
-              >
-                <span aria-hidden="true">×</span>
-              </button>
-            </li>
-          ))}
-        </ul>
+        <div className="company-selector__selected">
+          <ul className="company-selector__chips" aria-label="Selected companies">
+            {selectedSlugs.map((slug) => (
+              <li key={slug} className="company-selector__chip">
+                <span className="company-selector__chip-label">
+                  {companyNameForSlug(companies, slug)}
+                </span>
+                <button
+                  className="company-selector__chip-remove"
+                  type="button"
+                  aria-label={`Remove ${companyNameForSlug(companies, slug)}`}
+                  onClick={() => removeCompany(slug)}
+                >
+                  <span aria-hidden="true">×</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          <button
+            className="company-selector__clear-all"
+            type="button"
+            onClick={() => onSelectedSlugsChange([])}
+          >
+            Clear all
+          </button>
+        </div>
       ) : null}
 
       <label className="company-selector__label" htmlFor={filterInputId}>
@@ -121,7 +130,7 @@ export function CompanySelector({
         }}
         onFocus={() => setIsSuggestionsOpen(true)}
         onKeyDown={handleFilterKeyDown}
-        placeholder="Filter by name or slug"
+        placeholder="Filter by company name"
         autoComplete="off"
         aria-controls={suggestionsId}
         aria-expanded={showSuggestions}
