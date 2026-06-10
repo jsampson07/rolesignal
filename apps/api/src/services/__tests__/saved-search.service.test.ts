@@ -327,6 +327,7 @@ function buildSearchResult(jobId: string, score: number) {
       experienceMaxYears: null,
       experienceRequirementText: null,
       experienceConfidence: null,
+      skills: [],
       status: "open",
       firstSeenAt: now,
       lastSeenAt: now,

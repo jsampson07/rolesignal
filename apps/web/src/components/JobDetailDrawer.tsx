@@ -192,6 +192,19 @@ export function JobDetailDrawer({ result, onClose }: JobDetailDrawerProps) {
             )}
           </section>
 
+          {job.skills.length > 0 ? (
+            <section className="job-drawer__section">
+              <h3 className="job-drawer__section-heading">Skills mentioned</h3>
+              <div className="job-drawer__skill-badges">
+                {job.skills.map((skill) => (
+                  <span key={skill} className="job-badge job-badge--skill">
+                    {skill}
+                  </span>
+                ))}
+              </div>
+            </section>
+          ) : null}
+
           <section className="job-drawer__section">
             <h3 className="job-drawer__section-heading">Posting status</h3>
             <dl className="job-drawer__fields">

@@ -19,6 +19,7 @@ export type JobResponse = {
   experienceMaxYears: number | null;
   experienceRequirementText: string | null;
   experienceConfidence: string | null;
+  skills: string[];
   status: string;
   firstSeenAt: string;
   lastSeenAt: string;

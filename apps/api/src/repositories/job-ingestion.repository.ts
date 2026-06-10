@@ -20,6 +20,7 @@ export type UpsertIngestedJobInput = {
   experienceMaxYears: number | null;
   experienceRequirementText: string | null;
   experienceConfidence: string | null;
+  skills: string[];
   status: typeof JOB_STATUS_OPEN;
   lastSeenAt: Date;
   reopenedAt?: Date;

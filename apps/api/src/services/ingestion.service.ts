@@ -17,6 +17,7 @@ import {
 } from "../repositories/job-ingestion.repository.js";
 import { rawJobPostRepository } from "../repositories/raw-job-post.repository.js";
 import { extractExperienceRequirement } from "../job-taxonomy/extract-experience-requirement.js";
+import { extractJobSkills } from "../job-taxonomy/extract-job-skills.js";
 import { normalizeIngestedJobTaxonomy } from "../job-taxonomy/normalize-ingested-job-taxonomy.js";
 import { JOB_STATUS_CLOSED, JOB_STATUS_OPEN } from "../types/job-status.js";
 import {
@@ -184,6 +185,10 @@ function mapNormalizedJobToUpsertInput(
     title: job.title,
     description: job.description,
   });
+  const skills = extractJobSkills({
+    title: job.title,
+    description: job.description,
+  });
 
   return {
     companyId: source.companyId,
@@ -200,6 +205,7 @@ function mapNormalizedJobToUpsertInput(
     experienceMaxYears: experience.experienceMaxYears,
     experienceRequirementText: experience.experienceRequirementText,
     experienceConfidence: experience.experienceConfidence,
+    skills,
     status: JOB_STATUS_OPEN,
     lastSeenAt,
   };

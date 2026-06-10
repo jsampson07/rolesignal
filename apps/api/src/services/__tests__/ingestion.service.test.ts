@@ -177,6 +177,7 @@ describe("ingestionService", () => {
       experienceMaxYears: null,
       experienceRequirementText: null,
       experienceConfidence: null,
+      skills: [],
       status: JOB_STATUS_OPEN,
       closedAt: null,
       missingRunCount: 0,
@@ -221,6 +222,7 @@ describe("ingestionService", () => {
       experienceMaxYears: null,
       experienceRequirementText: null,
       experienceConfidence: null,
+      skills: [],
       status: JOB_STATUS_OPEN,
       lastSeenAt: now,
     });
@@ -283,6 +285,40 @@ describe("ingestionService", () => {
     );
   });
 
+  it("extracts skills from job text during ingestion", async () => {
+    const skilledJob: NormalizedExternalJob = {
+      ...normalizedJob,
+      externalJobId: "303",
+      title: "Full Stack Engineer",
+      description:
+        "Build features with TypeScript, React, and PostgreSQL. Experience with AWS and Docker preferred.",
+    };
+
+    vi.mocked(getConnector).mockReturnValue(
+      mockConnector({
+        fetchJobs: vi.fn().mockResolvedValue({
+          ...fetchResult,
+          jobs: [skilledJob],
+          rawByExternalJobId: {
+            "303": { id: 303, title: skilledJob.title },
+          },
+        }),
+      }),
+    );
+
+    await ingestionService.ingestCompanySource(companySource.id);
+
+    expect(jobIngestionRepository.upsertIngestedJob).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "Full Stack Engineer",
+        skills: expect.arrayContaining(["AWS", "Docker", "PostgreSQL", "React", "TypeScript"]),
+      }),
+    );
+    expect(
+      vi.mocked(jobIngestionRepository.upsertIngestedJob).mock.calls[0]?.[0]?.skills,
+    ).toHaveLength(5);
+  });
+
   it("counts re-ingested jobs as updates, not creates", async () => {
     vi.mocked(jobIngestionRepository.findJobByExternalIdentity).mockResolvedValue({
       id: "job_existing",
@@ -300,6 +336,7 @@ describe("ingestionService", () => {
       experienceMaxYears: null,
       experienceRequirementText: null,
       experienceConfidence: null,
+      skills: [],
       status: JOB_STATUS_OPEN,
       closedAt: null,
       missingRunCount: 0,
@@ -464,6 +501,7 @@ describe("ingestionService", () => {
       experienceMaxYears: null,
       experienceRequirementText: null,
       experienceConfidence: null,
+      skills: [],
       status: JOB_STATUS_CLOSED,
       closedAt: new Date("2026-05-01T00:00:00.000Z"),
       missingRunCount: 3,
@@ -502,6 +540,7 @@ describe("ingestionService", () => {
       experienceMaxYears: null,
       experienceRequirementText: null,
       experienceConfidence: null,
+      skills: [],
       status: JOB_STATUS_OPEN,
       closedAt: null,
       missingRunCount: 0,
