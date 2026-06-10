@@ -1,5 +1,7 @@
 import { buildJobSearchText, normalizeText } from "./normalize.js";
+import { parseQuerySkills } from "./parseQuerySkills.js";
 import { applyExperienceAlignment } from "./scoreExperienceAlignment.js";
+import { applySkillAlignment } from "./scoreSkillAlignment.js";
 import type {
   EntryTitleSignalMatch,
   EntryTitleSignalStrength,
@@ -326,6 +328,7 @@ function isTitleOrSeniorityOnlyQuery(
 }
 
 export function parseQueryIntent(normalizedQuery: string): QueryIntent {
+  const requestedSkills = parseQuerySkills(normalizedQuery);
   const explicitlyWantsSales = containsAny(normalizedQuery, SALES_QUERY_TERMS);
   const wantsSeniorIc = containsAny(normalizedQuery, SENIOR_IC_QUERY_TERMS);
   const wantsManagement = containsAny(normalizedQuery, MANAGEMENT_QUERY_TERMS);
@@ -346,7 +349,7 @@ export function parseQueryIntent(normalizedQuery: string): QueryIntent {
   const wantsExplicitNewGrad =
     wantsEntryLevel && containsAny(normalizedQuery, NEW_GRAD_QUERY_TERMS);
 
-  const baseIntent = {
+  const baseIntent: BaseQueryIntent = {
     wantsSoftwareEngineering,
     wantsEntryLevel,
     wantsExplicitNewGrad,
@@ -354,6 +357,7 @@ export function parseQueryIntent(normalizedQuery: string): QueryIntent {
     explicitlyWantsSales,
     wantsSeniorIc,
     wantsManagement,
+    requestedSkills,
   };
 
   return {
@@ -533,13 +537,23 @@ function applyTitleClosenessToResult(
     ),
   );
 
-  const score = clampScore(
+  const scoreAfterExperience = clampScore(
     applyExperienceAlignment(
       job,
       intent,
       result.matchedSignals,
       result.penalties,
       scoreAfterTitleCloseness,
+    ),
+  );
+
+  const score = clampScore(
+    applySkillAlignment(
+      job,
+      intent,
+      result.matchedSignals,
+      scoreAfterExperience,
+      scoreAfterExperience,
     ),
   );
 

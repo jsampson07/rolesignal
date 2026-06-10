@@ -4,7 +4,7 @@ import { normalizeIngestedJobTaxonomy } from "../../job-taxonomy/normalize-inges
 import { buildQuerySearchText } from "../normalize.js";
 import { parseQueryIntent, scoreJob } from "../scoreJob.js";
 import { filterRelevantResults, MIN_RELEVANCE_SCORE } from "../relevance.js";
-import { findRanked, mockJob, rankJobs } from "./testHelpers.js";
+import { findRanked, mockJob, rankJobs, rankJobsDetailed } from "./testHelpers.js";
 
 describe("search ranking invariants", () => {
   describe('"entry level software engineer"', () => {
@@ -932,6 +932,159 @@ describe("search ranking invariants", () => {
       ];
 
       expect(filterRelevantResults(rankJobs("astronaut surgeon", jobs))).toEqual([]);
+    });
+  });
+
+  describe("skill-aware ranking", () => {
+    const backendWithoutSkills = mockJob({
+      title: "Backend Engineer",
+      roleFamily: "software_engineering",
+      seniority: "mid",
+      skills: [],
+    });
+
+    const backendWithPython = mockJob({
+      title: "Backend Engineer",
+      roleFamily: "software_engineering",
+      seniority: "mid",
+      skills: ["Python"],
+    });
+
+    const backendWithPythonAndPostgres = mockJob({
+      title: "Backend Engineer",
+      roleFamily: "software_engineering",
+      seniority: "mid",
+      skills: ["PostgreSQL", "Python"],
+    });
+
+    it("ranks jobs with more matching extracted skills above similar relevant jobs", () => {
+      const ranked = rankJobs("backend python postgres", [
+        backendWithoutSkills,
+        backendWithPython,
+        backendWithPythonAndPostgres,
+      ]);
+
+      const withoutScore = ranked.find((result) => result.job === backendWithoutSkills)!.score;
+      const withPythonScore = ranked.find((result) => result.job === backendWithPython)!.score;
+      const withBothScore = ranked.find(
+        (result) => result.job === backendWithPythonAndPostgres,
+      )!.score;
+
+      expect(withoutScore).toBeGreaterThanOrEqual(MIN_RELEVANCE_SCORE);
+      expect(withBothScore).toBeGreaterThan(withPythonScore);
+      expect(withPythonScore).toBeGreaterThan(withoutScore);
+    });
+
+    it("maps postgres query alias to PostgreSQL skills on relevant jobs", () => {
+      const postgresOnlyJob = mockJob({
+        title: "Backend Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+        skills: ["PostgreSQL"],
+      });
+      const noPostgresJob = mockJob({
+        title: "Backend Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+        skills: ["Python"],
+      });
+
+      const ranked = rankJobs("postgres backend engineer", [noPostgresJob, postgresOnlyJob]);
+      const postgresScore = ranked.find((result) => result.job === postgresOnlyJob)!.score;
+      const pythonOnlyScore = ranked.find((result) => result.job === noPostgresJob)!.score;
+
+      expect(postgresScore).toBeGreaterThan(pythonOnlyScore);
+    });
+
+    it("does not rescue unrelated roles that mention a requested skill", () => {
+      const dataAnalyst = mockJob({
+        title: "Data Analyst",
+        roleFamily: "data",
+        seniority: "mid",
+        skills: ["Python"],
+      });
+      const backendEngineer = mockJob({
+        title: "Backend Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+        skills: [],
+      });
+
+      const ranked = rankJobs("backend python", [dataAnalyst, backendEngineer]);
+      const relevant = filterRelevantResults(ranked);
+
+      expect(findRanked(relevant, "Data Analyst")).toBeUndefined();
+      expect(findRanked(relevant, "Backend Engineer")).toBeDefined();
+    });
+
+    it("does not let skill matches surface senior roles for entry-level queries", () => {
+      const entryWithoutSkills = mockJob({
+        title: "Software Engineer I",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+        skills: [],
+      });
+      const entryWithPython = mockJob({
+        title: "Software Engineer I",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+        skills: ["Python"],
+      });
+      const seniorWithPython = mockJob({
+        title: "Senior Software Engineer",
+        roleFamily: "software_engineering",
+        seniority: "senior",
+        skills: ["Python"],
+      });
+      const staffWithPython = mockJob({
+        title: "Staff Engineer",
+        roleFamily: "software_engineering",
+        seniority: "staff",
+        skills: ["Python"],
+      });
+      const directorWithPython = mockJob({
+        title: "Director of Engineering",
+        roleFamily: "engineering_management",
+        seniority: "director",
+        skills: ["Python"],
+      });
+
+      const ranked = rankJobs("entry level python engineer", [
+        entryWithoutSkills,
+        entryWithPython,
+        seniorWithPython,
+        staffWithPython,
+        directorWithPython,
+      ]);
+      const relevant = filterRelevantResults(ranked);
+
+      expect(findRanked(relevant, "Senior Software Engineer")).toBeUndefined();
+      expect(findRanked(relevant, "Staff Engineer")).toBeUndefined();
+      expect(findRanked(relevant, "Director of Engineering")).toBeUndefined();
+
+      const entryPythonScore = ranked.find((result) => result.job === entryWithPython)!.score;
+      const entryPlainScore = ranked.find((result) => result.job === entryWithoutSkills)!.score;
+      expect(entryPythonScore).toBeGreaterThan(entryPlainScore);
+    });
+
+    it("does not pull jobs over the relevance cutoff using skill boosts alone", () => {
+      const weakMatch = mockJob({
+        title: "Data Analyst",
+        roleFamily: "data",
+        seniority: "mid",
+        skills: ["Python", "PostgreSQL"],
+      });
+
+      const [result] = rankJobsDetailed("backend python postgres", [weakMatch]);
+
+      expect(result!.score).toBeLessThan(MIN_RELEVANCE_SCORE);
+      expect(
+        result!.matchedSignals.some(
+          (signal) =>
+            signal.startsWith("matches requested skills:") ||
+            signal.startsWith("mentions requested skill:"),
+        ),
+      ).toBe(false);
     });
   });
 });

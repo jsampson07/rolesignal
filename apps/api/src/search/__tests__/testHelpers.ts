@@ -10,6 +10,7 @@ export function mockJob(
     roleFamily: null,
     seniority: null,
     location: null,
+    skills: [],
     experienceMinYears: null,
     experienceMaxYears: null,
     experienceRequirementText: null,

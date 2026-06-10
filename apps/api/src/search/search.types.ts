@@ -34,6 +34,7 @@ export type QueryIntent = {
   isBroadCategoryQuery: boolean;
   isTitleOrSeniorityOnlyQuery: boolean;
   explicitSeniorityTargets: readonly SeniorityTarget[];
+  requestedSkills: readonly string[];
 };
 
 export type JobForScoring = {
@@ -42,6 +43,7 @@ export type JobForScoring = {
   roleFamily: string | null;
   seniority: string | null;
   location: string | null;
+  skills: string[];
   experienceMinYears?: number | null;
   experienceMaxYears?: number | null;
   experienceRequirementText?: string | null;

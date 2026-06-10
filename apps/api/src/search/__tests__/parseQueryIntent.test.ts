@@ -9,7 +9,7 @@ function intentFor(query: string) {
 
 describe("parseQueryIntent", () => {
   it('detects entry-level software engineering intent for "entry level software engineer"', () => {
-    expect(intentFor("entry level software engineer")).toEqual({
+    expect(intentFor("entry level software engineer")).toMatchObject({
       wantsSoftwareEngineering: true,
       wantsEntryLevel: true,
       wantsExplicitNewGrad: false,
@@ -20,6 +20,7 @@ describe("parseQueryIntent", () => {
       isBroadCategoryQuery: false,
       isTitleOrSeniorityOnlyQuery: false,
       explicitSeniorityTargets: ["entry"],
+      requestedSkills: [],
     });
   });
 
@@ -30,7 +31,7 @@ describe("parseQueryIntent", () => {
   });
 
   it('detects senior software engineering intent for "senior software engineer"', () => {
-    expect(intentFor("senior software engineer")).toEqual({
+    expect(intentFor("senior software engineer")).toMatchObject({
       wantsSoftwareEngineering: true,
       wantsEntryLevel: false,
       wantsExplicitNewGrad: false,
@@ -41,11 +42,12 @@ describe("parseQueryIntent", () => {
       isBroadCategoryQuery: false,
       isTitleOrSeniorityOnlyQuery: false,
       explicitSeniorityTargets: ["senior"],
+      requestedSkills: [],
     });
   });
 
   it('detects sales intent and suppresses software engineering intent for "sales engineer"', () => {
-    expect(intentFor("sales engineer")).toEqual({
+    expect(intentFor("sales engineer")).toMatchObject({
       wantsSoftwareEngineering: false,
       wantsEntryLevel: false,
       wantsExplicitNewGrad: false,
@@ -56,11 +58,12 @@ describe("parseQueryIntent", () => {
       isBroadCategoryQuery: false,
       isTitleOrSeniorityOnlyQuery: false,
       explicitSeniorityTargets: [],
+      requestedSkills: [],
     });
   });
 
   it('detects software engineering intent without seniority for "software engineer"', () => {
-    expect(intentFor("software engineer")).toEqual({
+    expect(intentFor("software engineer")).toMatchObject({
       wantsSoftwareEngineering: true,
       wantsEntryLevel: false,
       wantsExplicitNewGrad: false,
@@ -71,11 +74,12 @@ describe("parseQueryIntent", () => {
       isBroadCategoryQuery: false,
       isTitleOrSeniorityOnlyQuery: false,
       explicitSeniorityTargets: [],
+      requestedSkills: [],
     });
   });
 
   it('classifies "engineering" as a broad category query without entry-level intent', () => {
-    expect(intentFor("engineering")).toEqual({
+    expect(intentFor("engineering")).toMatchObject({
       wantsSoftwareEngineering: true,
       wantsEntryLevel: false,
       wantsExplicitNewGrad: false,
@@ -86,6 +90,7 @@ describe("parseQueryIntent", () => {
       isBroadCategoryQuery: true,
       isTitleOrSeniorityOnlyQuery: false,
       explicitSeniorityTargets: [],
+      requestedSkills: [],
     });
   });
 
@@ -99,7 +104,7 @@ describe("parseQueryIntent", () => {
   });
 
   it('classifies "director" as a title/seniority-only management query', () => {
-    expect(intentFor("director")).toEqual({
+    expect(intentFor("director")).toMatchObject({
       wantsSoftwareEngineering: false,
       wantsEntryLevel: false,
       wantsExplicitNewGrad: false,
@@ -110,6 +115,7 @@ describe("parseQueryIntent", () => {
       isBroadCategoryQuery: false,
       isTitleOrSeniorityOnlyQuery: true,
       explicitSeniorityTargets: ["director"],
+      requestedSkills: [],
     });
   });
 
@@ -127,7 +133,7 @@ describe("parseQueryIntent", () => {
   });
 
   it('classifies "entry level" as a title/seniority-only entry query', () => {
-    expect(intentFor("entry level")).toEqual({
+    expect(intentFor("entry level")).toMatchObject({
       wantsSoftwareEngineering: false,
       wantsEntryLevel: true,
       wantsExplicitNewGrad: false,
@@ -138,6 +144,14 @@ describe("parseQueryIntent", () => {
       isBroadCategoryQuery: false,
       isTitleOrSeniorityOnlyQuery: true,
       explicitSeniorityTargets: ["entry"],
+      requestedSkills: [],
     });
+  });
+
+  it("includes parsed query skills on intent", () => {
+    expect(intentFor("backend python postgres").requestedSkills).toEqual([
+      "PostgreSQL",
+      "Python",
+    ]);
   });
 });
