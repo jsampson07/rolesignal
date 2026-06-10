@@ -287,6 +287,16 @@ export function humanizeMatchSignal(value: string): string {
     return `Matches on ${overlapMatch[1]}.`;
   }
 
+  const requestedSkillMatch = value.match(/^mentions requested skill: (.+)$/);
+  if (requestedSkillMatch) {
+    return `Mentions requested skill: ${requestedSkillMatch[1]}.`;
+  }
+
+  const requestedSkillsMatch = value.match(/^matches requested skills: (.+)$/);
+  if (requestedSkillsMatch) {
+    return `Matches requested skills: ${requestedSkillsMatch[1]}.`;
+  }
+
   const knownPhrases: Record<string, string> = {
     "exact title match": "Strong title match for your query.",
     "entry-level seniority": "Entry-level role aligned with your search.",

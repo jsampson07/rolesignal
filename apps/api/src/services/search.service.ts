@@ -25,6 +25,7 @@ export const searchService = {
             roleFamily: job.roleFamily,
             seniority: job.seniority,
             location: job.location,
+            skills: job.skills,
             experienceMinYears: job.experienceMinYears,
             experienceMaxYears: job.experienceMaxYears,
             experienceRequirementText: job.experienceRequirementText,
