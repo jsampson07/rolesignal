@@ -499,6 +499,7 @@ describe("POST /saved-searches/:id/runs", () => {
             experienceMaxYears: null,
             experienceRequirementText: null,
             experienceConfidence: null,
+            skills: [],
             status: "open",
             firstSeenAt: now,
             lastSeenAt: now,

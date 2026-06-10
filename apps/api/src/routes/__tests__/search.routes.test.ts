@@ -34,6 +34,7 @@ function mockSearchResult(overrides?: Partial<SearchResponse>): SearchResponse {
           experienceMaxYears: null,
           experienceRequirementText: null,
           experienceConfidence: null,
+          skills: [],
           status: "open",
           firstSeenAt: now,
           lastSeenAt: now,

@@ -1091,6 +1091,17 @@ a:focus-visible {
   color: var(--rs-text-muted);
 }
 
+.job-badge--skill {
+  background: var(--rs-surface-muted);
+  color: var(--rs-text);
+}
+
+.job-drawer__skill-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+
 .experience-interpretation {
   margin: 0.75rem 0 0;
   font-size: 0.9375rem;

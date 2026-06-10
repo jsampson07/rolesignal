@@ -36,6 +36,7 @@ function mockJobWithCompany(overrides: {
     experienceMaxYears: null,
     experienceRequirementText: null,
     experienceConfidence: null,
+    skills: [],
     status: "open",
     closedAt: null,
     missingRunCount: 0,

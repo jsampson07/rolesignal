@@ -113,6 +113,7 @@ model Job {
   experienceMaxYears Int?
   experienceRequirementText String? @db.Text
   experienceConfidence String?
+  skills          String[]       @default([])
   status          String         @default("open")
   firstSeenAt     DateTime       @default(now())
   lastSeenAt      DateTime       @default(now())

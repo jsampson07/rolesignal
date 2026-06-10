@@ -173,6 +173,7 @@ describe("jobIngestionRepository.upsertIngestedJob", () => {
       experienceMaxYears: null,
       experienceRequirementText: null,
       experienceConfidence: null,
+      skills: [],
       status: JOB_STATUS_OPEN,
       lastSeenAt,
     });
@@ -214,6 +215,7 @@ describe("jobIngestionRepository.upsertIngestedJob", () => {
       experienceMaxYears: null,
       experienceRequirementText: null,
       experienceConfidence: null,
+      skills: [],
       status: JOB_STATUS_OPEN,
       lastSeenAt,
       reopenedAt: lastSeenAt,
@@ -251,6 +253,7 @@ describe("jobIngestionRepository.upsertIngestedJob", () => {
       experienceMaxYears: null,
       experienceRequirementText: null,
       experienceConfidence: null,
+      skills: [],
       status: JOB_STATUS_OPEN,
       lastSeenAt,
     });
