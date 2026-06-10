@@ -24,6 +24,10 @@ export type EntryTitleSignalMatch = {
 };
 
 export type QueryIntent = {
+  /** Broad engineering role-family signal from standalone engineer/engineering tokens. */
+  wantsBroadEngineering: boolean;
+  /** Explicit software-engineer title/alias intent (software engineer, swe, etc.). */
+  wantsExplicitSoftwareEngineerTitle: boolean;
   wantsSoftwareEngineering: boolean;
   wantsEntryLevel: boolean;
   wantsExplicitNewGrad: boolean;

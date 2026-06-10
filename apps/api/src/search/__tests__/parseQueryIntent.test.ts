@@ -10,6 +10,8 @@ function intentFor(query: string) {
 describe("parseQueryIntent", () => {
   it('detects entry-level software engineering intent for "entry level software engineer"', () => {
     expect(intentFor("entry level software engineer")).toMatchObject({
+      wantsBroadEngineering: true,
+      wantsExplicitSoftwareEngineerTitle: true,
       wantsSoftwareEngineering: true,
       wantsEntryLevel: true,
       wantsExplicitNewGrad: false,
@@ -32,6 +34,8 @@ describe("parseQueryIntent", () => {
 
   it('detects senior software engineering intent for "senior software engineer"', () => {
     expect(intentFor("senior software engineer")).toMatchObject({
+      wantsBroadEngineering: true,
+      wantsExplicitSoftwareEngineerTitle: true,
       wantsSoftwareEngineering: true,
       wantsEntryLevel: false,
       wantsExplicitNewGrad: false,
@@ -48,6 +52,8 @@ describe("parseQueryIntent", () => {
 
   it('detects sales intent and suppresses software engineering intent for "sales engineer"', () => {
     expect(intentFor("sales engineer")).toMatchObject({
+      wantsBroadEngineering: false,
+      wantsExplicitSoftwareEngineerTitle: false,
       wantsSoftwareEngineering: false,
       wantsEntryLevel: false,
       wantsExplicitNewGrad: false,
@@ -64,6 +70,8 @@ describe("parseQueryIntent", () => {
 
   it('detects software engineering intent without seniority for "software engineer"', () => {
     expect(intentFor("software engineer")).toMatchObject({
+      wantsBroadEngineering: true,
+      wantsExplicitSoftwareEngineerTitle: true,
       wantsSoftwareEngineering: true,
       wantsEntryLevel: false,
       wantsExplicitNewGrad: false,
@@ -80,6 +88,8 @@ describe("parseQueryIntent", () => {
 
   it('classifies "engineering" as a broad category query without entry-level intent', () => {
     expect(intentFor("engineering")).toMatchObject({
+      wantsBroadEngineering: true,
+      wantsExplicitSoftwareEngineerTitle: false,
       wantsSoftwareEngineering: true,
       wantsEntryLevel: false,
       wantsExplicitNewGrad: false,
@@ -105,6 +115,8 @@ describe("parseQueryIntent", () => {
 
   it('classifies "director" as a title/seniority-only management query', () => {
     expect(intentFor("director")).toMatchObject({
+      wantsBroadEngineering: false,
+      wantsExplicitSoftwareEngineerTitle: false,
       wantsSoftwareEngineering: false,
       wantsEntryLevel: false,
       wantsExplicitNewGrad: false,
@@ -121,6 +133,8 @@ describe("parseQueryIntent", () => {
 
   it('detects explicit new-grad intent for "new grad software engineer"', () => {
     expect(intentFor("new grad software engineer")).toMatchObject({
+      wantsBroadEngineering: true,
+      wantsExplicitSoftwareEngineerTitle: true,
       wantsSoftwareEngineering: true,
       wantsEntryLevel: true,
       wantsExplicitNewGrad: true,
@@ -134,6 +148,8 @@ describe("parseQueryIntent", () => {
 
   it('classifies "entry level" as a title/seniority-only entry query', () => {
     expect(intentFor("entry level")).toMatchObject({
+      wantsBroadEngineering: false,
+      wantsExplicitSoftwareEngineerTitle: false,
       wantsSoftwareEngineering: false,
       wantsEntryLevel: true,
       wantsExplicitNewGrad: false,
@@ -153,5 +169,29 @@ describe("parseQueryIntent", () => {
       "PostgreSQL",
       "Python",
     ]);
+  });
+
+  it('detects broad engineering without explicit software-engineer title intent for "backend engineer"', () => {
+    expect(intentFor("backend engineer")).toMatchObject({
+      wantsBroadEngineering: true,
+      wantsExplicitSoftwareEngineerTitle: false,
+      wantsSoftwareEngineering: true,
+    });
+  });
+
+  it('detects explicit software-engineer title intent for "backend software engineer"', () => {
+    expect(intentFor("backend software engineer")).toMatchObject({
+      wantsBroadEngineering: true,
+      wantsExplicitSoftwareEngineerTitle: true,
+      wantsSoftwareEngineering: true,
+    });
+  });
+
+  it('detects explicit software-engineer title intent for standalone "swe"', () => {
+    expect(intentFor("swe")).toMatchObject({
+      wantsBroadEngineering: false,
+      wantsExplicitSoftwareEngineerTitle: true,
+      wantsSoftwareEngineering: true,
+    });
   });
 });
