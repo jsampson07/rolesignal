@@ -1177,6 +1177,73 @@ describe("search ranking invariants", () => {
     });
   });
 
+  describe("exact title match score calibration", () => {
+    const midSweJob = (title: string, seniority = "mid") =>
+      mockJob({
+        title,
+        roleFamily: "software_engineering",
+        seniority,
+      });
+
+    it.each([
+      { query: "Backend Engineer", title: "Backend Engineer" },
+      { query: "Software Engineer", title: "Software Engineer" },
+      {
+        query: "Senior Software Engineer",
+        title: "Senior Software Engineer",
+        seniority: "senior",
+      },
+      {
+        query: "Backend Engineer, AI Security",
+        title: "Backend Engineer - AI Security",
+      },
+    ])(
+      "scores normalized exact title match at 100 for $query",
+      ({ query, title, seniority = "mid" }) => {
+        const [result] = rankJobsDetailed(query, [midSweJob(title, seniority)]);
+
+        expect(result!.score).toBe(100);
+        expect(
+          result!.matchedSignals.some(
+            (signal) =>
+              signal === "exact title match" || signal === "exact full title match",
+          ),
+        ).toBe(true);
+      },
+    );
+
+    it.each([
+      {
+        query: "Backend Engineer",
+        title: "Backend Software Engineer",
+      },
+      {
+        query: "Backend Engineer, AI Security",
+        title: "Backend Engineer",
+      },
+      {
+        query: "Software Engineer",
+        title: "Senior Software Engineer",
+        seniority: "senior",
+      },
+      {
+        query: "engineer",
+        title: "Software Engineer",
+      },
+      {
+        query: "software",
+        title: "Software Engineer",
+      },
+    ])(
+      "does not score non-exact matches at 100 for $query vs $title",
+      ({ query, title, seniority = "mid" }) => {
+        const [result] = rankJobsDetailed(query, [midSweJob(title, seniority)]);
+
+        expect(result!.score).toBeLessThan(100);
+      },
+    );
+  });
+
   describe("skill-aware ranking", () => {
     const backendWithoutSkills = mockJob({
       title: "Backend Engineer",

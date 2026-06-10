@@ -798,6 +798,36 @@ function scoreTitlePhraseSpecificity(
   return score;
 }
 
+function qualifiesForExactTitleMaximumScore(
+  normalizedTitle: string,
+  fullTitleQuery: string,
+  rolePhraseQuery: string,
+  intent: QueryIntent,
+  matchedSignals: readonly string[],
+  penalties: readonly string[],
+): boolean {
+  if (intent.isBroadCategoryQuery || penalties.length > 0) {
+    return false;
+  }
+
+  if (
+    matchedSignals.includes("exact full title match") &&
+    normalizedTitle === fullTitleQuery
+  ) {
+    return true;
+  }
+
+  if (
+    matchedSignals.includes("exact title match") &&
+    normalizedTitle === fullTitleQuery &&
+    fullTitleQuery === rolePhraseQuery
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
 function applyTitleClosenessToResult(
   normalizedQuery: string,
   job: JobForScoring,
@@ -862,7 +892,7 @@ function applyTitleClosenessToResult(
     ),
   );
 
-  const finalScore = clampScore(
+  let finalScore = clampScore(
     applySkillAlignment(
       job,
       intent,
@@ -871,6 +901,19 @@ function applyTitleClosenessToResult(
       scoreAfterExperience,
     ),
   );
+
+  if (
+    qualifiesForExactTitleMaximumScore(
+      normalizedTitle,
+      fullTitleQuery,
+      rolePhraseQuery,
+      intent,
+      result.matchedSignals,
+      result.penalties,
+    )
+  ) {
+    finalScore = 100;
+  }
 
   return {
     ...result,
