@@ -299,6 +299,9 @@ export function humanizeMatchSignal(value: string): string {
 
   const knownPhrases: Record<string, string> = {
     "exact title match": "Strong title match for your query.",
+    "exact full title match": "Strong full-title match for your query.",
+    "near-exact full title prefix match": "Strong full-title match for your query.",
+    "base role title match": "Matches the base role title from your query.",
     "entry-level seniority": "Entry-level role aligned with your search.",
     "title indicates engineering role": "Title indicates an engineering role.",
     "title contains software engineer": "Title includes software engineer.",

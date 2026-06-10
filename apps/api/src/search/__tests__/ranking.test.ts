@@ -935,6 +935,248 @@ describe("search ranking invariants", () => {
     });
   });
 
+  describe("query title specificity ranking", () => {
+    const midBackendJob = (title: string, skills: string[] = []) =>
+      mockJob({
+        title,
+        roleFamily: "software_engineering",
+        seniority: "mid",
+        skills,
+      });
+
+    it("preserves direct backend title advantage when a non-title token is present", () => {
+      const ranked = rankJobsDetailed("backend engineer python", [
+        midBackendJob("Senior Backend Software Engineer - Product Analytics"),
+        midBackendJob("Backend Engineer, Billing/Tax", ["Python"]),
+        midBackendJob("Backend Software Engineer"),
+        midBackendJob("Backend Engineer", ["Python"]),
+      ]);
+
+      const directBilling = findRanked(ranked, "Backend Engineer, Billing/Tax")!;
+      const directPlain = findRanked(ranked, "Backend Engineer")!;
+      const softwareVariant = findRanked(ranked, "Backend Software Engineer")!;
+      const seniorSoftware = findRanked(
+        ranked,
+        "Senior Backend Software Engineer - Product Analytics",
+      )!;
+
+      expect(directPlain.score).toBeGreaterThan(softwareVariant.score);
+      expect(directBilling.score).toBeGreaterThan(seniorSoftware.score);
+      expect(directBilling.matchedSignals).not.toContain("title contains software engineer");
+      expect(seniorSoftware.matchedSignals).not.toContain("title contains software engineer");
+    });
+
+    it('ranks "Backend Engineer" above "Backend Software Engineer" for "backend engineer"', () => {
+      const ranked = rankJobs("backend engineer", [
+        midBackendJob("Backend Software Engineer"),
+        midBackendJob("Backend Engineer"),
+      ]);
+
+      expect(findRanked(ranked, "Backend Engineer")!.score).toBeGreaterThan(
+        findRanked(ranked, "Backend Software Engineer")!.score,
+      );
+    });
+
+    it('ranks "Frontend Engineer" above "Frontend Software Engineer" for "frontend engineer"', () => {
+      const ranked = rankJobs("frontend engineer", [
+        mockJob({
+          title: "Frontend Software Engineer",
+          roleFamily: "software_engineering",
+          seniority: "mid",
+        }),
+        mockJob({
+          title: "Frontend Engineer",
+          roleFamily: "software_engineering",
+          seniority: "mid",
+        }),
+      ]);
+
+      expect(findRanked(ranked, "Frontend Engineer")!.score).toBeGreaterThan(
+        findRanked(ranked, "Frontend Software Engineer")!.score,
+      );
+    });
+
+    it('keeps "Data Engineer" above generic "Software Engineer" for "data engineer"', () => {
+      const ranked = rankJobsDetailed("data engineer", [
+        mockJob({
+          title: "Software Engineer",
+          roleFamily: "software_engineering",
+          seniority: "mid",
+        }),
+        mockJob({
+          title: "Data Engineer",
+          roleFamily: "data",
+          seniority: "mid",
+        }),
+      ]);
+
+      const data = findRanked(ranked, "Data Engineer")!;
+      const software = findRanked(ranked, "Software Engineer")!;
+
+      expect(data.score).toBeGreaterThan(software.score);
+      expect(software.matchedSignals).not.toContain("title contains software engineer");
+    });
+
+    it('still applies explicit software-engineer title behavior for "software engineer"', () => {
+      const ranked = rankJobsDetailed("software engineer", [
+        midBackendJob("Backend Software Engineer"),
+        midBackendJob("Software Engineer"),
+      ]);
+
+      const software = findRanked(ranked, "Software Engineer")!;
+      const backendSoftware = findRanked(ranked, "Backend Software Engineer")!;
+
+      expect(software.score).toBeGreaterThan(backendSoftware.score);
+      expect(software.matchedSignals).toContain("title contains software engineer");
+    });
+
+    it('still ranks "Backend Software Engineer" strongly for "backend software engineer"', () => {
+      const ranked = rankJobsDetailed("backend software engineer", [
+        midBackendJob("Backend Engineer"),
+        midBackendJob("Backend Software Engineer"),
+      ]);
+
+      const backendSoftware = findRanked(ranked, "Backend Software Engineer")!;
+
+      expect(backendSoftware.score).toBeGreaterThanOrEqual(MIN_RELEVANCE_SCORE);
+      expect(backendSoftware.matchedSignals).toContain("title contains software engineer");
+      expect(findRanked(ranked, "Backend Software Engineer")!.score).toBeGreaterThan(
+        findRanked(ranked, "Backend Engineer")!.score,
+      );
+    });
+
+    it('does not emit "title contains software engineer" for "backend engineer" queries', () => {
+      const ranked = rankJobsDetailed("backend engineer", [
+        midBackendJob("Backend Software Engineer"),
+        midBackendJob("Senior Backend Software Engineer - Product Analytics"),
+      ]);
+
+      for (const result of ranked) {
+        expect(result.matchedSignals).not.toContain("title contains software engineer");
+      }
+    });
+  });
+
+  describe("full-title specificity ranking", () => {
+    const midBackendJob = (title: string) =>
+      mockJob({
+        title,
+        roleFamily: "software_engineering",
+        seniority: "mid",
+      });
+
+    it("ranks specialized backend title above plain Backend Engineer for AI Security query", () => {
+      const ranked = rankJobsDetailed("Backend Engineer, AI Security", [
+        midBackendJob("Backend Engineer"),
+        midBackendJob("Backend Engineer - AI Security"),
+      ]);
+
+      const specialized = findRanked(ranked, "Backend Engineer - AI Security")!;
+      const plain = findRanked(ranked, "Backend Engineer")!;
+
+      expect(specialized.score).toBeGreaterThan(plain.score);
+      expect(specialized.matchedSignals).toContain("exact full title match");
+      expect(plain.matchedSignals).toContain("base role title match");
+      expect(plain.matchedSignals).not.toContain("exact title match");
+    });
+
+    it("ranks exact senior full title above plain Senior Software Engineer", () => {
+      const ranked = rankJobsDetailed(
+        "Senior Software Engineer - AI Code Gen - Agent Engineer",
+        [
+          mockJob({
+            title: "Senior Software Engineer",
+            roleFamily: "software_engineering",
+            seniority: "senior",
+          }),
+          mockJob({
+            title: "Senior Software Engineer - AI Code Gen - Agent Engineer",
+            roleFamily: "software_engineering",
+            seniority: "senior",
+          }),
+        ],
+      );
+
+      const fullTitle = findRanked(
+        ranked,
+        "Senior Software Engineer - AI Code Gen - Agent Engineer",
+      )!;
+      const plain = findRanked(ranked, "Senior Software Engineer")!;
+
+      expect(fullTitle.score).toBeGreaterThan(plain.score);
+      expect(fullTitle.matchedSignals).toContain("exact full title match");
+      expect(plain.matchedSignals).toContain("base role title match");
+    });
+
+    it("ranks Backend Engineer - Payments above plain Backend Engineer", () => {
+      const ranked = rankJobsDetailed("Backend Engineer, Payments", [
+        midBackendJob("Backend Engineer"),
+        midBackendJob("Backend Engineer - Payments"),
+      ]);
+
+      expect(findRanked(ranked, "Backend Engineer - Payments")!.score).toBeGreaterThan(
+        findRanked(ranked, "Backend Engineer")!.score,
+      );
+    });
+
+    it("ranks Frontend Engineer - Design Systems above plain Frontend Engineer", () => {
+      const ranked = rankJobsDetailed("Frontend Engineer - Design Systems", [
+        mockJob({
+          title: "Frontend Engineer",
+          roleFamily: "software_engineering",
+          seniority: "mid",
+        }),
+        mockJob({
+          title: "Frontend Engineer - Design Systems",
+          roleFamily: "software_engineering",
+          seniority: "mid",
+        }),
+      ]);
+
+      expect(
+        findRanked(ranked, "Frontend Engineer - Design Systems")!.score,
+      ).toBeGreaterThan(findRanked(ranked, "Frontend Engineer")!.score);
+    });
+
+    it("still prefers Backend Engineer over Backend Software Engineer for backend engineer", () => {
+      const ranked = rankJobs("backend engineer", [
+        midBackendJob("Backend Software Engineer"),
+        midBackendJob("Backend Engineer"),
+      ]);
+
+      expect(findRanked(ranked, "Backend Engineer")!.score).toBeGreaterThan(
+        findRanked(ranked, "Backend Software Engineer")!.score,
+      );
+    });
+
+    it("still applies explicit software-engineer title behavior for software engineer", () => {
+      const ranked = rankJobsDetailed("software engineer", [
+        midBackendJob("Backend Software Engineer"),
+        midBackendJob("Software Engineer"),
+      ]);
+
+      expect(findRanked(ranked, "Software Engineer")!.matchedSignals).toContain(
+        "title contains software engineer",
+      );
+    });
+
+    it("still preserves direct title advantage for backend engineer python", () => {
+      const ranked = rankJobsDetailed("backend engineer python", [
+        midBackendJob("Backend Software Engineer"),
+        mockJob({
+          title: "Backend Engineer",
+          roleFamily: "software_engineering",
+          seniority: "mid",
+          skills: ["Python"],
+        }),
+      ]);
+
+      expect(findRanked(ranked, "Backend Engineer")!.score).toBeGreaterThan(
+        findRanked(ranked, "Backend Software Engineer")!.score,
+      );
+    });
+  });
+
   describe("skill-aware ranking", () => {
     const backendWithoutSkills = mockJob({
       title: "Backend Engineer",

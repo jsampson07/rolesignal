@@ -7,6 +7,19 @@ import type { SearchResponse } from "../search/search.types.js";
 
 type JobWithCompany = Parameters<typeof toJobResponse>[0];
 
+function fullTitleMatchRank(matchedSignals: readonly string[]): number {
+  if (matchedSignals.includes("exact full title match")) {
+    return 3;
+  }
+  if (matchedSignals.includes("near-exact full title prefix match")) {
+    return 2;
+  }
+  if (matchedSignals.includes("base role title match")) {
+    return 1;
+  }
+  return 0;
+}
+
 export const searchService = {
   async search(query: string, options?: { companySlugs?: string[] }): Promise<SearchResponse> {
     const trimmedQuery = query.trim();
@@ -42,6 +55,13 @@ export const searchService = {
         .sort((left, right) => {
           if (right.score !== left.score) {
             return right.score - left.score;
+          }
+
+          const fullTitleRankDiff =
+            fullTitleMatchRank(right.matchedSignals) -
+            fullTitleMatchRank(left.matchedSignals);
+          if (fullTitleRankDiff !== 0) {
+            return fullTitleRankDiff;
           }
 
           return left.job.title.localeCompare(right.job.title);

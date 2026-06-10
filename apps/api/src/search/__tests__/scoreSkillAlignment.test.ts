@@ -12,6 +12,8 @@ import { mockJob } from "./testHelpers.js";
 
 function baseIntent(overrides: Partial<QueryIntent> = {}): QueryIntent {
   return {
+    wantsBroadEngineering: false,
+    wantsExplicitSoftwareEngineerTitle: false,
     wantsSoftwareEngineering: true,
     wantsEntryLevel: false,
     wantsExplicitNewGrad: false,

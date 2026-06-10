@@ -95,10 +95,19 @@ export function jobFreshnessClassName(variant: JobFreshnessBadge["variant"]): st
 }
 
 export function buildMatchSummary(matchedSignals: string[], penalties: string[]): string {
-  if (matchedSignals.includes("exact title match")) {
+  if (
+    matchedSignals.includes("exact full title match") ||
+    matchedSignals.includes("exact title match")
+  ) {
     return penalties.length > 0
       ? "Strong title match with some caveats."
       : "Strong title match for your query.";
+  }
+
+  if (matchedSignals.includes("near-exact full title prefix match")) {
+    return penalties.length > 0
+      ? "Strong full-title match with some caveats."
+      : "Strong full-title match for your query.";
   }
 
   if (matchedSignals.includes("entry-level seniority")) {

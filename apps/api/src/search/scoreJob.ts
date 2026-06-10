@@ -229,7 +229,13 @@ const ENTRY_TITLE_SIGNALS: readonly EntryTitleSignalDefinition[] = [
 
 const EXACT_TITLE_MATCH_POINTS = 50;
 const NEAR_EXACT_TITLE_PREFIX_POINTS = 35;
+const EXACT_FULL_TITLE_MATCH_POINTS = 50;
+const NEAR_EXACT_FULL_TITLE_PREFIX_POINTS = 42;
+const BASE_ROLE_TITLE_MATCH_POINTS = 28;
 const ORDERED_TITLE_TOKEN_COVERAGE_MAX_POINTS = 20;
+const FULL_QUERY_ORDERED_COVERAGE_MAX_POINTS = 18;
+const CONTIGUOUS_TITLE_PHRASE_MATCH_POINTS = 8;
+const INTERPOSED_TITLE_WORD_PENALTY_POINTS = 5;
 
 type BaseQueryIntent = Omit<
   QueryIntent,
@@ -263,6 +269,123 @@ function getMeaningfulQueryTokens(normalizedQuery: string): string[] {
 
 function isCompoundRoleQuery(normalizedQuery: string): boolean {
   return COMPOUND_ROLE_PHRASES.some((phrase) => normalizedQuery.includes(phrase));
+}
+
+function findLongestCompoundRolePhrase(normalizedQuery: string): string | null {
+  const matches = COMPOUND_ROLE_PHRASES.filter((phrase) =>
+    normalizedQuery.includes(phrase),
+  );
+
+  if (matches.length === 0) {
+    return null;
+  }
+
+  return matches.sort((left, right) => right.length - left.length)[0]!;
+}
+
+const TITLE_CLOSENESS_PREFIX_TERMS = [
+  ...ENTRY_LEVEL_QUERY_TERMS,
+  ...SENIOR_IC_QUERY_TERMS,
+  ...MANAGEMENT_QUERY_TERMS,
+].sort((left, right) => right.length - left.length);
+
+function stripRequestedSkillsFromQuery(
+  normalizedQuery: string,
+  intent: QueryIntent,
+): string {
+  let stripped = normalizedQuery;
+  for (const skill of intent.requestedSkills) {
+    stripped = stripped.replace(normalizeText(skill), " ");
+  }
+
+  return normalizeText(stripped);
+}
+
+function extractTitleClosenessPrefix(
+  normalizedQuery: string,
+  roleIndex: number,
+): string {
+  const beforeRole = normalizeText(normalizedQuery.slice(0, roleIndex));
+  if (!beforeRole) {
+    return "";
+  }
+
+  for (const term of TITLE_CLOSENESS_PREFIX_TERMS) {
+    if (beforeRole === term) {
+      return beforeRole;
+    }
+  }
+
+  return "";
+}
+
+function extractTitleClosenessSuffix(afterRole: string): string {
+  if (!afterRole) {
+    return "";
+  }
+
+  for (const term of TITLE_CLOSENESS_PREFIX_TERMS) {
+    if (afterRole === term) {
+      return afterRole;
+    }
+  }
+
+  return "";
+}
+
+function hasExplicitSoftwareEngineerTitleIntent(normalizedQuery: string): boolean {
+  if (queryContains(normalizedQuery, "software engineer")) {
+    return true;
+  }
+
+  return /\bswe\b/.test(normalizedQuery);
+}
+
+function getTitleClosenessQuery(normalizedQuery: string, intent: QueryIntent): string {
+  const rolePhrase = findLongestCompoundRolePhrase(normalizedQuery);
+  if (!rolePhrase) {
+    const skillStripped = stripRequestedSkillsFromQuery(normalizedQuery, intent);
+    return skillStripped.length > 0 ? skillStripped : normalizedQuery;
+  }
+
+  const roleIndex = normalizedQuery.indexOf(rolePhrase);
+  const prefix = extractTitleClosenessPrefix(normalizedQuery, roleIndex);
+  const suffix = extractTitleClosenessSuffix(
+    normalizeText(normalizedQuery.slice(roleIndex + rolePhrase.length)),
+  );
+
+  if (prefix && suffix) {
+    return normalizeText(`${prefix} ${rolePhrase} ${suffix}`);
+  }
+
+  if (prefix) {
+    return normalizeText(`${prefix} ${rolePhrase}`);
+  }
+
+  if (suffix) {
+    return normalizeText(`${suffix} ${rolePhrase}`);
+  }
+
+  return rolePhrase;
+}
+
+function getFullTitleClosenessQuery(normalizedQuery: string, intent: QueryIntent): string {
+  const skillStripped = stripRequestedSkillsFromQuery(normalizedQuery, intent);
+  return skillStripped.length > 0 ? skillStripped : normalizedQuery;
+}
+
+function queryHasTitleSpecializationBeyondRolePhrase(
+  fullTitleQuery: string,
+  rolePhraseQuery: string,
+): boolean {
+  return fullTitleQuery !== rolePhraseQuery;
+}
+
+function hasStrongFullTitleMatchSignal(matchedSignals: readonly string[]): boolean {
+  return (
+    matchedSignals.includes("exact full title match") ||
+    matchedSignals.includes("near-exact full title prefix match")
+  );
 }
 
 function hasEngineeringTitleSignals(normalizedTitle: string): boolean {
@@ -337,10 +460,16 @@ export function parseQueryIntent(normalizedQuery: string): QueryIntent {
     SENIOR_PLUS_QUERY_TERMS,
   );
 
+  const wantsBroadEngineering =
+    !explicitlyWantsSales &&
+    containsAny(normalizedQuery, GENERIC_ENGINEERING_QUERY_TERMS);
+
+  const wantsExplicitSoftwareEngineerTitle =
+    !explicitlyWantsSales && hasExplicitSoftwareEngineerTitleIntent(normalizedQuery);
+
   const wantsSoftwareEngineering =
     !explicitlyWantsSales &&
-    (containsAny(normalizedQuery, STRONG_SOFTWARE_QUERY_TERMS) ||
-      containsAny(normalizedQuery, GENERIC_ENGINEERING_QUERY_TERMS));
+    (containsAny(normalizedQuery, STRONG_SOFTWARE_QUERY_TERMS) || wantsBroadEngineering);
 
   const wantsEntryLevel =
     containsAny(normalizedQuery, ENTRY_LEVEL_QUERY_TERMS) &&
@@ -350,6 +479,8 @@ export function parseQueryIntent(normalizedQuery: string): QueryIntent {
     wantsEntryLevel && containsAny(normalizedQuery, NEW_GRAD_QUERY_TERMS);
 
   const baseIntent: BaseQueryIntent = {
+    wantsBroadEngineering,
+    wantsExplicitSoftwareEngineerTitle,
     wantsSoftwareEngineering,
     wantsEntryLevel,
     wantsExplicitNewGrad,
@@ -519,6 +650,154 @@ function scoreTitleCloseness(
   );
 }
 
+function scoreFullQueryTitleCloseness(
+  fullTitleQuery: string,
+  normalizedTitle: string,
+  intent: QueryIntent,
+  job: JobForScoring,
+  matchedSignals: string[],
+  score: number,
+): number {
+  if (!fullTitleQuery || !normalizedTitle) {
+    return score;
+  }
+
+  const allowPrefixAndCoverage =
+    !requiresEntryAlignedTitleCloseness(intent) ||
+    isEntryAlignedForTitleCloseness(normalizedTitle, job);
+
+  if (normalizedTitle === fullTitleQuery) {
+    return addSignal(
+      matchedSignals,
+      score,
+      EXACT_FULL_TITLE_MATCH_POINTS,
+      "exact full title match",
+    );
+  }
+
+  if (
+    allowPrefixAndCoverage &&
+    hasWordBoundedPrefix(normalizedTitle, fullTitleQuery)
+  ) {
+    return addSignal(
+      matchedSignals,
+      score,
+      NEAR_EXACT_FULL_TITLE_PREFIX_POINTS,
+      "near-exact full title prefix match",
+    );
+  }
+
+  if (
+    allowPrefixAndCoverage &&
+    hasWordBoundedPrefix(fullTitleQuery, normalizedTitle)
+  ) {
+    return addSignal(
+      matchedSignals,
+      score,
+      BASE_ROLE_TITLE_MATCH_POINTS,
+      "base role title match",
+    );
+  }
+
+  if (!allowPrefixAndCoverage) {
+    return score;
+  }
+
+  const coverage = getOrderedTitleTokenCoverage(
+    getTitleTokens(fullTitleQuery),
+    getTitleTokens(normalizedTitle),
+  );
+
+  if (coverage <= 0) {
+    return score;
+  }
+
+  const points = Math.round(coverage * FULL_QUERY_ORDERED_COVERAGE_MAX_POINTS);
+  if (points <= 0) {
+    return score;
+  }
+
+  return addSignal(
+    matchedSignals,
+    score,
+    points,
+    `full query title token coverage (${Math.round(coverage * 100)}%)`,
+  );
+}
+
+function getOrderedPhraseTokenPositions(
+  phraseTokens: readonly string[],
+  titleTokens: readonly string[],
+): number[] | null {
+  let titleIndex = 0;
+  const positions: number[] = [];
+
+  for (const phraseToken of phraseTokens) {
+    while (titleIndex < titleTokens.length && titleTokens[titleIndex] !== phraseToken) {
+      titleIndex++;
+    }
+
+    if (titleIndex >= titleTokens.length) {
+      return null;
+    }
+
+    positions.push(titleIndex);
+    titleIndex++;
+  }
+
+  return positions;
+}
+
+function scoreTitlePhraseSpecificity(
+  titleClosenessQuery: string,
+  normalizedTitle: string,
+  matchedSignals: string[],
+  penalties: string[],
+  score: number,
+): number {
+  const phraseTokens = getTitleTokens(titleClosenessQuery);
+  if (phraseTokens.length < 2) {
+    return score;
+  }
+
+  const hasExactOrPrefixCloseness =
+    matchedSignals.includes("exact title match") ||
+    matchedSignals.includes("near-exact title prefix match") ||
+    matchedSignals.includes("exact full title match") ||
+    matchedSignals.includes("near-exact full title prefix match") ||
+    matchedSignals.includes("base role title match");
+
+  if (
+    !hasExactOrPrefixCloseness &&
+    titleContainsPhrase(normalizedTitle, titleClosenessQuery)
+  ) {
+    return addSignal(
+      matchedSignals,
+      score,
+      CONTIGUOUS_TITLE_PHRASE_MATCH_POINTS,
+      "contiguous title phrase match",
+    );
+  }
+
+  const titleTokens = getTitleTokens(normalizedTitle);
+  const positions = getOrderedPhraseTokenPositions(phraseTokens, titleTokens);
+  if (!positions) {
+    return score;
+  }
+
+  const span = positions[positions.length - 1]! - positions[0]! + 1;
+  if (span > phraseTokens.length) {
+    return addPenalty(
+      penalties,
+      score,
+      INTERPOSED_TITLE_WORD_PENALTY_POINTS,
+      "inserted title word between query phrase tokens",
+    );
+  }
+
+  return score;
+}
+
 function applyTitleClosenessToResult(
   normalizedQuery: string,
   job: JobForScoring,
@@ -526,14 +805,50 @@ function applyTitleClosenessToResult(
   result: JobScoreResult,
 ): JobScoreResult {
   const normalizedTitle = normalizeText(job.title);
-  const scoreAfterTitleCloseness = clampScore(
-    scoreTitleCloseness(
-      normalizedQuery,
+  const fullTitleQuery = getFullTitleClosenessQuery(normalizedQuery, intent);
+  const rolePhraseQuery = getTitleClosenessQuery(normalizedQuery, intent);
+  const hasSpecialization = queryHasTitleSpecializationBeyondRolePhrase(
+    fullTitleQuery,
+    rolePhraseQuery,
+  );
+
+  let score = result.score;
+
+  if (hasSpecialization) {
+    score = scoreFullQueryTitleCloseness(
+      fullTitleQuery,
       normalizedTitle,
       intent,
       job,
       result.matchedSignals,
-      result.score,
+      score,
+    );
+  }
+
+  const skipRolePhraseCloseness =
+    hasSpecialization &&
+    (hasStrongFullTitleMatchSignal(result.matchedSignals) ||
+      (normalizedTitle === rolePhraseQuery &&
+        result.matchedSignals.includes("base role title match")));
+
+  if (!skipRolePhraseCloseness) {
+    score = scoreTitleCloseness(
+      rolePhraseQuery,
+      normalizedTitle,
+      intent,
+      job,
+      result.matchedSignals,
+      score,
+    );
+  }
+
+  const scoreAfterPhraseSpecificity = clampScore(
+    scoreTitlePhraseSpecificity(
+      rolePhraseQuery,
+      normalizedTitle,
+      result.matchedSignals,
+      result.penalties,
+      score,
     ),
   );
 
@@ -543,11 +858,11 @@ function applyTitleClosenessToResult(
       intent,
       result.matchedSignals,
       result.penalties,
-      scoreAfterTitleCloseness,
+      scoreAfterPhraseSpecificity,
     ),
   );
 
-  const score = clampScore(
+  const finalScore = clampScore(
     applySkillAlignment(
       job,
       intent,
@@ -559,7 +874,7 @@ function applyTitleClosenessToResult(
 
   return {
     ...result,
-    score,
+    score: finalScore,
   };
 }
 
@@ -1309,7 +1624,10 @@ export function scoreJob(
     }
   }
 
-  if (intent.wantsSoftwareEngineering && titleContains(normalizedTitle, "software engineer")) {
+  if (
+    intent.wantsExplicitSoftwareEngineerTitle &&
+    titleContains(normalizedTitle, "software engineer")
+  ) {
     score = addSignal(matchedSignals, score, 5, "title contains software engineer");
   }
 
