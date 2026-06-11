@@ -1,6 +1,5 @@
-import { stripSkillTokensFromNormalizedQuery } from "../job-taxonomy/extract-job-skills.js";
 import { buildJobSearchText, normalizeText } from "./normalize.js";
-import { parseQuerySkills } from "./parseQuerySkills.js";
+import { parseQueryIntent } from "./parseQueryIntent.js";
 import { applyExperienceAlignment } from "./scoreExperienceAlignment.js";
 import { applySkillAlignment } from "./scoreSkillAlignment.js";
 import type {
@@ -8,105 +7,14 @@ import type {
   EntryTitleSignalStrength,
   JobForScoring,
   JobScoreResult,
-  QueryIntent,
-  SeniorityTarget,
+  QueryIntentV2,
 } from "./search.types.js";
-import { SENIORITY_TARGETS } from "./search.types.js";
-
-const STOPWORDS = new Set([
-  "a",
-  "an",
-  "and",
-  "at",
-  "for",
-  "in",
-  "level",
-  "of",
-  "on",
-  "or",
-  "the",
-  "to",
-  "with",
-]);
-
-const ENTRY_LEVEL_QUERY_TERMS = [
-  "entry",
-  "entry level",
-  "junior",
-  "associate",
-  "new grad",
-  "new graduate",
-  "early career",
-  "early talent",
-  "university",
-  "graduate",
-  "campus",
-  "engineer i",
-  "level i",
-];
-
-const NEW_GRAD_QUERY_TERMS = [
-  "new grad",
-  "new graduate",
-  "university",
-  "campus",
-  "graduate",
-];
-
-const SENIOR_IC_QUERY_TERMS = ["senior", "staff", "principal"];
-
-const MANAGEMENT_QUERY_TERMS = [
-  "manager",
-  "director",
-  "management",
-  "engineering manager",
-  "engineering management",
-];
-
-const SENIOR_PLUS_QUERY_TERMS = [
-  ...SENIOR_IC_QUERY_TERMS,
-  ...MANAGEMENT_QUERY_TERMS,
-];
-
-const SALES_QUERY_TERMS = ["sales engineer", "solutions engineer", "pre sales", "presales"];
-
-const STRONG_SOFTWARE_QUERY_TERMS = ["software", "swe", "developer", "backend"];
-
-const GENERIC_ENGINEERING_QUERY_TERMS = ["engineer", "engineering"];
 
 const WEAK_SALES_OVERLAP_TOKENS = new Set(["engineer", "engineering"]);
-
-const COMPOUND_ROLE_PHRASES = [
-  "software engineer",
-  "sales engineer",
-  "solutions engineer",
-  "data analyst",
-  "data engineer",
-  "backend engineer",
-  "frontend engineer",
-  "platform engineer",
-  "site reliability engineer",
-  "engineering manager",
-  "full stack software engineer",
-  "new grad",
-  "new graduate",
-  "early career",
-];
 
 const ENGINEERING_CATEGORY_TOKENS = new Set(["engineer", "engineering"]);
 const DATA_CATEGORY_TOKENS = new Set(["data"]);
 const SALES_CATEGORY_TOKENS = new Set(["sales"]);
-
-const SENIORITY_TARGET_PHRASES: Record<SeniorityTarget, readonly string[]> = {
-  entry: ["entry"],
-  junior: ["junior"],
-  associate: ["associate"],
-  senior: ["senior"],
-  staff: ["staff"],
-  principal: ["principal"],
-  manager: ["manager", "management"],
-  director: ["director"],
-};
 
 type EntryTitleSignalDefinition = EntryTitleSignalMatch & {
   compoundQueryPoints: number;
@@ -238,15 +146,6 @@ const FULL_QUERY_ORDERED_COVERAGE_MAX_POINTS = 18;
 const CONTIGUOUS_TITLE_PHRASE_MATCH_POINTS = 8;
 const INTERPOSED_TITLE_WORD_PENALTY_POINTS = 5;
 
-type BaseQueryIntent = Omit<
-  QueryIntent,
-  "isBroadCategoryQuery" | "isTitleOrSeniorityOnlyQuery" | "explicitSeniorityTargets"
->;
-
-function containsAny(haystack: string, needles: string[]): boolean {
-  return needles.some((needle) => haystack.includes(needle));
-}
-
 function queryContains(normalizedQuery: string, term: string): boolean {
   return normalizedQuery.includes(term);
 }
@@ -260,124 +159,6 @@ function isSalesAlignedJob(
     titleContains(normalizedTitle, "sales engineer") ||
     titleContains(normalizedTitle, "solutions engineer")
   );
-}
-
-function getMeaningfulQueryTokens(normalizedQuery: string): string[] {
-  return normalizedQuery
-    .split(" ")
-    .filter((token) => token.length > 2 && !STOPWORDS.has(token));
-}
-
-function isCompoundRoleQuery(normalizedQuery: string): boolean {
-  return COMPOUND_ROLE_PHRASES.some((phrase) => normalizedQuery.includes(phrase));
-}
-
-function findLongestCompoundRolePhrase(normalizedQuery: string): string | null {
-  const matches = COMPOUND_ROLE_PHRASES.filter((phrase) =>
-    normalizedQuery.includes(phrase),
-  );
-
-  if (matches.length === 0) {
-    return null;
-  }
-
-  return matches.sort((left, right) => right.length - left.length)[0]!;
-}
-
-const TITLE_CLOSENESS_PREFIX_TERMS = [
-  ...ENTRY_LEVEL_QUERY_TERMS,
-  ...SENIOR_IC_QUERY_TERMS,
-  ...MANAGEMENT_QUERY_TERMS,
-].sort((left, right) => right.length - left.length);
-
-function stripRequestedSkillsFromQuery(
-  normalizedQuery: string,
-  intent: QueryIntent,
-): string {
-  return stripSkillTokensFromNormalizedQuery(
-    normalizedQuery,
-    intent.requestedSkills,
-  );
-}
-
-function extractTitleClosenessPrefix(
-  normalizedQuery: string,
-  roleIndex: number,
-): string {
-  const beforeRole = normalizeText(normalizedQuery.slice(0, roleIndex));
-  if (!beforeRole) {
-    return "";
-  }
-
-  for (const term of TITLE_CLOSENESS_PREFIX_TERMS) {
-    if (beforeRole === term) {
-      return beforeRole;
-    }
-  }
-
-  return "";
-}
-
-function extractTitleClosenessSuffix(afterRole: string): string {
-  if (!afterRole) {
-    return "";
-  }
-
-  for (const term of TITLE_CLOSENESS_PREFIX_TERMS) {
-    if (afterRole === term) {
-      return afterRole;
-    }
-  }
-
-  return "";
-}
-
-function hasExplicitSoftwareEngineerTitleIntent(normalizedQuery: string): boolean {
-  if (queryContains(normalizedQuery, "software engineer")) {
-    return true;
-  }
-
-  return /\bswe\b/.test(normalizedQuery);
-}
-
-function getTitleClosenessQuery(normalizedQuery: string, intent: QueryIntent): string {
-  const rolePhrase = findLongestCompoundRolePhrase(normalizedQuery);
-  if (!rolePhrase) {
-    const skillStripped = stripRequestedSkillsFromQuery(normalizedQuery, intent);
-    return skillStripped.length > 0 ? skillStripped : normalizedQuery;
-  }
-
-  const roleIndex = normalizedQuery.indexOf(rolePhrase);
-  const prefix = extractTitleClosenessPrefix(normalizedQuery, roleIndex);
-  const suffix = extractTitleClosenessSuffix(
-    normalizeText(normalizedQuery.slice(roleIndex + rolePhrase.length)),
-  );
-
-  if (prefix && suffix) {
-    return normalizeText(`${prefix} ${rolePhrase} ${suffix}`);
-  }
-
-  if (prefix) {
-    return normalizeText(`${prefix} ${rolePhrase}`);
-  }
-
-  if (suffix) {
-    return normalizeText(`${suffix} ${rolePhrase}`);
-  }
-
-  return rolePhrase;
-}
-
-function getFullTitleClosenessQuery(normalizedQuery: string, intent: QueryIntent): string {
-  const skillStripped = stripRequestedSkillsFromQuery(normalizedQuery, intent);
-  return skillStripped.length > 0 ? skillStripped : normalizedQuery;
-}
-
-function queryHasTitleSpecializationBeyondRolePhrase(
-  fullTitleQuery: string,
-  rolePhraseQuery: string,
-): boolean {
-  return fullTitleQuery !== rolePhraseQuery;
 }
 
 function hasStrongFullTitleMatchSignal(matchedSignals: readonly string[]): boolean {
@@ -396,109 +177,6 @@ function hasEngineeringTitleSignals(normalizedTitle: string): boolean {
 
 function hasDataTitleSignals(normalizedTitle: string): boolean {
   return titleContains(normalizedTitle, "data");
-}
-
-function isBroadCategoryQuery(
-  normalizedQuery: string,
-  intent: BaseQueryIntent,
-): boolean {
-  if (
-    intent.explicitlyWantsSales ||
-    intent.wantsEntryLevel ||
-    intent.explicitlyWantsSeniorPlus ||
-    intent.wantsManagement
-  ) {
-    return false;
-  }
-
-  if (isCompoundRoleQuery(normalizedQuery)) {
-    return false;
-  }
-
-  const meaningfulTokens = getMeaningfulQueryTokens(normalizedQuery);
-  return meaningfulTokens.length >= 1 && meaningfulTokens.length <= 2;
-}
-
-function extractExplicitSeniorityTargets(
-  normalizedQuery: string,
-): SeniorityTarget[] {
-  const targets: SeniorityTarget[] = [];
-
-  for (const target of SENIORITY_TARGETS) {
-    const phrases = SENIORITY_TARGET_PHRASES[target];
-    if (phrases.some((phrase) => normalizedQuery.includes(phrase))) {
-      targets.push(target);
-    }
-  }
-
-  return targets;
-}
-
-function isTitleOrSeniorityOnlyQuery(
-  normalizedQuery: string,
-  intent: BaseQueryIntent,
-): boolean {
-  if (intent.wantsSoftwareEngineering || intent.explicitlyWantsSales) {
-    return false;
-  }
-
-  if (isCompoundRoleQuery(normalizedQuery)) {
-    return false;
-  }
-
-  return intent.wantsEntryLevel || intent.wantsManagement || intent.wantsSeniorIc;
-}
-
-export function parseQueryIntent(normalizedQuery: string): QueryIntent {
-  const requestedSkills = parseQuerySkills(normalizedQuery);
-  const explicitlyWantsSales = containsAny(normalizedQuery, SALES_QUERY_TERMS);
-  const wantsSeniorIc = containsAny(normalizedQuery, SENIOR_IC_QUERY_TERMS);
-  const wantsManagement = containsAny(normalizedQuery, MANAGEMENT_QUERY_TERMS);
-  const explicitlyWantsSeniorPlus = containsAny(
-    normalizedQuery,
-    SENIOR_PLUS_QUERY_TERMS,
-  );
-
-  const wantsBroadEngineering =
-    !explicitlyWantsSales &&
-    containsAny(normalizedQuery, GENERIC_ENGINEERING_QUERY_TERMS);
-
-  const wantsExplicitSoftwareEngineerTitle =
-    !explicitlyWantsSales && hasExplicitSoftwareEngineerTitleIntent(normalizedQuery);
-
-  const wantsSoftwareEngineering =
-    !explicitlyWantsSales &&
-    (containsAny(normalizedQuery, STRONG_SOFTWARE_QUERY_TERMS) || wantsBroadEngineering);
-
-  const wantsEntryLevel =
-    containsAny(normalizedQuery, ENTRY_LEVEL_QUERY_TERMS) &&
-    !explicitlyWantsSeniorPlus;
-
-  const wantsExplicitNewGrad =
-    wantsEntryLevel && containsAny(normalizedQuery, NEW_GRAD_QUERY_TERMS);
-
-  const baseIntent: BaseQueryIntent = {
-    wantsBroadEngineering,
-    wantsExplicitSoftwareEngineerTitle,
-    wantsSoftwareEngineering,
-    wantsEntryLevel,
-    wantsExplicitNewGrad,
-    explicitlyWantsSeniorPlus,
-    explicitlyWantsSales,
-    wantsSeniorIc,
-    wantsManagement,
-    requestedSkills,
-  };
-
-  return {
-    ...baseIntent,
-    explicitSeniorityTargets: extractExplicitSeniorityTargets(normalizedQuery),
-    isBroadCategoryQuery: isBroadCategoryQuery(normalizedQuery, baseIntent),
-    isTitleOrSeniorityOnlyQuery: isTitleOrSeniorityOnlyQuery(
-      normalizedQuery,
-      baseIntent,
-    ),
-  };
 }
 
 function clampScore(score: number): number {
@@ -579,7 +257,7 @@ function getOrderedTitleTokenCoverage(
   return matched / queryTokens.length;
 }
 
-function requiresEntryAlignedTitleCloseness(intent: QueryIntent): boolean {
+function requiresEntryAlignedTitleCloseness(intent: QueryIntentV2): boolean {
   return intent.wantsEntryLevel && intent.wantsSoftwareEngineering;
 }
 
@@ -593,7 +271,7 @@ function isEntryAlignedForTitleCloseness(
 function scoreTitleCloseness(
   normalizedQuery: string,
   normalizedTitle: string,
-  intent: QueryIntent,
+  intent: QueryIntentV2,
   job: JobForScoring,
   matchedSignals: string[],
   score: number,
@@ -652,7 +330,7 @@ function scoreTitleCloseness(
 function scoreFullQueryTitleCloseness(
   fullTitleQuery: string,
   normalizedTitle: string,
-  intent: QueryIntent,
+  intent: QueryIntentV2,
   job: JobForScoring,
   matchedSignals: string[],
   score: number,
@@ -801,7 +479,7 @@ function qualifiesForExactTitleMaximumScore(
   normalizedTitle: string,
   fullTitleQuery: string,
   rolePhraseQuery: string,
-  intent: QueryIntent,
+  intent: QueryIntentV2,
   matchedSignals: readonly string[],
   penalties: readonly string[],
 ): boolean {
@@ -828,18 +506,14 @@ function qualifiesForExactTitleMaximumScore(
 }
 
 function applyTitleClosenessToResult(
-  normalizedQuery: string,
   job: JobForScoring,
-  intent: QueryIntent,
+  intent: QueryIntentV2,
   result: JobScoreResult,
 ): JobScoreResult {
   const normalizedTitle = normalizeText(job.title);
-  const fullTitleQuery = getFullTitleClosenessQuery(normalizedQuery, intent);
-  const rolePhraseQuery = getTitleClosenessQuery(normalizedQuery, intent);
-  const hasSpecialization = queryHasTitleSpecializationBeyondRolePhrase(
-    fullTitleQuery,
-    rolePhraseQuery,
-  );
+  const fullTitleQuery = intent.fullTitleQuery;
+  const rolePhraseQuery = intent.titlePhraseQuery;
+  const hasSpecialization = intent.hasTitleSpecialization;
 
   let score = result.score;
 
@@ -956,7 +630,7 @@ function applyEntryTitleSignalToScore(
   };
 }
 
-function shouldApplySoftwareEngineeringFamilyBoost(intent: QueryIntent): boolean {
+function shouldApplySoftwareEngineeringFamilyBoost(intent: QueryIntentV2): boolean {
   if (!intent.wantsSoftwareEngineering) {
     return false;
   }
@@ -979,7 +653,7 @@ function hasEntryLevelTitleSignal(normalizedTitle: string): boolean {
 function applyCompoundEntrySeniorityMismatchPenalties(
   normalizedTitle: string,
   job: JobForScoring,
-  intent: QueryIntent,
+  intent: QueryIntentV2,
   penalties: string[],
   score: number,
 ): number {
@@ -1010,7 +684,7 @@ function applyCompoundEntrySeniorityMismatchPenalties(
 
 function applyCompoundManagementIcMismatchPenalties(
   job: JobForScoring,
-  intent: QueryIntent,
+  intent: QueryIntentV2,
   penalties: string[],
   score: number,
 ): number {
@@ -1033,7 +707,7 @@ function applyCompoundManagementIcMismatchPenalties(
 
 function applyBackendEngineerRoleAlignmentSignal(
   normalizedTitle: string,
-  intent: QueryIntent,
+  intent: QueryIntentV2,
   matchedSignals: string[],
   score: number,
   entryTitleStrength: EntryTitleSignalStrength | null,
@@ -1066,7 +740,7 @@ function buildTitleAndMetadataSearchText(job: JobForScoring): string {
 function scoreTokenOverlap(
   normalizedQuery: string,
   job: JobForScoring,
-  intent: QueryIntent,
+  intent: QueryIntentV2,
   normalizedTitle: string,
   jobSearchText: string,
   matchedSignals: string[],
@@ -1077,9 +751,7 @@ function scoreTokenOverlap(
       ? buildTitleAndMetadataSearchText(job)
       : jobSearchText;
 
-  const tokens = normalizedQuery
-    .split(" ")
-    .filter((token) => token.length > 2 && !STOPWORDS.has(token));
+  const tokens = intent.meaningfulTokens;
 
   let overlapPoints = 0;
   const matchedTokens: string[] = [];
@@ -1110,7 +782,7 @@ function scoreTokenOverlap(
 
 function applyEntryTitlePenaltiesForSeniorIcQuery(
   normalizedTitle: string,
-  intent: QueryIntent,
+  intent: QueryIntentV2,
   penalties: string[],
   score: number,
 ): number {
@@ -1145,7 +817,7 @@ function applyTitleOrSeniorityConflictPenalties(
   normalizedQuery: string,
   normalizedTitle: string,
   job: JobForScoring,
-  intent: QueryIntent,
+  intent: QueryIntentV2,
   penalties: string[],
   score: number,
 ): number {
@@ -1265,12 +937,12 @@ function applyTitleOrSeniorityConflictPenalties(
 function scoreTitleOrSeniorityOnlyJob(
   normalizedQuery: string,
   job: JobForScoring,
-  intent: QueryIntent,
+  intent: QueryIntentV2,
 ): JobScoreResult {
   const normalizedTitle = normalizeText(job.title);
   const matchedSignals: string[] = [];
   const penalties: string[] = [];
-  const queryTokens = getMeaningfulQueryTokens(normalizedQuery);
+  const queryTokens = intent.meaningfulTokens;
 
   let score = 0;
   let hasRelevance = false;
@@ -1388,14 +1060,14 @@ function scoreTitleOrSeniorityOnlyJob(
 }
 
 function scoreBroadCategoryJob(
-  normalizedQuery: string,
   job: JobForScoring,
+  intent: QueryIntentV2,
 ): JobScoreResult {
   const normalizedTitle = normalizeText(job.title);
   const titleAndMetadataText = buildTitleAndMetadataSearchText(job);
   const matchedSignals: string[] = [];
   const penalties: string[] = [];
-  const queryTokens = getMeaningfulQueryTokens(normalizedQuery);
+  const queryTokens = intent.meaningfulTokens;
 
   let score = 0;
   let hasCategoryRelevance = false;
@@ -1555,16 +1227,14 @@ export function scoreJob(
 
   if (intent.isBroadCategoryQuery) {
     return applyTitleClosenessToResult(
-      normalizedQuery,
       job,
       intent,
-      scoreBroadCategoryJob(normalizedQuery, job),
+      scoreBroadCategoryJob(job, intent),
     );
   }
 
   if (intent.isTitleOrSeniorityOnlyQuery) {
     return applyTitleClosenessToResult(
-      normalizedQuery,
       job,
       intent,
       scoreTitleOrSeniorityOnlyJob(normalizedQuery, job, intent),
@@ -1856,7 +1526,7 @@ export function scoreJob(
     );
   }
 
-  return applyTitleClosenessToResult(normalizedQuery, job, intent, {
+  return applyTitleClosenessToResult(job, intent, {
     score: clampScore(score),
     matchedSignals,
     penalties,

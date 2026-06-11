@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import { normalizeIngestedJobTaxonomy } from "../../job-taxonomy/normalize-ingested-job-taxonomy.js";
 import { buildQuerySearchText } from "../normalize.js";
-import { parseQueryIntent, scoreJob } from "../scoreJob.js";
+import { parseQueryIntent } from "../parseQueryIntent.js";
+import { scoreJob } from "../scoreJob.js";
 import { filterRelevantResults, MIN_RELEVANCE_SCORE } from "../relevance.js";
 import { findRanked, mockJob, rankJobs, rankJobsDetailed } from "./testHelpers.js";
 

@@ -41,6 +41,40 @@ export type QueryIntent = {
   requestedSkills: readonly string[];
 };
 
+export type QueryShape = "compound" | "broad_category" | "title_seniority_only";
+
+export type RoleFamilyIntent =
+  | "software_engineering"
+  | "sales"
+  | "data"
+  | "engineering_management"
+  | null;
+
+export type SpecializationIntent =
+  | "backend"
+  | "frontend"
+  | "fullstack"
+  | "platform"
+  | "data"
+  | "security"
+  | "ai"
+  | null;
+
+/** Structured query intent with derived fields for scoring and tests. */
+export type QueryIntentV2 = QueryIntent & {
+  normalizedQuery: string;
+  queryWithoutSkills: string;
+  primaryRolePhrase: string | null;
+  titlePhraseQuery: string;
+  fullTitleQuery: string;
+  hasTitleSpecialization: boolean;
+  meaningfulTokens: readonly string[];
+  queryShape: QueryShape;
+  roleFamilyIntent: RoleFamilyIntent;
+  specializationIntent: SpecializationIntent;
+  disallowedSenioritySignals: readonly SeniorityTarget[];
+};
+
 export type JobForScoring = {
   title: string;
   description: string | null;

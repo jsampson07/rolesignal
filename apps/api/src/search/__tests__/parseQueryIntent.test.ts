@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { buildQuerySearchText } from "../normalize.js";
-import { parseQueryIntent } from "../scoreJob.js";
+import { parseQueryIntent } from "../parseQueryIntent.js";
 
 function intentFor(query: string) {
   return parseQueryIntent(buildQuerySearchText(query));
@@ -27,9 +27,28 @@ describe("parseQueryIntent", () => {
   });
 
   it('detects the same entry-level software engineering intent for "software engineer entry level"', () => {
-    expect(intentFor("software engineer entry level")).toEqual(
-      intentFor("entry level software engineer"),
-    );
+    const reordered = intentFor("software engineer entry level");
+    const canonical = intentFor("entry level software engineer");
+
+    expect(reordered).toMatchObject({
+      wantsBroadEngineering: canonical.wantsBroadEngineering,
+      wantsExplicitSoftwareEngineerTitle: canonical.wantsExplicitSoftwareEngineerTitle,
+      wantsSoftwareEngineering: canonical.wantsSoftwareEngineering,
+      wantsEntryLevel: canonical.wantsEntryLevel,
+      wantsExplicitNewGrad: canonical.wantsExplicitNewGrad,
+      explicitlyWantsSeniorPlus: canonical.explicitlyWantsSeniorPlus,
+      explicitlyWantsSales: canonical.explicitlyWantsSales,
+      wantsSeniorIc: canonical.wantsSeniorIc,
+      wantsManagement: canonical.wantsManagement,
+      isBroadCategoryQuery: canonical.isBroadCategoryQuery,
+      isTitleOrSeniorityOnlyQuery: canonical.isTitleOrSeniorityOnlyQuery,
+      explicitSeniorityTargets: canonical.explicitSeniorityTargets,
+      requestedSkills: canonical.requestedSkills,
+      queryShape: canonical.queryShape,
+      roleFamilyIntent: canonical.roleFamilyIntent,
+      disallowedSenioritySignals: canonical.disallowedSenioritySignals,
+    });
+    expect(reordered.titlePhraseQuery).toBe("entry level software engineer");
   });
 
   it('detects senior software engineering intent for "senior software engineer"', () => {
