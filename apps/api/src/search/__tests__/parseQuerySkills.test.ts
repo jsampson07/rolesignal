@@ -35,4 +35,50 @@ describe("parseQuerySkills", () => {
   it("uses the same canonical names as job skill extraction", () => {
     expect(parseSkills("typescript react node.js")).toEqual(["Node.js", "React", "TypeScript"]);
   });
+
+  describe("C-family and symbolic skills", () => {
+    it("parses C++ from normalized queries", () => {
+      expect(parseSkills("backend engineer c++")).toEqual(["C++"]);
+      expect(parseSkills("c++ backend engineer")).toEqual(["C++"]);
+    });
+
+    it("parses standalone C from normalized queries", () => {
+      expect(parseSkills("backend engineer c")).toEqual(["C"]);
+      expect(parseSkills("c backend engineer")).toEqual(["C"]);
+    });
+
+    it("parses both C and C++ from slash-separated query forms", () => {
+      expect(parseSkills("backend engineer c/c++")).toEqual(["C", "C++"]);
+      expect(parseSkills("backend engineer c++/c")).toEqual(["C", "C++"]);
+      expect(parseSkills("c/c++ backend engineer")).toEqual(["C", "C++"]);
+      expect(parseSkills("c++/c backend engineer")).toEqual(["C", "C++"]);
+    });
+
+    it("parses C# without collapsing to C", () => {
+      expect(parseSkills("backend c# engineer")).toEqual(["C#"]);
+    });
+
+    it("parses existing symbolic aliases", () => {
+      expect(parseSkills(".net backend engineer")).toEqual([".NET"]);
+      expect(parseSkills("dotnet backend engineer")).toEqual([".NET"]);
+      expect(parseSkills("node.js backend engineer")).toEqual(["Node.js"]);
+      expect(parseSkills("nodejs backend engineer")).toEqual(["Node.js"]);
+    });
+
+    it("does not infer C from unrelated words containing the letter c", () => {
+      expect(parseSkills("react cloud security candidate")).toEqual(["React"]);
+      expect(parseSkills("backend engineer c++")).not.toContain("C");
+      expect(parseSkills("backend c# engineer")).not.toContain("C");
+    });
+
+    it("preserves lowercase go and bare r guardrails", () => {
+      expect(parseSkills("backend engineer go")).toEqual([]);
+      expect(parseSkills("backend engineer r")).toEqual([]);
+    });
+
+    it("keeps Java and JavaScript distinct", () => {
+      expect(parseSkills("backend java engineer")).toEqual(["Java"]);
+      expect(parseSkills("backend javascript engineer")).toEqual(["JavaScript"]);
+    });
+  });
 });

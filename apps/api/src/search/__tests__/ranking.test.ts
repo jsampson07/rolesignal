@@ -1298,7 +1298,7 @@ describe("search ranking invariants", () => {
         skills: ["Python"],
       });
 
-      const ranked = rankJobs("postgres backend engineer", [noPostgresJob, postgresOnlyJob]);
+      const ranked = rankJobs("backend postgres", [noPostgresJob, postgresOnlyJob]);
       const postgresScore = ranked.find((result) => result.job === postgresOnlyJob)!.score;
       const pythonOnlyScore = ranked.find((result) => result.job === noPostgresJob)!.score;
 
@@ -1394,6 +1394,98 @@ describe("search ranking invariants", () => {
             signal.startsWith("mentions requested skill:"),
         ),
       ).toBe(false);
+    });
+
+    it("ranks relevant backend jobs with matching C++ skills above similar jobs without C++", () => {
+      const withoutCpp = mockJob({
+        title: "Backend Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+        skills: [],
+      });
+      const withCpp = mockJob({
+        title: "Backend Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+        skills: ["C++"],
+      });
+
+      const ranked = rankJobs("backend c++", [withoutCpp, withCpp]);
+      const withoutScore = ranked.find((result) => result.job === withoutCpp)!.score;
+      const withCppScore = ranked.find((result) => result.job === withCpp)!.score;
+
+      expect(withoutScore).toBeGreaterThanOrEqual(MIN_RELEVANCE_SCORE);
+      expect(withCppScore).toBeGreaterThan(withoutScore);
+    });
+
+    it("ranks relevant backend jobs with matching C skills above similar jobs without C", () => {
+      const withoutC = mockJob({
+        title: "Backend Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+        skills: [],
+      });
+      const withC = mockJob({
+        title: "Backend Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+        skills: ["C"],
+      });
+
+      const ranked = rankJobs("backend c", [withoutC, withC]);
+      const withoutScore = ranked.find((result) => result.job === withoutC)!.score;
+      const withCScore = ranked.find((result) => result.job === withC)!.score;
+
+      expect(withoutScore).toBeGreaterThanOrEqual(MIN_RELEVANCE_SCORE);
+      expect(withCScore).toBeGreaterThan(withoutScore);
+    });
+
+    it("boosts relevant backend jobs with both C-family skills for c/c++ queries", () => {
+      const backendWithoutSkills = mockJob({
+        title: "Backend Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+        skills: [],
+      });
+      const backendWithBoth = mockJob({
+        title: "Backend Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+        skills: ["C", "C++"],
+      });
+
+      const ranked = rankJobs("backend c/c++", [
+        backendWithoutSkills,
+        backendWithBoth,
+      ]);
+      const withoutScore = ranked.find((result) => result.job === backendWithoutSkills)!.score;
+      const withBothScore = ranked.find((result) => result.job === backendWithBoth)!.score;
+
+      expect(withoutScore).toBeGreaterThanOrEqual(MIN_RELEVANCE_SCORE);
+      expect(withBothScore).toBeGreaterThan(withoutScore);
+    });
+
+    it("does not rescue unrelated embedded C/C++ roles above relevant backend jobs", () => {
+      const embeddedEngineer = mockJob({
+        title: "Embedded Software Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+        skills: ["C", "C++"],
+      });
+      const backendEngineer = mockJob({
+        title: "Backend Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+        skills: [],
+      });
+
+      const ranked = rankJobs("backend c/c++", [embeddedEngineer, backendEngineer]);
+
+      expect(ranked[0]!.job.title).toBe("Backend Engineer");
+      expect(findRanked(ranked, "Backend Engineer")!.score).toBeGreaterThan(
+        findRanked(ranked, "Embedded Software Engineer")!.score,
+      );
+      expect(findRanked(filterRelevantResults(ranked), "Backend Engineer")).toBeDefined();
     });
   });
 });

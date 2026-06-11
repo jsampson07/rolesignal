@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { extractJobSkills } from "../extract-job-skills.js";
+import {
+  extractJobSkills,
+  stripSkillTokensFromNormalizedQuery,
+} from "../extract-job-skills.js";
+import { buildQuerySearchText } from "../../search/normalize.js";
 
 describe("extractJobSkills", () => {
   it("returns an empty array when title and description are blank", () => {
@@ -115,6 +119,70 @@ describe("extractJobSkills", () => {
     ).toEqual(["C#", "C++"]);
   });
 
+  it("detects standalone C in safe technical contexts", () => {
+    expect(
+      extractJobSkills({
+        title: "Embedded Engineer",
+        description: "Experience with C required.",
+      }),
+    ).toEqual(["C"]);
+
+    expect(
+      extractJobSkills({
+        title: "Embedded Engineer",
+        description: "Programming in C, C++, and Python.",
+      }),
+    ).toEqual(["C", "C++", "Python"]);
+  });
+
+  it("detects both C and C++ from slash-separated forms", () => {
+    expect(
+      extractJobSkills({
+        title: "Systems Engineer",
+        description: "C/C++ development experience required.",
+      }),
+    ).toEqual(["C", "C++"]);
+
+    expect(
+      extractJobSkills({
+        title: "Systems Engineer",
+        description: "C++/C development experience required.",
+      }),
+    ).toEqual(["C", "C++"]);
+  });
+
+  it("detects lowercase c++ and c/c++ in job text", () => {
+    expect(
+      extractJobSkills({
+        title: "Backend Engineer",
+        description: "Must know c++ and c#.",
+      }),
+    ).toEqual(["C#", "C++"]);
+
+    expect(
+      extractJobSkills({
+        title: "Embedded Engineer",
+        description: "Experience with c/c++ in embedded systems.",
+      }),
+    ).toEqual(["C", "C++"]);
+  });
+
+  it("does not infer C from unrelated words containing the letter c", () => {
+    expect(
+      extractJobSkills({
+        title: "Frontend Engineer",
+        description: "React, cloud, and security experience required.",
+      }),
+    ).toEqual(["React"]);
+
+    expect(
+      extractJobSkills({
+        title: "Recruiter",
+        description: "Find the best candidate for the role.",
+      }),
+    ).not.toContain("C");
+  });
+
   it("detects Java and JavaScript independently", () => {
     expect(
       extractJobSkills({
@@ -169,5 +237,35 @@ describe("extractJobSkills", () => {
         description: "Python, python, and PYTHON across the stack.",
       }),
     ).toEqual(["Python"]);
+  });
+});
+
+describe("stripSkillTokensFromNormalizedQuery", () => {
+  it("strips parsed skill tokens without mangling unrelated words", () => {
+    const normalizedQuery = buildQuerySearchText(
+      "backend engineer c++ react cloud security candidate",
+    );
+
+    expect(
+      stripSkillTokensFromNormalizedQuery(normalizedQuery, ["C++"]),
+    ).toBe("backend engineer react cloud security candidate");
+  });
+
+  it("strips C using boundary-aware patterns instead of every c substring", () => {
+    const normalizedQuery = buildQuerySearchText(
+      "backend engineer c react cloud security candidate",
+    );
+
+    expect(stripSkillTokensFromNormalizedQuery(normalizedQuery, ["C"])).toBe(
+      "backend engineer react cloud security candidate",
+    );
+  });
+
+  it("strips longer C-family skills before bare C", () => {
+    const normalizedQuery = buildQuerySearchText("backend engineer c++/c");
+
+    expect(
+      stripSkillTokensFromNormalizedQuery(normalizedQuery, ["C", "C++"]),
+    ).toBe("backend engineer");
   });
 });

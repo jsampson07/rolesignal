@@ -113,6 +113,61 @@ const SORTED_SKILL_DEFINITIONS = [...SKILL_DEFINITIONS].sort(
   (left, right) => getMatchSortKey(right) - getMatchSortKey(left),
 );
 
+const SKILL_DEFINITIONS_BY_CANONICAL = new Map(
+  SKILL_DEFINITIONS.map((definition) => [definition.canonical, definition]),
+);
+
+function stripSkillDefinitionTokens(
+  normalizedQuery: string,
+  definition: SkillDefinition,
+): string {
+  const strategy = definition.strategy;
+
+  if (strategy.kind === "regex") {
+    const flags = strategy.pattern.flags.includes("i") ? "gi" : "g";
+    const pattern = new RegExp(strategy.pattern.source, flags);
+    return normalizedQuery.replace(pattern, " ");
+  }
+
+  if (strategy.kind === "case_sensitive") {
+    return normalizedQuery;
+  }
+
+  let stripped = normalizedQuery;
+  for (const term of strategy.terms) {
+    const pattern = buildCaseInsensitiveTermPattern(term);
+    stripped = stripped.replace(pattern, " ");
+  }
+
+  return stripped;
+}
+
+/** Remove parsed skill tokens from a normalized query without naive substring replacement. */
+export function stripSkillTokensFromNormalizedQuery(
+  normalizedQuery: string,
+  requestedSkills: readonly string[],
+): string {
+  const sortedSkills = [...requestedSkills].sort((left, right) => {
+    const leftDefinition = SKILL_DEFINITIONS_BY_CANONICAL.get(left);
+    const rightDefinition = SKILL_DEFINITIONS_BY_CANONICAL.get(right);
+    const leftKey = leftDefinition ? getMatchSortKey(leftDefinition) : 0;
+    const rightKey = rightDefinition ? getMatchSortKey(rightDefinition) : 0;
+    return rightKey - leftKey;
+  });
+
+  let stripped = normalizedQuery;
+  for (const skill of sortedSkills) {
+    const definition = SKILL_DEFINITIONS_BY_CANONICAL.get(skill);
+    if (!definition) {
+      continue;
+    }
+
+    stripped = stripSkillDefinitionTokens(stripped, definition);
+  }
+
+  return normalizeSkillSearchText(stripped);
+}
+
 export function extractJobSkills(input: ExtractJobSkillsInput): string[] {
   const { originalText, normalizedText } = buildSkillExtractionText(input);
 

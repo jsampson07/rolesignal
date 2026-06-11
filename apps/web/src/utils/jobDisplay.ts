@@ -1,6 +1,124 @@
 import type { JobResponse } from "../types/search.js";
 import { humanizeMatchSignal } from "./experienceDisplay.js";
 
+/** Normalized query tokens to hide from overlap display when shown as skill signals. */
+const SKILL_OVERLAP_DISPLAY_TOKENS: Record<string, readonly string[]> = {
+  C: ["c"],
+  "C++": ["c++"],
+  "C#": ["c#"],
+  Python: ["python"],
+  PostgreSQL: ["postgres", "postgresql"],
+  ".NET": ["net", "dotnet"],
+  "Node.js": ["nodejs", "node"],
+  TypeScript: ["typescript"],
+  JavaScript: ["javascript"],
+  React: ["react"],
+  Golang: ["golang"],
+};
+
+function parseOverlapTokenList(value: string): string[] {
+  return value
+    .split(",")
+    .map((token) => token.trim())
+    .filter((token) => token.length > 0);
+}
+
+function getOverlapTokensForRequestedSkill(canonicalSkill: string): string[] {
+  const explicitTokens = SKILL_OVERLAP_DISPLAY_TOKENS[canonicalSkill];
+  if (explicitTokens) {
+    return [...explicitTokens];
+  }
+
+  return canonicalSkill
+    .toLowerCase()
+    .replace(/\./g, " ")
+    .replace(/\//g, " ")
+    .split(/\s+/)
+    .filter((token) => token.length > 0);
+}
+
+function collectRequestedSkillOverlapTokens(matchedSignals: readonly string[]): Set<string> {
+  const tokens = new Set<string>();
+
+  for (const signal of matchedSignals) {
+    const singleSkillMatch = signal.match(/^mentions requested skill: (.+)$/);
+    if (singleSkillMatch) {
+      for (const token of getOverlapTokensForRequestedSkill(singleSkillMatch[1]!)) {
+        tokens.add(token);
+      }
+      continue;
+    }
+
+    const multiSkillMatch = signal.match(/^matches requested skills: (.+)$/);
+    if (multiSkillMatch) {
+      for (const skill of parseOverlapTokenList(multiSkillMatch[1]!)) {
+        for (const token of getOverlapTokensForRequestedSkill(skill)) {
+          tokens.add(token);
+        }
+      }
+    }
+  }
+
+  return tokens;
+}
+
+function filterOverlapTokens(tokens: readonly string[], removeTokens: ReadonlySet<string>): string[] {
+  return tokens.filter((token) => !removeTokens.has(token));
+}
+
+function buildDedupedOverlapSignal(
+  prefix: "query overlap" | "title overlap",
+  tokens: readonly string[],
+): string | null {
+  if (tokens.length === 0) {
+    return null;
+  }
+
+  return `${prefix}: ${tokens.join(", ")}`;
+}
+
+/** Build humanized positive signals with requested skills kept separate from overlap display. */
+export function buildPositiveSignalDisplayItems(matchedSignals: readonly string[]): string[] {
+  const requestedSkillOverlapTokens = collectRequestedSkillOverlapTokens(matchedSignals);
+  const displayItems: string[] = [];
+
+  for (const signal of matchedSignals) {
+    const queryOverlapMatch = signal.match(/^query overlap: (.+)$/);
+    if (queryOverlapMatch) {
+      const dedupedSignal = buildDedupedOverlapSignal(
+        "query overlap",
+        filterOverlapTokens(
+          parseOverlapTokenList(queryOverlapMatch[1]!),
+          requestedSkillOverlapTokens,
+        ),
+      );
+      if (dedupedSignal) {
+        displayItems.push(humanizeMatchSignal(dedupedSignal));
+      }
+      continue;
+    }
+
+    const titleOverlapMatch = signal.match(/^title overlap: (.+)$/);
+    if (titleOverlapMatch) {
+      const dedupedSignal = buildDedupedOverlapSignal(
+        "title overlap",
+        filterOverlapTokens(
+          parseOverlapTokenList(titleOverlapMatch[1]!),
+          requestedSkillOverlapTokens,
+        ),
+      );
+      if (dedupedSignal) {
+        displayItems.push(humanizeMatchSignal(dedupedSignal));
+      }
+      continue;
+    }
+
+    displayItems.push(humanizeMatchSignal(signal));
+  }
+
+  return displayItems;
+}
+
 const NEW_DAYS = 7;
 const VERIFIED_DAYS = 3;
 
@@ -129,16 +247,15 @@ export function buildMatchSummary(matchedSignals: string[], penalties: string[])
       : "Role family aligns with your search.";
   }
 
-  const overlapSignal = matchedSignals.find(
-    (signal) => signal.startsWith("query overlap:") || signal.startsWith("title overlap:"),
-  );
-  if (overlapSignal) {
-    const summary = humanizeMatchSignal(overlapSignal).replace(/\.$/, "");
+  const displayItems = buildPositiveSignalDisplayItems(matchedSignals);
+  const overlapSummary = displayItems.find((item) => item.startsWith("Matches on "));
+  if (overlapSummary) {
+    const summary = overlapSummary.replace(/\.$/, "");
     return penalties.length > 0 ? `${summary}, with some caveats.` : `${summary}.`;
   }
 
-  if (matchedSignals.length > 0) {
-    const summary = humanizeMatchSignal(matchedSignals[0]!).replace(/\.$/, "");
+  if (displayItems.length > 0) {
+    const summary = displayItems[0]!.replace(/\.$/, "");
     return penalties.length > 0 ? `${summary} Some caveats apply.` : `${summary}`;
   }
 

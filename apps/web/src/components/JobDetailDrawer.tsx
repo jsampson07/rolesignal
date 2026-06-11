@@ -10,6 +10,7 @@ import {
 import { formatDateTime } from "../utils/formatDateTime.js";
 import {
   buildMatchSummary,
+  buildPositiveSignalDisplayItems,
   getJobFreshnessBadge,
   humanizeEmploymentType,
   humanizeRoleFamily,
@@ -89,7 +90,7 @@ export function JobDetailDrawer({ result, onClose }: JobDetailDrawerProps) {
   const roleFamily = humanizeRoleFamily(job.roleFamily);
   const seniority = humanizeSeniority(job.seniority);
   const employmentType = humanizeEmploymentType(job.employmentType);
-  const humanizedMatchedSignals = matchedSignals.map(humanizeMatchSignal);
+  const humanizedMatchedSignals = buildPositiveSignalDisplayItems(matchedSignals);
   const humanizedPenalties = penalties.map(humanizeMatchSignal);
 
   return (

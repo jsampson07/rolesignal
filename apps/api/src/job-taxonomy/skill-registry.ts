@@ -30,7 +30,13 @@ export const SKILL_DEFINITIONS: SkillDefinition[] = [
   { canonical: "Swift", strategy: ci("swift") },
   { canonical: "Kotlin", strategy: ci("kotlin") },
   { canonical: "Scala", strategy: ci("scala") },
-  { canonical: "C++", strategy: rx(/(?<![A-Za-z0-9])C\+\+/) },
+  { canonical: "C++", strategy: rx(/(?<![A-Za-z0-9])C\+\+/i) },
+  {
+    canonical: "C",
+    strategy: rx(
+      /(?<![A-Za-z0-9])C\s*\/\s*(?=C\+\+)|(?<=[/])\s*C\b(?![+#])|(?<!,\s*[A-D]\s*,\s*)\bC\b(?![+#])/i,
+    ),
+  },
   { canonical: "C#", strategy: rx(/(?<![A-Za-z0-9])C#(?![A-Za-z0-9#])|(?<![A-Za-z0-9])C\s*sharp\b/i) },
   { canonical: "SQL", strategy: ci("sql") },
   {
