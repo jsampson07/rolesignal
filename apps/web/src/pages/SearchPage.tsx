@@ -2,11 +2,12 @@ import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 
 import { CompaniesRequestError, fetchCompanies } from "../api/companies.js";
 import {
+  acknowledgeSavedSearchAlerts,
   createSavedSearch,
   createSavedSearchRun,
   deleteSavedSearch,
   fetchSavedSearches,
-  listSavedSearchRuns,
+  getSavedSearchRun,
   SavedSearchesRequestError,
   updateSavedSearch,
 } from "../api/saved-searches.js";
@@ -17,16 +18,15 @@ import { SavedSearchesPanel } from "../components/SavedSearchesPanel.js";
 import { SaveSearchForm } from "../components/SaveSearchForm.js";
 import { SearchResultCard } from "../components/SearchResultCard.js";
 import { useAuth } from "../context/AuthContext.js";
-import type {
-  SavedSearch,
-  SavedSearchCheckStatusState,
-  UpdateSavedSearchRequest,
-} from "../types/saved-search.js";
+import type { SavedSearch, UpdateSavedSearchRequest } from "../types/saved-search.js";
 import type { CompanyResponse, SearchResponse, SearchResultItem } from "../types/search.js";
 import type { CheckedSearchResultsSummary } from "../utils/savedSearchDisplay.js";
 import {
   buildCheckedSearchSummary,
-  savedSearchCheckStatusFromLatestRun,
+  hasUnseenSavedSearchAlerts,
+  intersectNewMatchJobIds,
+  NEVER_CHECKED_STATUS,
+  savedSearchCheckStatusFromManualRun,
   savedSearchScopeLabel,
   savedSearchTitle,
 } from "../utils/savedSearchDisplay.js";
@@ -76,7 +76,9 @@ export function SearchPage() {
   const [selectedResult, setSelectedResult] = useState<SearchResultItem | null>(null);
   const [savedSearches, setSavedSearches] = useState<SavedSearch[]>([]);
   const [isLoadingSavedSearches, setIsLoadingSavedSearches] = useState(false);
-  const [savedSearchesErrorMessage, setSavedSearchesErrorMessage] = useState<string | null>(null);
+  const [savedSearchesErrorMessage, setSavedSearchesErrorMessage] = useState<string | null>(
+    null,
+  );
   const [savedSearchesSuccessMessage, setSavedSearchesSuccessMessage] = useState<string | null>(
     null,
   );
@@ -90,9 +92,6 @@ export function SearchPage() {
   const [editSavedSearchErrorMessage, setEditSavedSearchErrorMessage] = useState<string | null>(
     null,
   );
-  const [checkStatuses, setCheckStatuses] = useState<
-    Record<string, SavedSearchCheckStatusState | undefined>
-  >({});
   const [newMatchJobIds, setNewMatchJobIds] = useState<Set<string> | null>(null);
   const [checkedSavedSearchId, setCheckedSavedSearchId] = useState<string | null>(null);
   const [checkedNewMatchCount, setCheckedNewMatchCount] = useState(0);
@@ -109,9 +108,19 @@ export function SearchPage() {
     setSavedSearchesErrorMessage(null);
   }, []);
 
+  const updateSavedSearchCheckStatus = useCallback(
+    (savedSearchId: string, checkStatus: SavedSearch["checkStatus"]) => {
+      setSavedSearches((current) =>
+        current.map((entry) =>
+          entry.id === savedSearchId ? { ...entry, checkStatus } : entry,
+        ),
+      );
+    },
+    [],
+  );
+
   const clearSavedSearchState = useCallback(() => {
     setSavedSearches([]);
-    setCheckStatuses({});
     setSavedSearchesErrorMessage(null);
     setSavedSearchesSuccessMessage(null);
     setIsSaveFormOpen(false);
@@ -136,39 +145,16 @@ export function SearchPage() {
     clearSavedSearchState();
   }, [clearSavedSearchState]);
 
-  const loadCheckStatuses = useCallback(async (searches: SavedSearch[]) => {
-    const results = await Promise.all(
-      searches.map(async (savedSearch) => {
-        try {
-          const response = await listSavedSearchRuns(savedSearch.id);
-          const status = savedSearchCheckStatusFromLatestRun(response.runs[0]);
-
-          return { id: savedSearch.id, status };
-        } catch {
-          return { id: savedSearch.id, status: { kind: "unavailable" } as const };
-        }
-      }),
-    );
-
-    setCheckStatuses((current) => {
-      const next = { ...current };
-
-      for (const result of results) {
-        if (result.status.kind === "unavailable" && current[result.id] !== undefined) {
-          continue;
-        }
-
-        next[result.id] = result.status;
-      }
-
-      return next;
-    });
-  }, []);
-
   const runSearch = useCallback(
-    async (nextQuery: string, nextCompanySlugs: string[]) => {
+    async (
+      nextQuery: string,
+      nextCompanySlugs: string[],
+      options?: { preserveCheckedMatchContext?: boolean },
+    ) => {
       clearSavedSearchAlert();
-      clearCheckedMatchContext();
+      if (!options?.preserveCheckedMatchContext) {
+        clearCheckedMatchContext();
+      }
       setIsLoading(true);
       setErrorMessage(null);
       setSearchResponse(null);
@@ -177,12 +163,14 @@ export function SearchPage() {
       try {
         const response = await searchJobs(nextQuery, nextCompanySlugs);
         setSearchResponse(response);
+        return response;
       } catch (error) {
         if (error instanceof SearchRequestError) {
           setErrorMessage(error.message);
         } else {
           setErrorMessage("Something went wrong while searching.");
         }
+        return null;
       } finally {
         setIsLoading(false);
       }
@@ -197,7 +185,6 @@ export function SearchPage() {
     try {
       const response = await fetchSavedSearches();
       setSavedSearches(response.savedSearches);
-      await loadCheckStatuses(response.savedSearches);
     } catch (error) {
       if (error instanceof SavedSearchesRequestError) {
         setSavedSearchesErrorMessage(error.message);
@@ -207,7 +194,7 @@ export function SearchPage() {
     } finally {
       setIsLoadingSavedSearches(false);
     }
-  }, [loadCheckStatuses]);
+  }, []);
 
   useEffect(() => {
     let isMounted = true;
@@ -299,11 +286,10 @@ export function SearchPage() {
         name: name.trim().length > 0 ? name : null,
       });
 
-      setSavedSearches((current) => [response.savedSearch, ...current]);
-      setCheckStatuses((current) => ({
+      setSavedSearches((current) => [
+        { ...response.savedSearch, checkStatus: NEVER_CHECKED_STATUS },
         ...current,
-        [response.savedSearch.id]: { kind: "never_checked" },
-      }));
+      ]);
       setIsSaveFormOpen(false);
       setSavedSearchesSuccessMessage("Search saved.");
     } catch (error) {
@@ -321,7 +307,45 @@ export function SearchPage() {
     clearSavedSearchAlert();
     setQuery(savedSearch.query);
     setSelectedCompanySlugs(savedSearch.companySlugs);
-    await runSearch(savedSearch.query, savedSearch.companySlugs);
+
+    const hasUnseenAlerts = hasUnseenSavedSearchAlerts(savedSearch.checkStatus);
+    const latestRunId =
+      savedSearch.checkStatus.kind === "summary" ? savedSearch.checkStatus.latestRunId : null;
+
+    const searchResult = await runSearch(savedSearch.query, savedSearch.companySlugs, {
+      preserveCheckedMatchContext: hasUnseenAlerts,
+    });
+
+    if (searchResult === null) {
+      clearCheckedMatchContext();
+      return;
+    }
+
+    if (hasUnseenAlerts && latestRunId !== null) {
+      try {
+        const runDetail = await getSavedSearchRun(savedSearch.id, latestRunId);
+        const liveResultJobIds = new Set(searchResult.results.map((result) => result.job.id));
+        const highlightedJobIds = intersectNewMatchJobIds(runDetail.matches, liveResultJobIds);
+
+        setNewMatchJobIds(highlightedJobIds);
+        setCheckedSavedSearchId(savedSearch.id);
+        setCheckedNewMatchCount(savedSearch.checkStatus.unseenNewMatchCount);
+
+        const ackResponse = await acknowledgeSavedSearchAlerts(savedSearch.id);
+        updateSavedSearchCheckStatus(savedSearch.id, ackResponse.checkStatus);
+      } catch (error) {
+        if (error instanceof SavedSearchesRequestError) {
+          setSavedSearchesErrorMessage(error.message);
+        } else {
+          setSavedSearchesErrorMessage(
+            "Something went wrong while loading new matches for this saved search.",
+          );
+        }
+        clearCheckedMatchContext();
+      }
+    } else {
+      clearCheckedMatchContext();
+    }
   };
 
   const handleCheckForNewMatches = async (savedSearch: SavedSearch) => {
@@ -339,11 +363,10 @@ export function SearchPage() {
       setNewMatchJobIds(new Set(response.newMatchJobIds));
       setCheckedSavedSearchId(savedSearch.id);
       setCheckedNewMatchCount(response.run.newMatchCount);
-
-      setCheckStatuses((current) => ({
-        ...current,
-        [savedSearch.id]: savedSearchCheckStatusFromLatestRun(response.run),
-      }));
+      updateSavedSearchCheckStatus(
+        savedSearch.id,
+        savedSearchCheckStatusFromManualRun(response.run),
+      );
 
       setSavedSearchesSuccessMessage(
         buildCheckSuccessMessage(response.run.newMatchCount, response.run.matchCount),
@@ -392,7 +415,15 @@ export function SearchPage() {
     try {
       const response = await updateSavedSearch(savedSearch.id, payload);
 
-      replaceSavedSearchInList(response.savedSearch);
+      replaceSavedSearchInList({
+        ...savedSearch,
+        ...response.savedSearch,
+        checkStatus: criteriaChanged
+          ? savedSearch.checkStatus.kind === "summary"
+            ? { ...savedSearch.checkStatus, criteriaStale: true, unseenNewMatchCount: 0 }
+            : savedSearch.checkStatus
+          : savedSearch.checkStatus,
+      });
 
       if (criteriaChanged && checkedSavedSearchId === savedSearch.id) {
         clearCheckedMatchContext();
@@ -418,11 +449,6 @@ export function SearchPage() {
     try {
       await deleteSavedSearch(savedSearch.id);
       setSavedSearches((current) => current.filter((entry) => entry.id !== savedSearch.id));
-      setCheckStatuses((current) => {
-        const next = { ...current };
-        delete next[savedSearch.id];
-        return next;
-      });
 
       if (checkedSavedSearchId === savedSearch.id) {
         clearCheckedMatchContext();
@@ -575,7 +601,6 @@ export function SearchPage() {
         editingId={editingSavedSearchId}
         savingId={savingSavedSearchId}
         editErrorMessage={editSavedSearchErrorMessage}
-        checkStatuses={checkStatuses}
         activeQuery={query}
         activeCompanySlugs={selectedCompanySlugs}
         onApply={handleApplySavedSearch}

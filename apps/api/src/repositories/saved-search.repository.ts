@@ -8,9 +8,54 @@ export const savedSearchRepository = {
     });
   },
 
+  findAllByUserIdWithLatestRun(userId: string) {
+    return prisma.savedSearch.findMany({
+      where: { userId },
+      orderBy: { createdAt: "desc" },
+      include: {
+        runs: {
+          orderBy: { startedAt: "desc" },
+          take: 1,
+          select: {
+            id: true,
+            query: true,
+            companySlugs: true,
+            status: true,
+            startedAt: true,
+            finishedAt: true,
+            matchCount: true,
+            newMatchCount: true,
+          },
+        },
+      },
+    });
+  },
+
   findByIdForUser(id: string, userId: string) {
     return prisma.savedSearch.findFirst({
       where: { id, userId },
+    });
+  },
+
+  findByIdForUserWithLatestRun(id: string, userId: string) {
+    return prisma.savedSearch.findFirst({
+      where: { id, userId },
+      include: {
+        runs: {
+          orderBy: { startedAt: "desc" },
+          take: 1,
+          select: {
+            id: true,
+            query: true,
+            companySlugs: true,
+            status: true,
+            startedAt: true,
+            finishedAt: true,
+            matchCount: true,
+            newMatchCount: true,
+          },
+        },
+      },
     });
   },
 
@@ -49,11 +94,19 @@ export const savedSearchRepository = {
       name?: string | null;
       query?: string;
       companySlugs?: string[];
+      lastAcknowledgedRunId?: string | null;
     },
   ) {
     return prisma.savedSearch.update({
       where: { id },
       data,
+    });
+  },
+
+  setLastAcknowledgedRunId(id: string, runId: string) {
+    return prisma.savedSearch.update({
+      where: { id },
+      data: { lastAcknowledgedRunId: runId },
     });
   },
 

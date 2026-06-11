@@ -2,7 +2,8 @@ import { FormEvent, useId, useState } from "react";
 
 import type {
   SavedSearch,
-  SavedSearchCheckStatusState,
+  SavedSearchCheckStatus,
+  SavedSearchRunCriteria,
   UpdateSavedSearchRequest,
 } from "../types/saved-search.js";
 import type { CompanyResponse } from "../types/search.js";
@@ -16,7 +17,7 @@ import { CompanySelector } from "./CompanySelector.js";
 type EditSavedSearchFormProps = {
   savedSearch: SavedSearch;
   companies: CompanyResponse[];
-  checkStatus: SavedSearchCheckStatusState | undefined;
+  checkStatus: SavedSearchCheckStatus;
   isSaving: boolean;
   errorMessage: string | null;
   onSave: (payload: UpdateSavedSearchRequest, criteriaChanged: boolean) => void;
@@ -44,7 +45,7 @@ export function EditSavedSearchForm({
     companySlugs: editCompanySlugs,
   });
   const canSave = canSaveSavedSearchEdit(editPatchResult);
-  const criteriaStale = isSavedSearchCheckCriteriaStale(savedSearch, checkStatus);
+  const criteriaStale = isSavedSearchCheckCriteriaStale(checkStatus);
   const showCompanySelector = companies.length > 0;
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {

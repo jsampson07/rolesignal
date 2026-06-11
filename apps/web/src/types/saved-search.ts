@@ -7,7 +7,29 @@ export type SavedSearch = {
   companySlugs: string[];
   createdAt: string;
   updatedAt: string;
+  checkStatus: SavedSearchCheckStatus;
 };
+
+export type SavedSearchRunCriteria = {
+  query: string;
+  companySlugs: string[];
+};
+
+export type SavedSearchCheckStatus =
+  | {
+      kind: "never_checked";
+      unseenNewMatchCount: 0;
+      latestRunId: null;
+    }
+  | {
+      kind: "summary";
+      lastCheckedAt: string;
+      matchCount: number;
+      latestRunCriteria: SavedSearchRunCriteria;
+      latestRunId: string;
+      criteriaStale: boolean;
+      unseenNewMatchCount: number;
+    };
 
 export type SavedSearchesResponse = {
   savedSearches: SavedSearch[];
@@ -20,7 +42,7 @@ export type CreateSavedSearchRequest = {
 };
 
 export type CreateSavedSearchResponse = {
-  savedSearch: SavedSearch;
+  savedSearch: Omit<SavedSearch, "checkStatus">;
 };
 
 export type UpdateSavedSearchRequest = {
@@ -30,7 +52,7 @@ export type UpdateSavedSearchRequest = {
 };
 
 export type UpdateSavedSearchResponse = {
-  savedSearch: SavedSearch;
+  savedSearch: Omit<SavedSearch, "checkStatus">;
 };
 
 export type SavedSearchErrorResponse = {
@@ -59,30 +81,38 @@ export type SavedSearchMatchSummary = {
 };
 
 export type ListSavedSearchRunsResponse = {
-  savedSearch: SavedSearch;
+  savedSearch: Omit<SavedSearch, "checkStatus">;
   runs: SavedSearchRunSummary[];
 };
 
+export type GetSavedSearchRunResponse = {
+  savedSearch: Omit<SavedSearch, "checkStatus">;
+  run: SavedSearchRunSummary;
+  matches: SavedSearchMatchSummary[];
+};
+
 export type CreateSavedSearchRunResponse = {
-  savedSearch: SavedSearch;
+  savedSearch: Omit<SavedSearch, "checkStatus">;
   run: SavedSearchRunSummary;
   search: SearchResponse;
   matches: SavedSearchMatchSummary[];
   newMatchJobIds: string[];
 };
 
+export type AcknowledgeSavedSearchAlertsResponse = {
+  checkStatus: SavedSearchCheckStatus;
+};
+
 export type SavedSearchCheckSummary = {
+  lastCheckedAt: string;
+  matchCount: number;
+};
+
+/** @deprecated Use SavedSearchCheckStatus from list items instead. */
+export type SavedSearchCheckStatusState = SavedSearchCheckStatus | { kind: "unavailable" };
+
+export type SavedSearchCheckSummaryLegacy = {
   lastCheckedAt: string;
   newMatchCount: number;
   matchCount: number;
 };
-
-export type SavedSearchRunCriteria = {
-  query: string;
-  companySlugs: string[];
-};
-
-export type SavedSearchCheckStatusState =
-  | { kind: "never_checked" }
-  | { kind: "summary"; summary: SavedSearchCheckSummary; latestRunCriteria: SavedSearchRunCriteria }
-  | { kind: "unavailable" };
