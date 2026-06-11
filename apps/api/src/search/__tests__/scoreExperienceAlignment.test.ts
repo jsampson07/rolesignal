@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import { buildQuerySearchText } from "../normalize.js";
 import { applyExperienceAlignment } from "../scoreExperienceAlignment.js";
-import { parseQueryIntent, scoreJob } from "../scoreJob.js";
+import { parseQueryIntent } from "../parseQueryIntent.js";
+import { scoreJob } from "../scoreJob.js";
 import { mockJob } from "./testHelpers.js";
 
 function scoreWithExperience(
