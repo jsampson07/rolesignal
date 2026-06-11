@@ -9,7 +9,11 @@ import {
   type ReactNode,
 } from "react";
 
-import { fetchSavedSearches, SavedSearchesRequestError } from "../api/saved-searches.js";
+import {
+  acknowledgeSavedSearchAlerts,
+  fetchSavedSearches,
+  SavedSearchesRequestError,
+} from "../api/saved-searches.js";
 import type { SavedSearch, SavedSearchCheckStatus } from "../types/saved-search.js";
 import {
   getSavedSearchesWithUnseenAlerts,
@@ -37,6 +41,9 @@ type SavedSearchAlertsContextValue = {
   pendingApplySavedSearchId: string | null;
   requestApplySavedSearch: (savedSearchId: string) => void;
   clearPendingApplySavedSearch: () => void;
+  isClearingAllBellAlerts: boolean;
+  clearAllBellAlertsError: string | null;
+  clearAllBellAlerts: () => Promise<void>;
 };
 
 const SavedSearchAlertsContext = createContext<SavedSearchAlertsContextValue | null>(null);
@@ -47,6 +54,8 @@ export function SavedSearchAlertsProvider({ children }: { children: ReactNode })
   const [isLoadingSavedSearches, setIsLoadingSavedSearches] = useState(false);
   const [savedSearchesLoadError, setSavedSearchesLoadError] = useState<string | null>(null);
   const [pendingApplySavedSearchId, setPendingApplySavedSearchId] = useState<string | null>(null);
+  const [isClearingAllBellAlerts, setIsClearingAllBellAlerts] = useState(false);
+  const [clearAllBellAlertsError, setClearAllBellAlertsError] = useState<string | null>(null);
   const fetchInFlightRef = useRef(false);
 
   const refreshSavedSearches = useCallback(async (options?: RefreshSavedSearchesOptions) => {
@@ -117,6 +126,35 @@ export function SavedSearchAlertsProvider({ children }: { children: ReactNode })
     setPendingApplySavedSearchId(null);
   }, []);
 
+  const clearAllBellAlerts = useCallback(async () => {
+    const searchesWithAlerts = getSavedSearchesWithUnseenAlerts(savedSearches);
+    if (searchesWithAlerts.length === 0) {
+      return;
+    }
+
+    setIsClearingAllBellAlerts(true);
+    setClearAllBellAlertsError(null);
+
+    const results = await Promise.allSettled(
+      searchesWithAlerts.map(async (savedSearch) => {
+        const response = await acknowledgeSavedSearchAlerts(savedSearch.id);
+        return { id: savedSearch.id, checkStatus: response.checkStatus };
+      }),
+    );
+
+    for (const result of results) {
+      if (result.status === "fulfilled") {
+        updateCheckStatus(result.value.id, result.value.checkStatus);
+      }
+    }
+
+    if (results.some((result) => result.status === "rejected")) {
+      setClearAllBellAlertsError("Something went wrong while clearing some alerts.");
+    }
+
+    setIsClearingAllBellAlerts(false);
+  }, [savedSearches, updateCheckStatus]);
+
   useEffect(() => {
     if (isAuthLoading) {
       return;
@@ -127,6 +165,8 @@ export function SavedSearchAlertsProvider({ children }: { children: ReactNode })
       setSavedSearchesLoadError(null);
       setIsLoadingSavedSearches(false);
       setPendingApplySavedSearchId(null);
+      setIsClearingAllBellAlerts(false);
+      setClearAllBellAlertsError(null);
       return;
     }
 
@@ -192,6 +232,9 @@ export function SavedSearchAlertsProvider({ children }: { children: ReactNode })
       pendingApplySavedSearchId,
       requestApplySavedSearch,
       clearPendingApplySavedSearch,
+      isClearingAllBellAlerts,
+      clearAllBellAlertsError,
+      clearAllBellAlerts,
     }),
     [
       savedSearches,
@@ -207,6 +250,9 @@ export function SavedSearchAlertsProvider({ children }: { children: ReactNode })
       pendingApplySavedSearchId,
       requestApplySavedSearch,
       clearPendingApplySavedSearch,
+      isClearingAllBellAlerts,
+      clearAllBellAlertsError,
+      clearAllBellAlerts,
     ],
   );
 

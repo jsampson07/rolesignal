@@ -11,6 +11,8 @@ vi.mock("../../repositories/saved-search.repository.js", () => ({
     create: vi.fn(),
     update: vi.fn(),
     setLastAcknowledgedRunId: vi.fn(),
+    setLastViewedNewMatchesRunId: vi.fn(),
+    setManualCheckAlertState: vi.fn(),
     delete: vi.fn(),
   },
 }));
@@ -46,6 +48,7 @@ const savedSearchRecord = {
   query: "entry level software engineer",
   companySlugs: ["lumina-software", "harbor-analytics"],
   lastAcknowledgedRunId: null as string | null,
+  lastViewedNewMatchesRunId: null as string | null,
   createdAt: now,
   updatedAt: now,
 };
@@ -185,18 +188,21 @@ describe("savedSearchService.updateSavedSearch", () => {
     expect(savedSearchRepository.update).toHaveBeenCalledWith("saved_search_1", {
       companySlugs: [],
       lastAcknowledgedRunId: null,
+      lastViewedNewMatchesRunId: null,
     });
   });
 
-  it("clears lastAcknowledgedRunId when criteria change", async () => {
+  it("clears alert pointers when criteria change", async () => {
     vi.mocked(savedSearchRepository.findByIdForUser).mockResolvedValue({
       ...savedSearchRecord,
       lastAcknowledgedRunId: "run_1",
+      lastViewedNewMatchesRunId: "run_1",
     });
     vi.mocked(savedSearchRepository.update).mockResolvedValue({
       ...savedSearchRecord,
       query: "backend engineer",
       lastAcknowledgedRunId: null,
+      lastViewedNewMatchesRunId: null,
     });
 
     await savedSearchService.updateSavedSearch("saved_search_1", userId, {
@@ -206,6 +212,7 @@ describe("savedSearchService.updateSavedSearch", () => {
     expect(savedSearchRepository.update).toHaveBeenCalledWith("saved_search_1", {
       query: "backend engineer",
       lastAcknowledgedRunId: null,
+      lastViewedNewMatchesRunId: null,
     });
   });
 
@@ -429,7 +436,7 @@ describe("savedSearchService.createSavedSearchRun", () => {
   beforeEach(() => {
     vi.mocked(savedSearchRepository.findByIdForUser).mockReset();
     vi.mocked(savedSearchRepository.findByIdForScheduledCheck).mockReset();
-    vi.mocked(savedSearchRepository.setLastAcknowledgedRunId).mockReset();
+    vi.mocked(savedSearchRepository.setManualCheckAlertState).mockReset();
     vi.mocked(searchService.search).mockReset();
     vi.mocked(savedSearchRunRepository.findPreviouslyMatchedJobIds).mockReset();
     vi.mocked(savedSearchRunRepository.createSuccessfulRunWithMatches).mockReset();
@@ -498,7 +505,7 @@ describe("savedSearchService.createSavedSearchRun", () => {
     expect(result.matches.every((match) => match.isNewMatch)).toBe(true);
     expect(result.newMatchJobIds).toEqual(["job_1", "job_2"]);
     expect(result.search).toEqual(mockSearchResponseWithResults);
-    expect(savedSearchRepository.setLastAcknowledgedRunId).toHaveBeenCalledWith(
+    expect(savedSearchRepository.setManualCheckAlertState).toHaveBeenCalledWith(
       "saved_search_1",
       "run_1",
     );
@@ -662,8 +669,51 @@ describe("savedSearchService.listSavedSearches", () => {
     expect(result[0]?.checkStatus).toMatchObject({
       kind: "summary",
       unseenNewMatchCount: 3,
+      latestRunNewMatchCount: 3,
+      cardNewMatchCount: 3,
       latestRunId: "run_1",
       criteriaStale: false,
+    });
+  });
+});
+
+describe("savedSearchService.viewSavedSearchNewMatches", () => {
+  beforeEach(() => {
+    vi.mocked(savedSearchRepository.findByIdForUserWithLatestRun).mockReset();
+    vi.mocked(savedSearchRepository.setLastViewedNewMatchesRunId).mockReset();
+  });
+
+  it("marks the latest successful run as viewed and clears card count", async () => {
+    vi.mocked(savedSearchRepository.findByIdForUserWithLatestRun).mockResolvedValue({
+      ...savedSearchRecord,
+      runs: [
+        {
+          id: "run_1",
+          query: "entry level software engineer",
+          companySlugs: ["lumina-software", "harbor-analytics"],
+          status: "success",
+          startedAt: new Date("2026-06-08T10:00:00.000Z"),
+          finishedAt: new Date("2026-06-08T10:00:01.000Z"),
+          matchCount: 12,
+          newMatchCount: 3,
+        },
+      ],
+    } as Awaited<ReturnType<typeof savedSearchRepository.findByIdForUserWithLatestRun>>);
+    vi.mocked(savedSearchRepository.setLastViewedNewMatchesRunId).mockResolvedValue({
+      ...savedSearchRecord,
+      lastViewedNewMatchesRunId: "run_1",
+    });
+
+    const result = await savedSearchService.viewSavedSearchNewMatches("saved_search_1", userId);
+
+    expect(savedSearchRepository.setLastViewedNewMatchesRunId).toHaveBeenCalledWith(
+      "saved_search_1",
+      "run_1",
+    );
+    expect(result.checkStatus).toMatchObject({
+      kind: "summary",
+      latestRunNewMatchCount: 3,
+      cardNewMatchCount: 0,
     });
   });
 });
@@ -672,9 +722,10 @@ describe("savedSearchService.acknowledgeSavedSearchAlerts", () => {
   beforeEach(() => {
     vi.mocked(savedSearchRepository.findByIdForUserWithLatestRun).mockReset();
     vi.mocked(savedSearchRepository.setLastAcknowledgedRunId).mockReset();
+    vi.mocked(savedSearchRepository.setLastViewedNewMatchesRunId).mockReset();
   });
 
-  it("acknowledges the latest successful run and clears unseen alerts", async () => {
+  it("acknowledges the latest successful run without marking it viewed", async () => {
     vi.mocked(savedSearchRepository.findByIdForUserWithLatestRun).mockResolvedValue({
       ...savedSearchRecord,
       runs: [
@@ -704,9 +755,12 @@ describe("savedSearchService.acknowledgeSavedSearchAlerts", () => {
       "saved_search_1",
       "run_1",
     );
+    expect(savedSearchRepository.setLastViewedNewMatchesRunId).not.toHaveBeenCalled();
     expect(result.checkStatus).toMatchObject({
       kind: "summary",
       unseenNewMatchCount: 0,
+      latestRunNewMatchCount: 3,
+      cardNewMatchCount: 3,
       latestRunId: "run_1",
     });
   });

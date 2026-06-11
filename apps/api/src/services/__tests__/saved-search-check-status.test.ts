@@ -6,6 +6,7 @@ const savedSearch = {
   query: "entry level software engineer",
   companySlugs: ["lumina-software"],
   lastAcknowledgedRunId: null as string | null,
+  lastViewedNewMatchesRunId: null as string | null,
 };
 
 const latestRun = {
@@ -28,7 +29,7 @@ describe("buildSavedSearchCheckStatus", () => {
     });
   });
 
-  it("returns unseen count when the latest run is unacknowledged", () => {
+  it("returns unseen and card counts when the latest run is unacknowledged and unviewed", () => {
     expect(buildSavedSearchCheckStatus(savedSearch, latestRun)).toEqual({
       kind: "summary",
       lastCheckedAt: "2026-06-08T10:00:01.000Z",
@@ -40,22 +41,64 @@ describe("buildSavedSearchCheckStatus", () => {
       latestRunId: "run_1",
       criteriaStale: false,
       unseenNewMatchCount: 3,
+      latestRunNewMatchCount: 3,
+      cardNewMatchCount: 3,
     });
   });
 
-  it("returns zero unseen count when the latest run is acknowledged", () => {
+  it("clears unseen count but keeps card count after ack-only", () => {
     expect(
       buildSavedSearchCheckStatus(
         { ...savedSearch, lastAcknowledgedRunId: "run_1" },
         latestRun,
       ),
-    ).toMatchObject({
+    ).toEqual({
       kind: "summary",
+      lastCheckedAt: "2026-06-08T10:00:01.000Z",
+      matchCount: 12,
+      latestRunCriteria: {
+        query: "entry level software engineer",
+        companySlugs: ["lumina-software"],
+      },
+      latestRunId: "run_1",
+      criteriaStale: false,
       unseenNewMatchCount: 0,
+      latestRunNewMatchCount: 3,
+      cardNewMatchCount: 3,
     });
   });
 
-  it("suppresses unseen alerts when criteria are stale", () => {
+  it("clears card count after the latest run is viewed", () => {
+    expect(
+      buildSavedSearchCheckStatus(
+        { ...savedSearch, lastViewedNewMatchesRunId: "run_1" },
+        latestRun,
+      ),
+    ).toMatchObject({
+      unseenNewMatchCount: 3,
+      latestRunNewMatchCount: 3,
+      cardNewMatchCount: 0,
+    });
+  });
+
+  it("clears both unseen and card counts when acknowledged and viewed", () => {
+    expect(
+      buildSavedSearchCheckStatus(
+        {
+          ...savedSearch,
+          lastAcknowledgedRunId: "run_1",
+          lastViewedNewMatchesRunId: "run_1",
+        },
+        latestRun,
+      ),
+    ).toMatchObject({
+      unseenNewMatchCount: 0,
+      latestRunNewMatchCount: 3,
+      cardNewMatchCount: 0,
+    });
+  });
+
+  it("suppresses unseen and card alerts when criteria are stale", () => {
     expect(
       buildSavedSearchCheckStatus(
         { ...savedSearch, query: "backend engineer" },
@@ -72,10 +115,12 @@ describe("buildSavedSearchCheckStatus", () => {
       latestRunId: "run_1",
       criteriaStale: true,
       unseenNewMatchCount: 0,
+      latestRunNewMatchCount: 0,
+      cardNewMatchCount: 0,
     });
   });
 
-  it("returns zero unseen count when the latest run has no new matches", () => {
+  it("returns zero counts when the latest run has no new matches", () => {
     expect(
       buildSavedSearchCheckStatus(savedSearch, {
         ...latestRun,
@@ -83,6 +128,8 @@ describe("buildSavedSearchCheckStatus", () => {
       }),
     ).toMatchObject({
       unseenNewMatchCount: 0,
+      latestRunNewMatchCount: 0,
+      cardNewMatchCount: 0,
     });
   });
 });

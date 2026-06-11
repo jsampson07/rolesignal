@@ -95,6 +95,7 @@ export const savedSearchRepository = {
       query?: string;
       companySlugs?: string[];
       lastAcknowledgedRunId?: string | null;
+      lastViewedNewMatchesRunId?: string | null;
     },
   ) {
     return prisma.savedSearch.update({
@@ -107,6 +108,23 @@ export const savedSearchRepository = {
     return prisma.savedSearch.update({
       where: { id },
       data: { lastAcknowledgedRunId: runId },
+    });
+  },
+
+  setLastViewedNewMatchesRunId(id: string, runId: string) {
+    return prisma.savedSearch.update({
+      where: { id },
+      data: { lastViewedNewMatchesRunId: runId },
+    });
+  },
+
+  setManualCheckAlertState(id: string, runId: string) {
+    return prisma.savedSearch.update({
+      where: { id },
+      data: {
+        lastAcknowledgedRunId: runId,
+        lastViewedNewMatchesRunId: runId,
+      },
     });
   },
 

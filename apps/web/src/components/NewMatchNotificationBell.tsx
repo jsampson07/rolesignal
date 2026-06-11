@@ -21,6 +21,8 @@ export function NewMatchNotificationBell() {
     totalUnseenNewMatchCount,
     savedSearchesWithUnseenAlerts,
     requestApplySavedSearch,
+    isClearingAllBellAlerts,
+    clearAllBellAlerts,
   } = useSavedSearchAlerts();
 
   const badgeLabel = formatNotificationBadgeCount(totalUnseenNewMatchCount);
@@ -96,7 +98,21 @@ export function NewMatchNotificationBell() {
           role="menu"
           aria-label="New match alerts"
         >
-          <p className="site-nav__notifications-heading">New matches</p>
+          <div className="site-nav__notifications-header">
+            <p className="site-nav__notifications-heading">New matches</p>
+            {savedSearchesWithUnseenAlerts.length > 0 ? (
+              <button
+                className="site-nav__notifications-clear-all"
+                type="button"
+                disabled={isClearingAllBellAlerts}
+                onClick={() => {
+                  void clearAllBellAlerts();
+                }}
+              >
+                {isClearingAllBellAlerts ? "Clearing…" : "Clear all"}
+              </button>
+            ) : null}
+          </div>
 
           {savedSearchesWithUnseenAlerts.length === 0 ? (
             <p className="site-nav__notifications-empty">No new matches right now.</p>

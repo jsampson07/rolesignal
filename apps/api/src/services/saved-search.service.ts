@@ -3,6 +3,7 @@ import { savedSearchRunRepository } from "../repositories/saved-search-run.repos
 import { savedSearchRepository } from "../repositories/saved-search.repository.js";
 import type {
   AcknowledgeSavedSearchAlertsResponse,
+  ViewSavedSearchNewMatchesResponse,
   CreateSavedSearchInput,
   CreateSavedSearchRunResponse,
   GetSavedSearchRunResponse,
@@ -34,6 +35,7 @@ type SavedSearchRecord = {
   query: string;
   companySlugs: string[];
   lastAcknowledgedRunId: string | null;
+  lastViewedNewMatchesRunId: string | null;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -302,6 +304,7 @@ export const savedSearchService = {
       query?: string;
       companySlugs?: string[];
       lastAcknowledgedRunId?: string | null;
+      lastViewedNewMatchesRunId?: string | null;
     } = {};
 
     if ("name" in input) {
@@ -329,6 +332,7 @@ export const savedSearchService = {
       updateData.query !== undefined || updateData.companySlugs !== undefined;
     if (criteriaChanged) {
       updateData.lastAcknowledgedRunId = null;
+      updateData.lastViewedNewMatchesRunId = null;
     }
 
     const updated = await savedSearchRepository.update(id, updateData);
@@ -363,8 +367,32 @@ export const savedSearchService = {
   ): Promise<CreateSavedSearchRunResponse> {
     await getSavedSearchOrThrow(id, userId);
     const result = await runPersistentSavedSearchCheck(id);
-    await savedSearchRepository.setLastAcknowledgedRunId(id, result.run.id);
+    await savedSearchRepository.setManualCheckAlertState(id, result.run.id);
     return result;
+  },
+
+  async viewSavedSearchNewMatches(
+    id: string,
+    userId: string,
+  ): Promise<ViewSavedSearchNewMatchesResponse> {
+    const record = await savedSearchRepository.findByIdForUserWithLatestRun(id, userId);
+    if (record === null) {
+      throw new SavedSearchError("NOT_FOUND", `Saved search "${id}" was not found`);
+    }
+
+    const latestRun = toLatestRunForCheckStatus(record.runs[0]);
+    if (
+      latestRun !== null &&
+      latestRun.status === "success" &&
+      savedSearchCriteriaMatch(record, latestRun)
+    ) {
+      await savedSearchRepository.setLastViewedNewMatchesRunId(id, latestRun.id);
+      record.lastViewedNewMatchesRunId = latestRun.id;
+    }
+
+    return {
+      checkStatus: buildCheckStatusForSavedSearch(record, latestRun),
+    };
   },
 
   async acknowledgeSavedSearchAlerts(

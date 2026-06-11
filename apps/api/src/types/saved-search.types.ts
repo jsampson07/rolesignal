@@ -28,6 +28,8 @@ export type SavedSearchCheckStatusResponse =
       latestRunId: string;
       criteriaStale: boolean;
       unseenNewMatchCount: number;
+      latestRunNewMatchCount: number;
+      cardNewMatchCount: number;
     };
 
 export type SavedSearchListItemResponse = SavedSearchResponse & {
@@ -35,6 +37,10 @@ export type SavedSearchListItemResponse = SavedSearchResponse & {
 };
 
 export type AcknowledgeSavedSearchAlertsResponse = {
+  checkStatus: SavedSearchCheckStatusResponse;
+};
+
+export type ViewSavedSearchNewMatchesResponse = {
   checkStatus: SavedSearchCheckStatusResponse;
 };
 

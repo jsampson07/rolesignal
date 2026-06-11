@@ -8,6 +8,7 @@ export type SavedSearchCriteriaSource = {
   query: string;
   companySlugs: string[];
   lastAcknowledgedRunId: string | null;
+  lastViewedNewMatchesRunId: string | null;
 };
 
 export type LatestRunForCheckStatus = {
@@ -77,12 +78,17 @@ export function buildSavedSearchCheckStatus(
   const criteriaStale = !savedSearchCriteriaMatch(savedSearch, latestRunCriteria);
   const lastCheckedAt = resolveSavedSearchCheckTimestamp(latestRun).toISOString();
 
+  const latestRunNewMatchCount =
+    !criteriaStale && latestRun.status === "success" ? latestRun.newMatchCount : 0;
+
   const unseenNewMatchCount =
-    !criteriaStale &&
-    latestRun.status === "success" &&
-    latestRun.newMatchCount > 0 &&
-    savedSearch.lastAcknowledgedRunId !== latestRun.id
-      ? latestRun.newMatchCount
+    latestRunNewMatchCount > 0 && savedSearch.lastAcknowledgedRunId !== latestRun.id
+      ? latestRunNewMatchCount
+      : 0;
+
+  const cardNewMatchCount =
+    latestRunNewMatchCount > 0 && savedSearch.lastViewedNewMatchesRunId !== latestRun.id
+      ? latestRunNewMatchCount
       : 0;
 
   return {
@@ -93,5 +99,7 @@ export function buildSavedSearchCheckStatus(
     latestRunId: latestRun.id,
     criteriaStale,
     unseenNewMatchCount,
+    latestRunNewMatchCount,
+    cardNewMatchCount,
   };
 }

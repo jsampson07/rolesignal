@@ -34,6 +34,8 @@ const unseenStatus = {
   latestRunId: "run_1",
   criteriaStale: false,
   unseenNewMatchCount: 3,
+  latestRunNewMatchCount: 3,
+  cardNewMatchCount: 3,
 };
 
 describe("savedSearchAlerts", () => {
@@ -65,6 +67,22 @@ describe("savedSearchAlerts", () => {
               ...unseenStatus,
               criteriaStale: true,
               unseenNewMatchCount: 4,
+              latestRunNewMatchCount: 0,
+            },
+          }),
+        ]),
+      ).toBe(0);
+    });
+
+    it("ignores acknowledged alerts even when cardNewMatchCount remains", () => {
+      expect(
+        sumUnseenNewMatchCount([
+          baseSavedSearch({
+            checkStatus: {
+              ...unseenStatus,
+              unseenNewMatchCount: 0,
+              latestRunNewMatchCount: 4,
+              cardNewMatchCount: 4,
             },
           }),
         ]),
