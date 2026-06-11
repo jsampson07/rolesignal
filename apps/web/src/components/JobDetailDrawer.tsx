@@ -5,7 +5,7 @@ import {
   experienceInterpretationClassName,
   formatExperienceYearsLabel,
   getExperienceInterpretation,
-  humanizeMatchSignal,
+  humanizePenaltySignal,
 } from "../utils/experienceDisplay.js";
 import { formatDateTime } from "../utils/formatDateTime.js";
 import {
@@ -91,7 +91,7 @@ export function JobDetailDrawer({ result, onClose }: JobDetailDrawerProps) {
   const seniority = humanizeSeniority(job.seniority);
   const employmentType = humanizeEmploymentType(job.employmentType);
   const humanizedMatchedSignals = buildPositiveSignalDisplayItems(matchedSignals);
-  const humanizedPenalties = penalties.map(humanizeMatchSignal);
+  const humanizedPenalties = penalties.map(humanizePenaltySignal);
 
   return (
     <div className="job-drawer-root">

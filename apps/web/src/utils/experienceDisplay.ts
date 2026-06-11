@@ -276,10 +276,174 @@ export function humanizeExperienceSignal(value: string): string | null {
   return EXPERIENCE_SIGNAL_PHRASES[value] ?? null;
 }
 
+function humanizeEntryTitleSignal(value: string): string | null {
+  if (value.startsWith("explicit entry title:")) {
+    return "Title includes explicit entry-level hiring language.";
+  }
+
+  if (value.startsWith("inferred entry title:")) {
+    return "Title suggests an early-career engineering level.";
+  }
+
+  return null;
+}
+
+function humanizeSeniorityMatchSignal(value: string): string | null {
+  const match = value.match(/^(\w+) seniority matches (?:query|management query)$/);
+  if (match) {
+    const level = match[1]!;
+    const label = level.charAt(0).toUpperCase() + level.slice(1);
+    return `${label} seniority matches your search.`;
+  }
+
+  return null;
+}
+
+const POSITIVE_SIGNAL_PHRASES: Record<string, string> = {
+  "exact title match": "Strong title match for your query.",
+  "exact full title match": "Strong full-title match for your query.",
+  "near-exact full title prefix match": "Strong full-title match for your query.",
+  "near-exact title prefix match": "Close title match for your query.",
+  "base role title match": "Matches the core role title from your query.",
+  "entry-level seniority": "Entry-level role aligned with your search.",
+  "title indicates engineering role": "Title indicates an engineering role.",
+  "title indicates data role": "Title indicates a data role.",
+  "title indicates sales or solutions engineering":
+    "Title indicates a sales or solutions engineering role.",
+  "title contains software engineer": "Title includes software engineer.",
+  "title contains senior": "Title includes senior level.",
+  "title contains director": "Title includes director level.",
+  "sales role family": "Sales role family.",
+  "data role family": "Data role family.",
+  "software engineering role family": "Software engineering role family.",
+  "engineering management role family matches query":
+    "Engineering management role family matches your search.",
+  "backend engineer role family alignment": "Backend engineer role alignment.",
+};
+
+const PENALTY_PHRASES: Record<string, string> = {
+  "senior seniority": "Seniority may not match your entry-level search.",
+  "title contains senior": "Title suggests a more senior role.",
+  "title contains staff": "Title suggests staff level.",
+  "title contains principal": "Title suggests principal level.",
+  "title contains manager": "Title suggests a management role.",
+  "title contains director": "Title suggests a director-level role.",
+  "title contains backend engineer":
+    "Title suggests backend engineer, which may not match a senior individual-contributor search.",
+  "inserted title word between query phrase tokens":
+    "Title adds extra words between your query terms.",
+  "no title or seniority match": "Title and seniority do not clearly match your search.",
+  "software engineering role family mismatches sales query":
+    "Software engineering role may not match your sales search.",
+  "sales role family": "Sales role may not match a non-sales search.",
+  "engineering management role family":
+    "Engineering management role may not match an individual-contributor search.",
+  "role family does not match software engineering intent":
+    "Role family may not match software engineering intent.",
+  "title indicates software engineering":
+    "Title suggests software engineering rather than your search focus.",
+  "title indicates sales or solutions engineering":
+    "Title suggests a sales or solutions engineering role.",
+  "software engineering role family mismatches management query":
+    "Software engineering role may not match a management search.",
+  "senior seniority mismatches director query":
+    "Senior level may not match your director search.",
+  "entry-level seniority mismatches senior query":
+    "Entry-level seniority may not match your senior search.",
+  "entry-level seniority mismatches director query":
+    "Entry-level seniority may not match your director search.",
+  "manager seniority mismatches director query":
+    "Manager level may not match your director search.",
+  "missing entry-level seniority and title signals":
+    "Missing clear entry-level signals for your search.",
+  "mid-level seniority mismatches entry-level query":
+    "Mid-level seniority may not match your entry-level search.",
+  "no engineering title or category match":
+    "No clear engineering title match for your search.",
+  "no data title or category match": "No clear data title match for your search.",
+  "no sales title or category match": "No clear sales title match for your search.",
+  "no title or category match": "No clear title or category match for your search.",
+  "sales role mismatches engineering query":
+    "Sales role may not match your engineering search.",
+  "title indicates management role": "Title suggests a management role.",
+  "staff seniority is adjacent but not an exact senior match":
+    "Staff or principal level is close, but not an exact senior match.",
+};
+
+function humanizeDynamicPenalty(value: string): string | null {
+  const seniorityPenalty = value.match(/^(\w+) seniority$/);
+  if (seniorityPenalty) {
+    const level = seniorityPenalty[1]!;
+    const label = level.charAt(0).toUpperCase() + level.slice(1);
+    return `${label} seniority may not match your entry-level search.`;
+  }
+
+  const directorMismatch = value.match(/^(\w+) seniority mismatches director query$/);
+  if (directorMismatch) {
+    const level = directorMismatch[1]!;
+    const label = level.charAt(0).toUpperCase() + level.slice(1);
+    return `${label} level may not match your director search.`;
+  }
+
+  const icSeniorMismatch = value.match(
+    /^(\w+) seniority mismatches individual-contributor senior query$/,
+  );
+  if (icSeniorMismatch) {
+    const level = icSeniorMismatch[1]!;
+    const label = level.charAt(0).toUpperCase() + level.slice(1);
+    return `${label} level may not match your senior individual-contributor search.`;
+  }
+
+  const adjacentSeniorMismatch = value.match(
+    /^(\w+) seniority is adjacent but not an exact senior match$/,
+  );
+  if (adjacentSeniorMismatch) {
+    const level = adjacentSeniorMismatch[1]!;
+    const label = level.charAt(0).toUpperCase() + level.slice(1);
+    return `${label} level is close, but not an exact senior match.`;
+  }
+
+  const entryTitleMismatch = value.match(/^(?:explicit|inferred) entry title: .+ mismatches senior query$/);
+  if (entryTitleMismatch) {
+    return "Entry-level title signals may not match your senior search.";
+  }
+
+  return null;
+}
+
+export function humanizePenaltySignal(value: string): string {
+  const experiencePhrase = humanizeExperienceSignal(value);
+  if (experiencePhrase) {
+    return experiencePhrase;
+  }
+
+  if (PENALTY_PHRASES[value]) {
+    return PENALTY_PHRASES[value]!;
+  }
+
+  const dynamicPhrase = humanizeDynamicPenalty(value);
+  if (dynamicPhrase) {
+    return dynamicPhrase;
+  }
+
+  const sentence = value.charAt(0).toUpperCase() + value.slice(1);
+  return sentence.endsWith(".") ? sentence : `${sentence}.`;
+}
+
 export function humanizeMatchSignal(value: string): string {
   const experiencePhrase = humanizeExperienceSignal(value);
   if (experiencePhrase) {
     return experiencePhrase;
+  }
+
+  const entryTitlePhrase = humanizeEntryTitleSignal(value);
+  if (entryTitlePhrase) {
+    return entryTitlePhrase;
+  }
+
+  const seniorityMatchPhrase = humanizeSeniorityMatchSignal(value);
+  if (seniorityMatchPhrase) {
+    return seniorityMatchPhrase;
   }
 
   const overlapMatch = value.match(/^(?:query|title) overlap: (.+)$/);
@@ -297,20 +461,8 @@ export function humanizeMatchSignal(value: string): string {
     return `Matches requested skills: ${requestedSkillsMatch[1]}.`;
   }
 
-  const knownPhrases: Record<string, string> = {
-    "exact title match": "Strong title match for your query.",
-    "exact full title match": "Strong full-title match for your query.",
-    "near-exact full title prefix match": "Strong full-title match for your query.",
-    "base role title match": "Matches the base role title from your query.",
-    "entry-level seniority": "Entry-level role aligned with your search.",
-    "title indicates engineering role": "Title indicates an engineering role.",
-    "title contains software engineer": "Title includes software engineer.",
-    "sales role family": "Sales role family.",
-    "data role family": "Data role family.",
-  };
-
-  if (knownPhrases[value]) {
-    return knownPhrases[value]!;
+  if (POSITIVE_SIGNAL_PHRASES[value]) {
+    return POSITIVE_SIGNAL_PHRASES[value]!;
   }
 
   if (value.includes("role family")) {

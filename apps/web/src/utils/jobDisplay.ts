@@ -77,10 +77,166 @@ function buildDedupedOverlapSignal(
   return `${prefix}: ${tokens.join(", ")}`;
 }
 
-/** Build humanized positive signals with requested skills kept separate from overlap display. */
-export function buildPositiveSignalDisplayItems(matchedSignals: readonly string[]): string[] {
+const INTERNAL_DISPLAY_SIGNAL_PATTERNS = [
+  /^ordered title token coverage \(/,
+  /^full query title token coverage \(/,
+  /^category overlap: /,
+  /^contiguous title phrase match$/,
+  /^backend engineer role family alignment$/,
+] as const;
+
+function hasStrongTitleMatchSignal(matchedSignals: readonly string[]): boolean {
+  return (
+    matchedSignals.includes("exact title match") ||
+    matchedSignals.includes("exact full title match") ||
+    matchedSignals.includes("near-exact full title prefix match") ||
+    matchedSignals.includes("near-exact title prefix match") ||
+    matchedSignals.includes("base role title match")
+  );
+}
+
+function getSummarySuppressedSignals(matchedSignals: readonly string[]): Set<string> {
+  const suppressed = new Set<string>();
+
+  if (matchedSignals.includes("exact full title match")) {
+    suppressed.add("exact full title match");
+    suppressed.add("near-exact full title prefix match");
+    suppressed.add("contiguous title phrase match");
+    suppressed.add("software engineering role family");
+    suppressed.add("title contains software engineer");
+    for (const signal of matchedSignals) {
+      if (signal.startsWith("query overlap:") || signal.startsWith("title overlap:")) {
+        suppressed.add(signal);
+      }
+      if (signal.startsWith("title contains ")) {
+        suppressed.add(signal);
+      }
+    }
+  } else if (matchedSignals.includes("exact title match")) {
+    suppressed.add("exact title match");
+    suppressed.add("software engineering role family");
+    suppressed.add("title contains software engineer");
+    for (const signal of matchedSignals) {
+      if (signal.startsWith("query overlap:") || signal.startsWith("title overlap:")) {
+        suppressed.add(signal);
+      }
+      if (signal.startsWith("title contains ")) {
+        suppressed.add(signal);
+      }
+    }
+  } else if (matchedSignals.includes("near-exact full title prefix match")) {
+    suppressed.add("near-exact full title prefix match");
+  } else if (matchedSignals.includes("near-exact title prefix match")) {
+    suppressed.add("near-exact title prefix match");
+  } else if (matchedSignals.includes("base role title match")) {
+    suppressed.add("base role title match");
+  }
+
+  if (matchedSignals.includes("entry-level seniority")) {
+    suppressed.add("entry-level seniority");
+    for (const signal of matchedSignals) {
+      if (
+        signal.startsWith("explicit entry title:") ||
+        signal.startsWith("inferred entry title:")
+      ) {
+        suppressed.add(signal);
+      }
+    }
+  }
+
+  return suppressed;
+}
+
+function shouldHideInternalDisplaySignal(signal: string): boolean {
+  return INTERNAL_DISPLAY_SIGNAL_PATTERNS.some((pattern) => pattern.test(signal));
+}
+
+function getSignalDisplayOrder(signal: string): number {
+  if (
+    signal.startsWith("mentions requested skill:") ||
+    signal.startsWith("matches requested skills:")
+  ) {
+    return 1;
+  }
+
+  if (
+    signal.startsWith("explicit entry title:") ||
+    signal.startsWith("inferred entry title:")
+  ) {
+    return 2;
+  }
+
+  if (signal.includes("seniority matches")) {
+    return 3;
+  }
+
+  if (signal.startsWith("experience requirement aligns")) {
+    return 4;
+  }
+
+  if (signal === "entry-level seniority") {
+    return 5;
+  }
+
+  if (
+    signal === "exact full title match" ||
+    signal === "exact title match" ||
+    signal === "near-exact full title prefix match" ||
+    signal === "near-exact title prefix match" ||
+    signal === "base role title match"
+  ) {
+    return 6;
+  }
+
+  if (signal.startsWith("query overlap:") || signal.startsWith("title overlap:")) {
+    return 7;
+  }
+
+  if (
+    signal.includes("role family") ||
+    signal.includes("title indicates") ||
+    signal.startsWith("title contains ")
+  ) {
+    return 8;
+  }
+
+  return 9;
+}
+
+function isBroadQueryMatch(matchedSignals: readonly string[]): boolean {
+  if (hasStrongTitleMatchSignal(matchedSignals)) {
+    return false;
+  }
+
+  if (matchedSignals.some((signal) => signal.startsWith("query overlap:"))) {
+    return false;
+  }
+
+  const hasTokenCoverage = matchedSignals.some(
+    (signal) =>
+      signal.startsWith("ordered title token coverage") ||
+      signal.startsWith("full query title token coverage"),
+  );
+  const hasCategoryOverlap = matchedSignals.some((signal) =>
+    signal.startsWith("category overlap:"),
+  );
+  const hasTitleOverlap = matchedSignals.some((signal) => signal.startsWith("title overlap:"));
+
+  return (hasTokenCoverage || hasCategoryOverlap) && hasTitleOverlap;
+}
+
+function appendCaveats(summary: string, penalties: readonly string[]): string {
+  if (penalties.length === 0) {
+    return summary.endsWith(".") ? summary : `${summary}.`;
+  }
+
+  const base = summary.replace(/\.$/, "");
+  return `${base}, with some caveats.`;
+}
+
+function buildRawDisplaySignals(matchedSignals: readonly string[]): string[] {
   const requestedSkillOverlapTokens = collectRequestedSkillOverlapTokens(matchedSignals);
-  const displayItems: string[] = [];
+  const rawDisplaySignals: string[] = [];
 
   for (const signal of matchedSignals) {
     const queryOverlapMatch = signal.match(/^query overlap: (.+)$/);
@@ -93,7 +249,7 @@ export function buildPositiveSignalDisplayItems(matchedSignals: readonly string[
         ),
       );
       if (dedupedSignal) {
-        displayItems.push(humanizeMatchSignal(dedupedSignal));
+        rawDisplaySignals.push(dedupedSignal);
       }
       continue;
     }
@@ -108,12 +264,36 @@ export function buildPositiveSignalDisplayItems(matchedSignals: readonly string[
         ),
       );
       if (dedupedSignal) {
-        displayItems.push(humanizeMatchSignal(dedupedSignal));
+        rawDisplaySignals.push(dedupedSignal);
       }
       continue;
     }
 
-    displayItems.push(humanizeMatchSignal(signal));
+    rawDisplaySignals.push(signal);
+  }
+
+  return rawDisplaySignals;
+}
+
+/** Build humanized positive signals with requested skills kept separate from overlap display. */
+export function buildPositiveSignalDisplayItems(matchedSignals: readonly string[]): string[] {
+  const summarySuppressed = getSummarySuppressedSignals(matchedSignals);
+  const rawDisplaySignals = buildRawDisplaySignals(matchedSignals)
+    .filter((signal) => !shouldHideInternalDisplaySignal(signal))
+    .filter((signal) => !summarySuppressed.has(signal))
+    .sort((left, right) => getSignalDisplayOrder(left) - getSignalDisplayOrder(right));
+
+  const seen = new Set<string>();
+  const displayItems: string[] = [];
+
+  for (const signal of rawDisplaySignals) {
+    const humanized = humanizeMatchSignal(signal);
+    if (seen.has(humanized)) {
+      continue;
+    }
+
+    seen.add(humanized);
+    displayItems.push(humanized);
   }
 
   return displayItems;
@@ -213,25 +393,41 @@ export function jobFreshnessClassName(variant: JobFreshnessBadge["variant"]): st
 }
 
 export function buildMatchSummary(matchedSignals: string[], penalties: string[]): string {
-  if (
-    matchedSignals.includes("exact full title match") ||
-    matchedSignals.includes("exact title match")
-  ) {
-    return penalties.length > 0
-      ? "Strong title match with some caveats."
-      : "Strong title match for your query.";
+  if (matchedSignals.includes("exact full title match")) {
+    return appendCaveats("Strong full-title match for your query", penalties);
+  }
+
+  if (matchedSignals.includes("exact title match")) {
+    return appendCaveats("Strong title match for your query", penalties);
   }
 
   if (matchedSignals.includes("near-exact full title prefix match")) {
-    return penalties.length > 0
-      ? "Strong full-title match with some caveats."
-      : "Strong full-title match for your query.";
+    return appendCaveats("Strong full-title match for your query", penalties);
+  }
+
+  if (matchedSignals.includes("near-exact title prefix match")) {
+    return appendCaveats("Close title match for your query", penalties);
+  }
+
+  if (matchedSignals.includes("base role title match")) {
+    return appendCaveats("Matches the core role from your query", penalties);
+  }
+
+  const hasEntryTitleEvidence = matchedSignals.some(
+    (signal) =>
+      signal.startsWith("explicit entry title:") || signal.startsWith("inferred entry title:"),
+  );
+
+  if (matchedSignals.includes("entry-level seniority") && hasEntryTitleEvidence) {
+    return appendCaveats("Entry-level role with matching title signals", penalties);
   }
 
   if (matchedSignals.includes("entry-level seniority")) {
-    return penalties.length > 0
-      ? "Entry-level role aligned with your search, with some caveats."
-      : "Entry-level role aligned with your search.";
+    return appendCaveats("Entry-level role aligned with your search", penalties);
+  }
+
+  if (isBroadQueryMatch(matchedSignals)) {
+    return appendCaveats("Possible match on a broad search — review details", penalties);
   }
 
   if (
@@ -242,21 +438,26 @@ export function buildMatchSummary(matchedSignals: string[], penalties: string[])
         signal.includes("software engineer"),
     )
   ) {
-    return penalties.length > 0
-      ? "Role family aligns with your search, with some caveats."
-      : "Role family aligns with your search.";
+    return appendCaveats("Role family aligns with your search", penalties);
   }
 
   const displayItems = buildPositiveSignalDisplayItems(matchedSignals);
   const overlapSummary = displayItems.find((item) => item.startsWith("Matches on "));
   if (overlapSummary) {
     const summary = overlapSummary.replace(/\.$/, "");
-    return penalties.length > 0 ? `${summary}, with some caveats.` : `${summary}.`;
+    return appendCaveats(summary, penalties);
+  }
+
+  const skillSummary = displayItems.find(
+    (item) =>
+      item.startsWith("Mentions requested skill:") || item.startsWith("Matches requested skills:"),
+  );
+  if (skillSummary) {
+    return appendCaveats(skillSummary.replace(/\.$/, ""), penalties);
   }
 
   if (displayItems.length > 0) {
-    const summary = displayItems[0]!.replace(/\.$/, "");
-    return penalties.length > 0 ? `${summary} Some caveats apply.` : `${summary}`;
+    return appendCaveats(displayItems[0]!.replace(/\.$/, ""), penalties);
   }
 
   if (penalties.length > 0) {
