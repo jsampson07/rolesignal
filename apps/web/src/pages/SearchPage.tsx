@@ -3,6 +3,7 @@ import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { CompaniesRequestError, fetchCompanies } from "../api/companies.js";
 import {
   acknowledgeSavedSearchAlerts,
+  viewSavedSearchNewMatches,
   createSavedSearch,
   createSavedSearchRun,
   deleteSavedSearch,
@@ -23,7 +24,9 @@ import type { CompanyResponse, SearchResponse, SearchResultItem } from "../types
 import type { CheckedSearchResultsSummary } from "../utils/savedSearchDisplay.js";
 import {
   buildCheckedSearchSummary,
+  hasPendingCardNewMatches,
   hasUnseenSavedSearchAlerts,
+  shouldHighlightLatestRunNewMatches,
   intersectNewMatchJobIds,
   NEVER_CHECKED_STATUS,
   savedSearchCheckStatusFromManualRun,
@@ -105,12 +108,16 @@ export function SearchPage() {
   const [newMatchJobIds, setNewMatchJobIds] = useState<Set<string> | null>(null);
   const [checkedSavedSearchId, setCheckedSavedSearchId] = useState<string | null>(null);
   const [checkedNewMatchCount, setCheckedNewMatchCount] = useState(0);
+  const [manualCheckSavedSearchId, setManualCheckSavedSearchId] = useState<string | null>(null);
+  const [manualCheckNewMatchCount, setManualCheckNewMatchCount] = useState(0);
   const detailsTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   const clearCheckedMatchContext = useCallback(() => {
     setNewMatchJobIds(null);
     setCheckedSavedSearchId(null);
     setCheckedNewMatchCount(0);
+    setManualCheckSavedSearchId(null);
+    setManualCheckNewMatchCount(0);
   }, []);
 
   const clearSavedSearchAlert = useCallback(() => {
@@ -226,11 +233,15 @@ export function SearchPage() {
       setSelectedCompanySlugs(savedSearch.companySlugs);
 
       const hasUnseenAlerts = hasUnseenSavedSearchAlerts(savedSearch.checkStatus);
+      const hasPendingCard = hasPendingCardNewMatches(savedSearch.checkStatus);
+      const shouldHighlightNewMatches = shouldHighlightLatestRunNewMatches(savedSearch.checkStatus);
       const latestRunId =
         savedSearch.checkStatus.kind === "summary" ? savedSearch.checkStatus.latestRunId : null;
+      const pendingCardNewMatchCount =
+        savedSearch.checkStatus.kind === "summary" ? savedSearch.checkStatus.cardNewMatchCount : 0;
 
       const searchResult = await runSearch(savedSearch.query, savedSearch.companySlugs, {
-        preserveCheckedMatchContext: hasUnseenAlerts,
+        preserveCheckedMatchContext: shouldHighlightNewMatches,
       });
 
       if (searchResult === null) {
@@ -238,7 +249,7 @@ export function SearchPage() {
         return;
       }
 
-      if (hasUnseenAlerts && latestRunId !== null) {
+      if (shouldHighlightNewMatches && latestRunId !== null) {
         try {
           const runDetail = await getSavedSearchRun(savedSearch.id, latestRunId);
           const liveResultJobIds = new Set(searchResult.results.map((result) => result.job.id));
@@ -246,14 +257,7 @@ export function SearchPage() {
 
           setNewMatchJobIds(highlightedJobIds);
           setCheckedSavedSearchId(savedSearch.id);
-          setCheckedNewMatchCount(
-            savedSearch.checkStatus.kind === "summary"
-              ? savedSearch.checkStatus.unseenNewMatchCount
-              : 0,
-          );
-
-          const ackResponse = await acknowledgeSavedSearchAlerts(savedSearch.id);
-          updateCheckStatus(savedSearch.id, ackResponse.checkStatus);
+          setCheckedNewMatchCount(pendingCardNewMatchCount);
         } catch (error) {
           if (error instanceof SavedSearchesRequestError) {
             setSavedSearchesPanelErrorMessage(error.message);
@@ -263,9 +267,31 @@ export function SearchPage() {
             );
           }
           clearCheckedMatchContext();
+          return;
         }
       } else {
         clearCheckedMatchContext();
+      }
+
+      if (!hasUnseenAlerts && !hasPendingCard) {
+        return;
+      }
+
+      try {
+        if (hasUnseenAlerts) {
+          await acknowledgeSavedSearchAlerts(savedSearch.id);
+        }
+
+        const viewResponse = await viewSavedSearchNewMatches(savedSearch.id);
+        updateCheckStatus(savedSearch.id, viewResponse.checkStatus);
+      } catch (error) {
+        if (error instanceof SavedSearchesRequestError) {
+          setSavedSearchesPanelErrorMessage(error.message);
+        } else {
+          setSavedSearchesPanelErrorMessage(
+            "Something went wrong while updating saved search alert state.",
+          );
+        }
       }
     },
     [
@@ -368,6 +394,8 @@ export function SearchPage() {
       setNewMatchJobIds(new Set(response.newMatchJobIds));
       setCheckedSavedSearchId(savedSearch.id);
       setCheckedNewMatchCount(response.run.newMatchCount);
+      setManualCheckSavedSearchId(savedSearch.id);
+      setManualCheckNewMatchCount(response.run.newMatchCount);
       updateCheckStatus(savedSearch.id, savedSearchCheckStatusFromManualRun(response.run));
 
       setSavedSearchesSuccessMessage(
@@ -416,7 +444,13 @@ export function SearchPage() {
         ...response.savedSearch,
         checkStatus: criteriaChanged
           ? savedSearch.checkStatus.kind === "summary"
-            ? { ...savedSearch.checkStatus, criteriaStale: true, unseenNewMatchCount: 0 }
+            ? {
+                ...savedSearch.checkStatus,
+                criteriaStale: true,
+                unseenNewMatchCount: 0,
+                latestRunNewMatchCount: 0,
+                cardNewMatchCount: 0,
+              }
             : savedSearch.checkStatus
           : savedSearch.checkStatus,
       });
@@ -599,6 +633,8 @@ export function SearchPage() {
         editErrorMessage={editSavedSearchErrorMessage}
         activeQuery={query}
         activeCompanySlugs={selectedCompanySlugs}
+        activeManualCheckSavedSearchId={manualCheckSavedSearchId}
+        manualCheckNewMatchCount={manualCheckNewMatchCount}
         onApply={handleApplySavedSearch}
         onCheck={handleCheckForNewMatches}
         onEdit={handleEditSavedSearch}

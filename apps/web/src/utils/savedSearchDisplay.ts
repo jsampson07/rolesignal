@@ -165,6 +165,8 @@ export function savedSearchCheckStatusFromManualRun(
     latestRunId: run.id,
     criteriaStale: false,
     unseenNewMatchCount: 0,
+    latestRunNewMatchCount: run.newMatchCount,
+    cardNewMatchCount: 0,
   };
 }
 
@@ -223,6 +225,70 @@ export function formatNewMatchLabel(newMatchCount: number): string {
   }
 
   return "No new matches";
+}
+
+export function formatNewMatchesFoundLabel(newMatchCount: number): string {
+  if (newMatchCount === 1) {
+    return "New match found";
+  }
+
+  return `${newMatchCount} new matches found`;
+}
+
+export type SavedSearchCardMatchDisplay =
+  | { kind: "none" }
+  | { kind: "prominent"; label: string }
+  | { kind: "manual_dot"; label: string };
+
+export type SavedSearchCardMatchDisplayInput = {
+  savedSearchId: string;
+  activeManualCheckSavedSearchId?: string | null;
+  manualCheckNewMatchCount?: number;
+};
+
+export function hasPendingCardNewMatches(
+  status: SavedSearchCheckStatus | { kind: "unavailable" } | undefined,
+): boolean {
+  return status?.kind === "summary" && !status.criteriaStale && status.cardNewMatchCount > 0;
+}
+
+export function shouldHighlightLatestRunNewMatches(
+  status: SavedSearchCheckStatus | { kind: "unavailable" } | undefined,
+): boolean {
+  return hasPendingCardNewMatches(status);
+}
+
+export function getSavedSearchCardMatchDisplay(
+  status: SavedSearchCheckStatus | { kind: "unavailable" } | undefined,
+  input: SavedSearchCardMatchDisplayInput,
+): SavedSearchCardMatchDisplay {
+  if (status === undefined || status.kind === "never_checked" || status.kind === "unavailable") {
+    return { kind: "none" };
+  }
+
+  if (status.criteriaStale) {
+    return { kind: "none" };
+  }
+
+  const isManualCheckSession =
+    input.activeManualCheckSavedSearchId === input.savedSearchId &&
+    (input.manualCheckNewMatchCount ?? 0) > 0;
+
+  if (isManualCheckSession) {
+    return {
+      kind: "manual_dot",
+      label: formatNewMatchLabel(input.manualCheckNewMatchCount ?? 0),
+    };
+  }
+
+  if (status.cardNewMatchCount > 0) {
+    return {
+      kind: "prominent",
+      label: formatNewMatchesFoundLabel(status.cardNewMatchCount),
+    };
+  }
+
+  return { kind: "none" };
 }
 
 export function formatTotalMatchLabel(matchCount: number): string {

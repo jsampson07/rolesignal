@@ -199,6 +199,17 @@ savedSearchesRouter.post("/:id/acknowledge-alerts", async (req, res) => {
   }
 });
 
+savedSearchesRouter.post("/:id/view-new-matches", async (req, res) => {
+  const { id } = req.params;
+
+  try {
+    const result = await savedSearchService.viewSavedSearchNewMatches(id, req.userId!);
+    res.status(200).json(result);
+  } catch (error) {
+    respondToSavedSearchError(error, res, "POST /saved-searches/:id/view-new-matches");
+  }
+});
+
 savedSearchesRouter.post("/:id/run", async (req, res) => {
   const { id } = req.params;
 

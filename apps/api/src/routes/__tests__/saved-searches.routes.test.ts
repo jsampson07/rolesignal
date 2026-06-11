@@ -11,6 +11,7 @@ vi.mock("../../services/saved-search.service.js", () => ({
     runSavedSearch: vi.fn(),
     createSavedSearchRun: vi.fn(),
     acknowledgeSavedSearchAlerts: vi.fn(),
+    viewSavedSearchNewMatches: vi.fn(),
     listSavedSearchRuns: vi.fn(),
     getSavedSearchRun: vi.fn(),
   },
@@ -228,6 +229,8 @@ describe("GET /saved-searches", () => {
           latestRunId: "run_1",
           criteriaStale: false,
           unseenNewMatchCount: 2,
+          latestRunNewMatchCount: 2,
+          cardNewMatchCount: 2,
         },
       },
     ]);
@@ -653,6 +656,8 @@ describe("POST /saved-searches/:id/acknowledge-alerts", () => {
         latestRunId: "run_1",
         criteriaStale: false,
         unseenNewMatchCount: 0,
+        latestRunNewMatchCount: 3,
+        cardNewMatchCount: 3,
       },
     });
 
@@ -662,6 +667,7 @@ describe("POST /saved-searches/:id/acknowledge-alerts", () => {
 
     expect(response.status).toBe(200);
     expect(response.body.checkStatus.unseenNewMatchCount).toBe(0);
+    expect(response.body.checkStatus.latestRunNewMatchCount).toBe(3);
     expect(savedSearchService.acknowledgeSavedSearchAlerts).toHaveBeenCalledWith(
       "saved_search_1",
       userId,
@@ -675,6 +681,55 @@ describe("POST /saved-searches/:id/acknowledge-alerts", () => {
 
     const response = await request(app)
       .post("/saved-searches/missing/acknowledge-alerts")
+      .set("Cookie", authCookie());
+
+    expect(response.status).toBe(404);
+    expect(response.body).toEqual({ error: 'Saved search "missing" was not found' });
+  });
+});
+
+describe("POST /saved-searches/:id/view-new-matches", () => {
+  beforeEach(() => {
+    vi.mocked(savedSearchService.viewSavedSearchNewMatches).mockReset();
+  });
+
+  it("returns 200 with updated check status", async () => {
+    vi.mocked(savedSearchService.viewSavedSearchNewMatches).mockResolvedValue({
+      checkStatus: {
+        kind: "summary",
+        lastCheckedAt: "2026-06-08T10:00:01.000Z",
+        matchCount: 12,
+        latestRunCriteria: {
+          query: "entry level software engineer",
+          companySlugs: ["lumina-software", "harbor-analytics"],
+        },
+        latestRunId: "run_1",
+        criteriaStale: false,
+        unseenNewMatchCount: 0,
+        latestRunNewMatchCount: 3,
+        cardNewMatchCount: 0,
+      },
+    });
+
+    const response = await request(app)
+      .post("/saved-searches/saved_search_1/view-new-matches")
+      .set("Cookie", authCookie());
+
+    expect(response.status).toBe(200);
+    expect(response.body.checkStatus.cardNewMatchCount).toBe(0);
+    expect(savedSearchService.viewSavedSearchNewMatches).toHaveBeenCalledWith(
+      "saved_search_1",
+      userId,
+    );
+  });
+
+  it("returns 404 when the saved search does not exist", async () => {
+    vi.mocked(savedSearchService.viewSavedSearchNewMatches).mockRejectedValue(
+      new SavedSearchError("NOT_FOUND", 'Saved search "missing" was not found'),
+    );
+
+    const response = await request(app)
+      .post("/saved-searches/missing/view-new-matches")
       .set("Cookie", authCookie());
 
     expect(response.status).toBe(404);

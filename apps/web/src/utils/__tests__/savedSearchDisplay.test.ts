@@ -8,10 +8,14 @@ import {
   canSaveSavedSearchEdit,
   formatLastCheckedLabel,
   formatNewMatchLabel,
+  formatNewMatchesFoundLabel,
   formatSavedSearchCheckStatus,
   formatTotalMatchLabel,
+  getSavedSearchCardMatchDisplay,
   getSavedSearchCheckStatusParts,
+  hasPendingCardNewMatches,
   hasUnseenSavedSearchAlerts,
+  shouldHighlightLatestRunNewMatches,
   intersectNewMatchJobIds,
   isSavedSearchCheckCriteriaStale,
   resolveSavedSearchCheckTimestamp,
@@ -54,6 +58,8 @@ const baseCheckStatus: SavedSearchCheckStatus = {
   latestRunId: "run_1",
   criteriaStale: false,
   unseenNewMatchCount: 3,
+  latestRunNewMatchCount: 3,
+  cardNewMatchCount: 3,
 };
 
 const baseSavedSearch: SavedSearch = {
@@ -151,9 +157,198 @@ describe("savedSearchDisplay", () => {
       ).toMatchObject({
         kind: "summary",
         unseenNewMatchCount: 0,
+        latestRunNewMatchCount: 3,
+        cardNewMatchCount: 0,
         latestRunId: "run_1",
         criteriaStale: false,
       });
+    });
+  });
+
+  describe("formatNewMatchesFoundLabel", () => {
+    it("uses singular copy for one new match", () => {
+      expect(formatNewMatchesFoundLabel(1)).toBe("New match found");
+    });
+
+    it("uses plural copy for multiple new matches", () => {
+      expect(formatNewMatchesFoundLabel(3)).toBe("3 new matches found");
+    });
+  });
+
+  describe("getSavedSearchCardMatchDisplay", () => {
+    const cardInput = { savedSearchId: "saved_search_1" };
+
+    it("shows prominent copy for unseen background discovery", () => {
+      expect(getSavedSearchCardMatchDisplay(baseCheckStatus, cardInput)).toEqual({
+        kind: "prominent",
+        label: "3 new matches found",
+      });
+    });
+
+    it("shows prominent copy after ack-only clear-all when cardNewMatchCount remains", () => {
+      expect(
+        getSavedSearchCardMatchDisplay(
+          {
+            ...baseCheckStatus,
+            unseenNewMatchCount: 0,
+            latestRunNewMatchCount: 3,
+            cardNewMatchCount: 3,
+          },
+          cardInput,
+        ),
+      ).toEqual({
+        kind: "prominent",
+        label: "3 new matches found",
+      });
+    });
+
+    it("hides prominent copy after the latest run is viewed", () => {
+      expect(
+        getSavedSearchCardMatchDisplay(
+          {
+            ...baseCheckStatus,
+            unseenNewMatchCount: 0,
+            latestRunNewMatchCount: 3,
+            cardNewMatchCount: 0,
+          },
+          cardInput,
+        ),
+      ).toEqual({ kind: "none" });
+    });
+
+    it("shows manual dot during an active manual-check session", () => {
+      expect(
+        getSavedSearchCardMatchDisplay(
+          {
+            ...baseCheckStatus,
+            unseenNewMatchCount: 0,
+            latestRunNewMatchCount: 3,
+            cardNewMatchCount: 0,
+          },
+          {
+            ...cardInput,
+            activeManualCheckSavedSearchId: "saved_search_1",
+            manualCheckNewMatchCount: 3,
+          },
+        ),
+      ).toEqual({
+        kind: "manual_dot",
+        label: "3 new matches",
+      });
+    });
+
+    it("does not show prominent copy during a manual-check session", () => {
+      expect(
+        getSavedSearchCardMatchDisplay(baseCheckStatus, {
+          ...cardInput,
+          activeManualCheckSavedSearchId: "saved_search_1",
+          manualCheckNewMatchCount: 2,
+        }),
+      ).toEqual({
+        kind: "manual_dot",
+        label: "2 new matches",
+      });
+    });
+
+    it("does not show manual dot for a normal saved-search apply session", () => {
+      expect(
+        getSavedSearchCardMatchDisplay(
+          {
+            ...baseCheckStatus,
+            unseenNewMatchCount: 0,
+            cardNewMatchCount: 3,
+          },
+          cardInput,
+        ),
+      ).toEqual({
+        kind: "prominent",
+        label: "3 new matches found",
+      });
+    });
+
+    it("suppresses card alert display when criteria are stale", () => {
+      expect(
+        getSavedSearchCardMatchDisplay(
+          {
+            ...baseCheckStatus,
+            criteriaStale: true,
+            unseenNewMatchCount: 0,
+            latestRunNewMatchCount: 0,
+            cardNewMatchCount: 0,
+          },
+          cardInput,
+        ),
+      ).toEqual({ kind: "none" });
+    });
+
+    it("returns none when cardNewMatchCount is zero", () => {
+      expect(
+        getSavedSearchCardMatchDisplay(
+          {
+            ...baseCheckStatus,
+            unseenNewMatchCount: 0,
+            latestRunNewMatchCount: 0,
+            cardNewMatchCount: 0,
+          },
+          cardInput,
+        ),
+      ).toEqual({ kind: "none" });
+    });
+  });
+
+  describe("hasPendingCardNewMatches", () => {
+    it("returns true when cardNewMatchCount is positive", () => {
+      expect(hasPendingCardNewMatches(baseCheckStatus)).toBe(true);
+    });
+
+    it("returns false when the latest run has been viewed", () => {
+      expect(
+        hasPendingCardNewMatches({
+          ...baseCheckStatus,
+          cardNewMatchCount: 0,
+        }),
+      ).toBe(false);
+    });
+
+    it("returns false when criteria are stale", () => {
+      expect(
+        hasPendingCardNewMatches({
+          ...baseCheckStatus,
+          criteriaStale: true,
+          cardNewMatchCount: 0,
+        }),
+      ).toBe(false);
+    });
+  });
+
+  describe("shouldHighlightLatestRunNewMatches", () => {
+    it("returns true when cardNewMatchCount is positive even if bell alerts were cleared", () => {
+      expect(
+        shouldHighlightLatestRunNewMatches({
+          ...baseCheckStatus,
+          unseenNewMatchCount: 0,
+          cardNewMatchCount: 3,
+        }),
+      ).toBe(true);
+    });
+
+    it("returns false when cardNewMatchCount is zero", () => {
+      expect(
+        shouldHighlightLatestRunNewMatches({
+          ...baseCheckStatus,
+          cardNewMatchCount: 0,
+        }),
+      ).toBe(false);
+    });
+
+    it("returns false when criteria are stale", () => {
+      expect(
+        shouldHighlightLatestRunNewMatches({
+          ...baseCheckStatus,
+          criteriaStale: true,
+          cardNewMatchCount: 3,
+        }),
+      ).toBe(false);
     });
   });
 
@@ -171,6 +366,16 @@ describe("savedSearchDisplay", () => {
   describe("hasUnseenSavedSearchAlerts", () => {
     it("returns true when unseen alerts are present", () => {
       expect(hasUnseenSavedSearchAlerts(baseCheckStatus)).toBe(true);
+    });
+
+    it("returns false when only cardNewMatchCount remains after bell clear", () => {
+      expect(
+        hasUnseenSavedSearchAlerts({
+          ...baseCheckStatus,
+          unseenNewMatchCount: 0,
+          cardNewMatchCount: 3,
+        }),
+      ).toBe(false);
     });
 
     it("returns false when unseen count is zero", () => {

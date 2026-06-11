@@ -1,5 +1,6 @@
 import type {
   AcknowledgeSavedSearchAlertsResponse,
+  ViewSavedSearchNewMatchesResponse,
   CreateSavedSearchRequest,
   CreateSavedSearchResponse,
   CreateSavedSearchRunResponse,
@@ -137,6 +138,32 @@ export async function getSavedSearchRun(
   return parseJsonResponse<GetSavedSearchRunResponse>(
     response,
     "Unexpected response while loading saved search run.",
+  );
+}
+
+export async function viewSavedSearchNewMatches(
+  savedSearchId: string,
+): Promise<ViewSavedSearchNewMatchesResponse> {
+  const url = `${apiBaseUrl}/saved-searches/${encodeURIComponent(savedSearchId)}/view-new-matches`;
+  let response: Response;
+
+  try {
+    response = await fetch(url, { method: "POST", credentials });
+  } catch {
+    throw new SavedSearchesRequestError("Could not reach the API. Is the backend running?");
+  }
+
+  if (!response.ok) {
+    const message = await readErrorMessage(
+      response,
+      `Failed to mark saved search new matches as viewed (${response.status}).`,
+    );
+    throw new SavedSearchesRequestError(message);
+  }
+
+  return parseJsonResponse<ViewSavedSearchNewMatchesResponse>(
+    response,
+    "Unexpected response while marking saved search new matches as viewed.",
   );
 }
 

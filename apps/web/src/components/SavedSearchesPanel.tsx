@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import type { SavedSearch, UpdateSavedSearchRequest } from "../types/saved-search.js";
 import type { CompanyResponse } from "../types/search.js";
 import {
+  getSavedSearchCardMatchDisplay,
   getSavedSearchCheckStatusParts,
   savedSearchMatchesFormState,
   savedSearchScopeLabel,
@@ -24,6 +25,8 @@ type SavedSearchesPanelProps = {
   editErrorMessage: string | null;
   activeQuery: string;
   activeCompanySlugs: string[];
+  activeManualCheckSavedSearchId?: string | null;
+  manualCheckNewMatchCount?: number;
   onApply: (savedSearch: SavedSearch) => void;
   onCheck: (savedSearch: SavedSearch) => void;
   onEdit: (savedSearch: SavedSearch) => void;
@@ -50,6 +53,8 @@ export function SavedSearchesPanel({
   editErrorMessage,
   activeQuery,
   activeCompanySlugs,
+  activeManualCheckSavedSearchId = null,
+  manualCheckNewMatchCount = 0,
   onApply,
   onCheck,
   onEdit,
@@ -122,6 +127,11 @@ export function SavedSearchesPanel({
             const scopeLabel = savedSearchScopeLabel(savedSearch.companySlugs, companies);
             const showQueryLine = savedSearch.name !== null;
             const statusParts = getSavedSearchCheckStatusParts(savedSearch.checkStatus);
+            const cardMatchDisplay = getSavedSearchCardMatchDisplay(savedSearch.checkStatus, {
+              savedSearchId: savedSearch.id,
+              activeManualCheckSavedSearchId,
+              manualCheckNewMatchCount,
+            });
 
             return (
               <li key={savedSearch.id} className="saved-searches__item">
@@ -137,23 +147,24 @@ export function SavedSearchesPanel({
                   disabled={isRowBusy}
                   aria-current={isActive ? "true" : undefined}
                   aria-label={
-                    statusParts.hasUnseenAlert
-                      ? `Search: ${title}. ${statusParts.unseenAlertBadge} unseen.`
-                      : `Search: ${title}`
+                    cardMatchDisplay.kind === "prominent"
+                      ? `Search: ${title}. ${cardMatchDisplay.label}.`
+                      : cardMatchDisplay.kind === "manual_dot"
+                        ? `Search: ${title}. ${cardMatchDisplay.label} from latest check.`
+                        : `Search: ${title}`
                   }
                 >
                   <span className="saved-searches__apply-top">
                     <span className="saved-searches__title-row">
-                      {statusParts.hasUnseenAlert ? (
+                      {cardMatchDisplay.kind === "manual_dot" ? (
                         <span
                           className="saved-searches__alert-dot"
                           aria-hidden="true"
-                          title={statusParts.unseenAlertBadge ?? undefined}
+                          title={cardMatchDisplay.label}
                         />
                       ) : null}
                       <span className="saved-searches__title">{title}</span>
                     </span>
-                    <span className="saved-searches__apply-label">Search</span>
                   </span>
                   <span className="saved-searches__meta">
                     {showQueryLine ? (
@@ -162,7 +173,7 @@ export function SavedSearchesPanel({
                     <span className="saved-searches__scope">{scopeLabel}</span>
                     {statusParts.criteriaFreshnessNote ||
                     statusParts.lastChecked ||
-                    statusParts.unseenAlertBadge ||
+                    cardMatchDisplay.kind === "prominent" ||
                     statusParts.totalMatches ? (
                       <span className="saved-searches__status-row">
                         {statusParts.criteriaFreshnessNote ? (
@@ -174,9 +185,9 @@ export function SavedSearchesPanel({
                             <span className="saved-searches__status">
                               {statusParts.lastChecked}
                             </span>
-                            {statusParts.unseenAlertBadge ? (
-                              <span className="saved-searches__status-badge saved-searches__status-badge--alert">
-                                {statusParts.unseenAlertBadge}
+                            {cardMatchDisplay.kind === "prominent" ? (
+                              <span className="saved-searches__new-matches-found">
+                                {cardMatchDisplay.label}
                               </span>
                             ) : null}
                             {statusParts.totalMatches ? (

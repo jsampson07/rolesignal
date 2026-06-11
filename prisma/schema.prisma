@@ -137,8 +137,9 @@ model SavedSearch {
   name                    String?
   query                   String
   companySlugs            String[]         @default([])
-  lastAcknowledgedRunId   String?
-  createdAt               DateTime         @default(now())
+  lastAcknowledgedRunId      String?
+  lastViewedNewMatchesRunId  String?
+  createdAt                  DateTime         @default(now())
   updatedAt               DateTime         @updatedAt
   runs                    SavedSearchRun[]
 
