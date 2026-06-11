@@ -1,7 +1,7 @@
 import type {
   SavedSearch,
-  SavedSearchCheckStatusState,
-  SavedSearchCheckSummary,
+  SavedSearchCheckStatus,
+  SavedSearchMatchSummary,
   SavedSearchRunCriteria,
   SavedSearchRunSummary,
   UpdateSavedSearchRequest,
@@ -66,7 +66,7 @@ export function savedSearchMatchesFormState(
 
 export function savedSearchCriteriaMatch(
   left: Pick<SavedSearch, "query" | "companySlugs">,
-  right: Pick<SavedSearch, "query" | "companySlugs"> | SavedSearchRunCriteria,
+  right: SavedSearchRunCriteria,
 ): boolean {
   return savedSearchMatchesFormState(left, right.query, right.companySlugs);
 }
@@ -139,51 +139,56 @@ export function canSaveSavedSearchEdit(result: SavedSearchEditPatchResult): bool
   return result.kind === "patch";
 }
 
-export function savedSearchCheckStatusFromLatestRun(
-  latestRun: SavedSearchRunSummary | undefined,
-): SavedSearchCheckStatusState {
-  const summary = savedSearchCheckSummaryFromLatestRun(latestRun);
-  if (summary === null || latestRun === undefined) {
-    return { kind: "never_checked" };
-  }
+export const NEVER_CHECKED_STATUS: SavedSearchCheckStatus = {
+  kind: "never_checked",
+  unseenNewMatchCount: 0,
+  latestRunId: null,
+};
 
+export function resolveSavedSearchCheckTimestamp(
+  run: Pick<SavedSearchRunSummary, "finishedAt" | "startedAt">,
+): string {
+  return run.finishedAt ?? run.startedAt;
+}
+
+export function savedSearchCheckStatusFromManualRun(
+  run: SavedSearchRunSummary,
+): SavedSearchCheckStatus {
   return {
     kind: "summary",
-    summary,
+    lastCheckedAt: resolveSavedSearchCheckTimestamp(run),
+    matchCount: run.matchCount,
     latestRunCriteria: {
-      query: latestRun.query,
-      companySlugs: latestRun.companySlugs,
+      query: run.query,
+      companySlugs: run.companySlugs,
     },
+    latestRunId: run.id,
+    criteriaStale: false,
+    unseenNewMatchCount: 0,
   };
 }
 
 export function isSavedSearchCheckCriteriaStale(
-  savedSearch: Pick<SavedSearch, "query" | "companySlugs">,
-  status: SavedSearchCheckStatusState | undefined,
+  status: SavedSearchCheckStatus | { kind: "unavailable" } | undefined,
 ): boolean {
-  if (status?.kind !== "summary") {
-    return false;
-  }
-
-  return !savedSearchCriteriaMatch(savedSearch, status.latestRunCriteria);
+  return status?.kind === "summary" && status.criteriaStale;
 }
 
-export function resolveSavedSearchCheckTimestamp(run: SavedSearchRunSummary): string {
-  return run.finishedAt ?? run.startedAt;
+export function hasUnseenSavedSearchAlerts(
+  status: SavedSearchCheckStatus | { kind: "unavailable" } | undefined,
+): boolean {
+  return status?.kind === "summary" && !status.criteriaStale && status.unseenNewMatchCount > 0;
 }
 
-export function savedSearchCheckSummaryFromLatestRun(
-  latestRun: SavedSearchRunSummary | undefined,
-): SavedSearchCheckSummary | null {
-  if (latestRun === undefined) {
-    return null;
-  }
-
-  return {
-    lastCheckedAt: resolveSavedSearchCheckTimestamp(latestRun),
-    newMatchCount: latestRun.newMatchCount,
-    matchCount: latestRun.matchCount,
-  };
+export function intersectNewMatchJobIds(
+  runMatches: SavedSearchMatchSummary[],
+  liveResultJobIds: ReadonlySet<string>,
+): Set<string> {
+  return new Set(
+    runMatches
+      .filter((match) => match.isNewMatch && liveResultJobIds.has(match.jobId))
+      .map((match) => match.jobId),
+  );
 }
 
 export function formatLastCheckedLabel(lastCheckedAt: string | null, now: Date = new Date()): string {
@@ -226,71 +231,79 @@ export function formatTotalMatchLabel(matchCount: number): string {
 
 export type SavedSearchCheckStatusParts = {
   lastChecked: string | null;
-  newMatchBadge: string | null;
+  unseenAlertBadge: string | null;
   totalMatches: string | null;
   criteriaFreshnessNote: string | null;
   unavailable: boolean;
+  hasUnseenAlert: boolean;
 };
 
 export const SAVED_SEARCH_CRITERIA_STALE_NOTE = "Updated since last check";
 
 export function getSavedSearchCheckStatusParts(
-  status: SavedSearchCheckStatusState | undefined,
-  savedSearch?: Pick<SavedSearch, "query" | "companySlugs">,
+  status: SavedSearchCheckStatus | { kind: "unavailable" } | undefined,
 ): SavedSearchCheckStatusParts {
   if (status === undefined) {
     return {
       lastChecked: null,
-      newMatchBadge: null,
+      unseenAlertBadge: null,
       totalMatches: null,
       criteriaFreshnessNote: null,
       unavailable: false,
+      hasUnseenAlert: false,
     };
   }
 
   if (status.kind === "never_checked") {
     return {
       lastChecked: "Never checked",
-      newMatchBadge: null,
+      unseenAlertBadge: null,
       totalMatches: null,
       criteriaFreshnessNote: null,
       unavailable: false,
+      hasUnseenAlert: false,
     };
   }
 
   if (status.kind === "unavailable") {
     return {
       lastChecked: "Check status unavailable",
-      newMatchBadge: null,
+      unseenAlertBadge: null,
       totalMatches: null,
       criteriaFreshnessNote: null,
       unavailable: true,
+      hasUnseenAlert: false,
     };
   }
 
-  if (savedSearch !== undefined && isSavedSearchCheckCriteriaStale(savedSearch, status)) {
+  if (status.criteriaStale) {
     return {
       lastChecked: null,
-      newMatchBadge: null,
+      unseenAlertBadge: null,
       totalMatches: null,
       criteriaFreshnessNote: SAVED_SEARCH_CRITERIA_STALE_NOTE,
       unavailable: false,
+      hasUnseenAlert: false,
     };
   }
 
+  const hasUnseenAlert = status.unseenNewMatchCount > 0;
+
   return {
-    lastChecked: formatLastCheckedLabel(status.summary.lastCheckedAt),
-    newMatchBadge:
-      status.summary.newMatchCount > 0
-        ? formatNewMatchLabel(status.summary.newMatchCount)
-        : null,
-    totalMatches: formatTotalMatchLabel(status.summary.matchCount),
+    lastChecked: formatLastCheckedLabel(status.lastCheckedAt),
+    unseenAlertBadge: hasUnseenAlert
+      ? formatNewMatchLabel(status.unseenNewMatchCount)
+      : null,
+    totalMatches: formatTotalMatchLabel(status.matchCount),
     criteriaFreshnessNote: null,
     unavailable: false,
+    hasUnseenAlert,
   };
 }
 
-export function formatSavedSearchCheckStatus(status: SavedSearchCheckStatusState): string | null {
+export function formatSavedSearchCheckStatus(
+  status: SavedSearchCheckStatus | { kind: "unavailable" },
+): string | null {
   const parts = getSavedSearchCheckStatusParts(status);
   if (parts.unavailable) {
     return parts.lastChecked;
@@ -300,9 +313,11 @@ export function formatSavedSearchCheckStatus(status: SavedSearchCheckStatusState
     return parts.lastChecked;
   }
 
-  const segments = [parts.lastChecked, parts.newMatchBadge ?? formatNewMatchLabel(0), parts.totalMatches].filter(
-    (value): value is string => value !== null,
-  );
+  const segments = [
+    parts.lastChecked,
+    parts.unseenAlertBadge ?? formatNewMatchLabel(0),
+    parts.totalMatches,
+  ].filter((value): value is string => value !== null);
 
   return segments.join(" · ");
 }

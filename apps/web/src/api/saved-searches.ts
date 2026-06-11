@@ -1,8 +1,9 @@
 import type {
+  AcknowledgeSavedSearchAlertsResponse,
   CreateSavedSearchRequest,
   CreateSavedSearchResponse,
   CreateSavedSearchRunResponse,
-  ListSavedSearchRunsResponse,
+  GetSavedSearchRunResponse,
   SavedSearchErrorResponse,
   SavedSearchesResponse,
   UpdateSavedSearchRequest,
@@ -112,10 +113,11 @@ export async function createSavedSearch(
   );
 }
 
-export async function listSavedSearchRuns(
+export async function getSavedSearchRun(
   savedSearchId: string,
-): Promise<ListSavedSearchRunsResponse> {
-  const url = `${apiBaseUrl}/saved-searches/${encodeURIComponent(savedSearchId)}/runs`;
+  runId: string,
+): Promise<GetSavedSearchRunResponse> {
+  const url = `${apiBaseUrl}/saved-searches/${encodeURIComponent(savedSearchId)}/runs/${encodeURIComponent(runId)}`;
   let response: Response;
 
   try {
@@ -127,14 +129,40 @@ export async function listSavedSearchRuns(
   if (!response.ok) {
     const message = await readErrorMessage(
       response,
-      `Failed to load saved search check status (${response.status}).`,
+      `Failed to load saved search run (${response.status}).`,
     );
     throw new SavedSearchesRequestError(message);
   }
 
-  return parseJsonResponse<ListSavedSearchRunsResponse>(
+  return parseJsonResponse<GetSavedSearchRunResponse>(
     response,
-    "Unexpected response while loading saved search check status.",
+    "Unexpected response while loading saved search run.",
+  );
+}
+
+export async function acknowledgeSavedSearchAlerts(
+  savedSearchId: string,
+): Promise<AcknowledgeSavedSearchAlertsResponse> {
+  const url = `${apiBaseUrl}/saved-searches/${encodeURIComponent(savedSearchId)}/acknowledge-alerts`;
+  let response: Response;
+
+  try {
+    response = await fetch(url, { method: "POST", credentials });
+  } catch {
+    throw new SavedSearchesRequestError("Could not reach the API. Is the backend running?");
+  }
+
+  if (!response.ok) {
+    const message = await readErrorMessage(
+      response,
+      `Failed to acknowledge saved search alerts (${response.status}).`,
+    );
+    throw new SavedSearchesRequestError(message);
+  }
+
+  return parseJsonResponse<AcknowledgeSavedSearchAlertsResponse>(
+    response,
+    "Unexpected response while acknowledging saved search alerts.",
   );
 }
 

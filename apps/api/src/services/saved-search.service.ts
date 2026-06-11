@@ -2,11 +2,14 @@ import { normalizeCompanySlugList } from "../search/normalizeCompanySlugList.js"
 import { savedSearchRunRepository } from "../repositories/saved-search-run.repository.js";
 import { savedSearchRepository } from "../repositories/saved-search.repository.js";
 import type {
+  AcknowledgeSavedSearchAlertsResponse,
   CreateSavedSearchInput,
   CreateSavedSearchRunResponse,
   GetSavedSearchRunResponse,
   ListSavedSearchRunsResponse,
   RunSavedSearchResponse,
+  SavedSearchCheckStatusResponse,
+  SavedSearchListItemResponse,
   SavedSearchMatchResponse,
   SavedSearchResponse,
   SavedSearchRunResponse,
@@ -14,11 +17,26 @@ import type {
 } from "../types/saved-search.types.js";
 import type { SearchResponse } from "../search/search.types.js";
 import { SavedSearchError } from "./saved-search.errors.js";
+import {
+  buildSavedSearchCheckStatus,
+  savedSearchCriteriaMatch,
+  type LatestRunForCheckStatus,
+} from "./saved-search-check-status.js";
 import { searchService } from "./search.service.js";
 
 const NAME_MAX_LENGTH = 120;
 const QUERY_MAX_LENGTH = 500;
 const COMPANY_SLUGS_MAX_LENGTH = 50;
+
+type SavedSearchRecord = {
+  id: string;
+  name: string | null;
+  query: string;
+  companySlugs: string[];
+  lastAcknowledgedRunId: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+};
 
 function toSavedSearchResponse(savedSearch: {
   id: string;
@@ -35,6 +53,22 @@ function toSavedSearchResponse(savedSearch: {
     companySlugs: savedSearch.companySlugs,
     createdAt: savedSearch.createdAt,
     updatedAt: savedSearch.updatedAt,
+  };
+}
+
+function toLatestRunForCheckStatus(
+  run: LatestRunForCheckStatus | undefined,
+): LatestRunForCheckStatus | null {
+  return run ?? null;
+}
+
+function buildSavedSearchListItem(
+  savedSearch: SavedSearchRecord,
+  latestRun: LatestRunForCheckStatus | null,
+): SavedSearchListItemResponse {
+  return {
+    ...toSavedSearchResponse(savedSearch),
+    checkStatus: buildSavedSearchCheckStatus(savedSearch, latestRun),
   };
 }
 
@@ -93,16 +127,23 @@ function resolveCompanySlugs(companySlugs: string[] | undefined): string[] {
   }
 }
 
-async function getSavedSearchOrThrow(
+async function getSavedSearchRecordOrThrow(
   id: string,
   userId: string,
-): Promise<SavedSearchResponse> {
+): Promise<SavedSearchRecord> {
   const savedSearch = await savedSearchRepository.findByIdForUser(id, userId);
   if (savedSearch === null) {
     throw new SavedSearchError("NOT_FOUND", `Saved search "${id}" was not found`);
   }
 
-  return toSavedSearchResponse(savedSearch);
+  return savedSearch;
+}
+
+async function getSavedSearchOrThrow(
+  id: string,
+  userId: string,
+): Promise<SavedSearchResponse> {
+  return toSavedSearchResponse(await getSavedSearchRecordOrThrow(id, userId));
 }
 
 async function executeSavedSearchQuery(
@@ -204,10 +245,23 @@ async function runPersistentSavedSearchCheck(
   };
 }
 
+function buildCheckStatusForSavedSearch(
+  savedSearch: SavedSearchRecord,
+  latestRun: LatestRunForCheckStatus | null,
+): SavedSearchCheckStatusResponse {
+  return buildSavedSearchCheckStatus(savedSearch, latestRun);
+}
+
 export const savedSearchService = {
-  async listSavedSearches(userId: string): Promise<SavedSearchResponse[]> {
-    const savedSearches = await savedSearchRepository.findAllByUserId(userId);
-    return savedSearches.map(toSavedSearchResponse);
+  async listSavedSearches(userId: string): Promise<SavedSearchListItemResponse[]> {
+    const savedSearches = await savedSearchRepository.findAllByUserIdWithLatestRun(userId);
+
+    return savedSearches.map((savedSearch) =>
+      buildSavedSearchListItem(
+        savedSearch,
+        toLatestRunForCheckStatus(savedSearch.runs[0]),
+      ),
+    );
   },
 
   async getSavedSearch(id: string, userId: string): Promise<SavedSearchResponse> {
@@ -247,6 +301,7 @@ export const savedSearchService = {
       name?: string | null;
       query?: string;
       companySlugs?: string[];
+      lastAcknowledgedRunId?: string | null;
     } = {};
 
     if ("name" in input) {
@@ -268,6 +323,12 @@ export const savedSearchService = {
         "INVALID_INPUT",
         "At least one of name, query, or companySlugs must be provided",
       );
+    }
+
+    const criteriaChanged =
+      updateData.query !== undefined || updateData.companySlugs !== undefined;
+    if (criteriaChanged) {
+      updateData.lastAcknowledgedRunId = null;
     }
 
     const updated = await savedSearchRepository.update(id, updateData);
@@ -301,7 +362,33 @@ export const savedSearchService = {
     userId: string,
   ): Promise<CreateSavedSearchRunResponse> {
     await getSavedSearchOrThrow(id, userId);
-    return runPersistentSavedSearchCheck(id);
+    const result = await runPersistentSavedSearchCheck(id);
+    await savedSearchRepository.setLastAcknowledgedRunId(id, result.run.id);
+    return result;
+  },
+
+  async acknowledgeSavedSearchAlerts(
+    id: string,
+    userId: string,
+  ): Promise<AcknowledgeSavedSearchAlertsResponse> {
+    const record = await savedSearchRepository.findByIdForUserWithLatestRun(id, userId);
+    if (record === null) {
+      throw new SavedSearchError("NOT_FOUND", `Saved search "${id}" was not found`);
+    }
+
+    const latestRun = toLatestRunForCheckStatus(record.runs[0]);
+    if (
+      latestRun !== null &&
+      latestRun.status === "success" &&
+      savedSearchCriteriaMatch(record, latestRun)
+    ) {
+      await savedSearchRepository.setLastAcknowledgedRunId(id, latestRun.id);
+      record.lastAcknowledgedRunId = latestRun.id;
+    }
+
+    return {
+      checkStatus: buildCheckStatusForSavedSearch(record, latestRun),
+    };
   },
 
   async listSavedSearchRuns(

@@ -1,10 +1,6 @@
 import { Link } from "react-router-dom";
 
-import type {
-  SavedSearch,
-  SavedSearchCheckStatusState,
-  UpdateSavedSearchRequest,
-} from "../types/saved-search.js";
+import type { SavedSearch, UpdateSavedSearchRequest } from "../types/saved-search.js";
 import type { CompanyResponse } from "../types/search.js";
 import {
   getSavedSearchCheckStatusParts,
@@ -26,7 +22,6 @@ type SavedSearchesPanelProps = {
   editingId: string | null;
   savingId: string | null;
   editErrorMessage: string | null;
-  checkStatuses: Record<string, SavedSearchCheckStatusState | undefined>;
   activeQuery: string;
   activeCompanySlugs: string[];
   onApply: (savedSearch: SavedSearch) => void;
@@ -53,7 +48,6 @@ export function SavedSearchesPanel({
   editingId,
   savingId,
   editErrorMessage,
-  checkStatuses,
   activeQuery,
   activeCompanySlugs,
   onApply,
@@ -127,10 +121,7 @@ export function SavedSearchesPanel({
             const title = savedSearchTitle(savedSearch);
             const scopeLabel = savedSearchScopeLabel(savedSearch.companySlugs, companies);
             const showQueryLine = savedSearch.name !== null;
-            const statusParts = getSavedSearchCheckStatusParts(
-              checkStatuses[savedSearch.id],
-              savedSearch,
-            );
+            const statusParts = getSavedSearchCheckStatusParts(savedSearch.checkStatus);
 
             return (
               <li key={savedSearch.id} className="saved-searches__item">
@@ -145,10 +136,23 @@ export function SavedSearchesPanel({
                   onClick={() => onApply(savedSearch)}
                   disabled={isRowBusy}
                   aria-current={isActive ? "true" : undefined}
-                  aria-label={`Search: ${title}`}
+                  aria-label={
+                    statusParts.hasUnseenAlert
+                      ? `Search: ${title}. ${statusParts.unseenAlertBadge} unseen.`
+                      : `Search: ${title}`
+                  }
                 >
                   <span className="saved-searches__apply-top">
-                    <span className="saved-searches__title">{title}</span>
+                    <span className="saved-searches__title-row">
+                      {statusParts.hasUnseenAlert ? (
+                        <span
+                          className="saved-searches__alert-dot"
+                          aria-hidden="true"
+                          title={statusParts.unseenAlertBadge ?? undefined}
+                        />
+                      ) : null}
+                      <span className="saved-searches__title">{title}</span>
+                    </span>
                     <span className="saved-searches__apply-label">Search</span>
                   </span>
                   <span className="saved-searches__meta">
@@ -158,7 +162,7 @@ export function SavedSearchesPanel({
                     <span className="saved-searches__scope">{scopeLabel}</span>
                     {statusParts.criteriaFreshnessNote ||
                     statusParts.lastChecked ||
-                    statusParts.newMatchBadge ||
+                    statusParts.unseenAlertBadge ||
                     statusParts.totalMatches ? (
                       <span className="saved-searches__status-row">
                         {statusParts.criteriaFreshnessNote ? (
@@ -167,18 +171,12 @@ export function SavedSearchesPanel({
                           </span>
                         ) : (
                           <>
-                            <span
-                              className={
-                                statusParts.unavailable
-                                  ? "saved-searches__status saved-searches__status--unavailable"
-                                  : "saved-searches__status"
-                              }
-                            >
+                            <span className="saved-searches__status">
                               {statusParts.lastChecked}
                             </span>
-                            {statusParts.newMatchBadge ? (
-                              <span className="saved-searches__status-badge">
-                                {statusParts.newMatchBadge}
+                            {statusParts.unseenAlertBadge ? (
+                              <span className="saved-searches__status-badge saved-searches__status-badge--alert">
+                                {statusParts.unseenAlertBadge}
                               </span>
                             ) : null}
                             {statusParts.totalMatches ? (
@@ -245,7 +243,7 @@ export function SavedSearchesPanel({
                     key={savedSearch.id}
                     savedSearch={savedSearch}
                     companies={companies}
-                    checkStatus={checkStatuses[savedSearch.id]}
+                    checkStatus={savedSearch.checkStatus}
                     isSaving={isSavingEdit}
                     errorMessage={editErrorMessage}
                     onSave={(payload, criteriaChanged) =>

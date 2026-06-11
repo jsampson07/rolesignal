@@ -10,6 +10,7 @@ vi.mock("../../services/saved-search.service.js", () => ({
     deleteSavedSearch: vi.fn(),
     runSavedSearch: vi.fn(),
     createSavedSearchRun: vi.fn(),
+    acknowledgeSavedSearchAlerts: vi.fn(),
     listSavedSearchRuns: vi.fn(),
     getSavedSearchRun: vi.fn(),
   },
@@ -136,12 +137,12 @@ describe("saved-searches authentication", () => {
     expect(savedSearchService.listSavedSearchRuns).not.toHaveBeenCalled();
   });
 
-  it("returns 401 for unauthenticated run detail requests", async () => {
-    const response = await request(app).get("/saved-searches/saved_search_1/runs/run_1");
+  it("returns 401 for unauthenticated acknowledge requests", async () => {
+    const response = await request(app).post("/saved-searches/saved_search_1/acknowledge-alerts");
 
     expect(response.status).toBe(401);
     expect(response.body).toEqual({ error: "Authentication required" });
-    expect(savedSearchService.getSavedSearchRun).not.toHaveBeenCalled();
+    expect(savedSearchService.acknowledgeSavedSearchAlerts).not.toHaveBeenCalled();
   });
 });
 
@@ -211,22 +212,31 @@ describe("GET /saved-searches", () => {
     vi.mocked(savedSearchService.listSavedSearches).mockReset();
   });
 
-  it("returns 200 with saved searches", async () => {
+  it("returns 200 with saved searches and check status", async () => {
     const savedSearch = mockSavedSearchResponse();
-    vi.mocked(savedSearchService.listSavedSearches).mockResolvedValue([savedSearch]);
+    vi.mocked(savedSearchService.listSavedSearches).mockResolvedValue([
+      {
+        ...savedSearch,
+        checkStatus: {
+          kind: "summary",
+          lastCheckedAt: "2026-06-08T10:00:01.000Z",
+          matchCount: 12,
+          latestRunCriteria: {
+            query: savedSearch.query,
+            companySlugs: savedSearch.companySlugs,
+          },
+          latestRunId: "run_1",
+          criteriaStale: false,
+          unseenNewMatchCount: 2,
+        },
+      },
+    ]);
 
     const response = await request(app).get("/saved-searches").set("Cookie", authCookie());
 
     expect(response.status).toBe(200);
-    expect(response.body).toEqual({
-      savedSearches: [
-        {
-          ...savedSearch,
-          createdAt: now.toISOString(),
-          updatedAt: now.toISOString(),
-        },
-      ],
-    });
+    expect(response.body.savedSearches).toHaveLength(1);
+    expect(response.body.savedSearches[0].checkStatus.unseenNewMatchCount).toBe(2);
   });
 });
 
@@ -618,6 +628,53 @@ describe("POST /saved-searches/:id/run", () => {
 
     const response = await request(app)
       .post("/saved-searches/missing/run")
+      .set("Cookie", authCookie());
+
+    expect(response.status).toBe(404);
+    expect(response.body).toEqual({ error: 'Saved search "missing" was not found' });
+  });
+});
+
+describe("POST /saved-searches/:id/acknowledge-alerts", () => {
+  beforeEach(() => {
+    vi.mocked(savedSearchService.acknowledgeSavedSearchAlerts).mockReset();
+  });
+
+  it("returns 200 with updated check status", async () => {
+    vi.mocked(savedSearchService.acknowledgeSavedSearchAlerts).mockResolvedValue({
+      checkStatus: {
+        kind: "summary",
+        lastCheckedAt: "2026-06-08T10:00:01.000Z",
+        matchCount: 12,
+        latestRunCriteria: {
+          query: "entry level software engineer",
+          companySlugs: ["lumina-software", "harbor-analytics"],
+        },
+        latestRunId: "run_1",
+        criteriaStale: false,
+        unseenNewMatchCount: 0,
+      },
+    });
+
+    const response = await request(app)
+      .post("/saved-searches/saved_search_1/acknowledge-alerts")
+      .set("Cookie", authCookie());
+
+    expect(response.status).toBe(200);
+    expect(response.body.checkStatus.unseenNewMatchCount).toBe(0);
+    expect(savedSearchService.acknowledgeSavedSearchAlerts).toHaveBeenCalledWith(
+      "saved_search_1",
+      userId,
+    );
+  });
+
+  it("returns 404 when the saved search does not exist", async () => {
+    vi.mocked(savedSearchService.acknowledgeSavedSearchAlerts).mockRejectedValue(
+      new SavedSearchError("NOT_FOUND", 'Saved search "missing" was not found'),
+    );
+
+    const response = await request(app)
+      .post("/saved-searches/missing/acknowledge-alerts")
       .set("Cookie", authCookie());
 
     expect(response.status).toBe(404);

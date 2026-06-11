@@ -431,6 +431,27 @@ a:focus-visible {
   cursor: not-allowed;
 }
 
+.saved-searches__title-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.saved-searches__alert-dot {
+  flex-shrink: 0;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 999px;
+  background: var(--rs-success-text);
+  box-shadow: 0 0 0 2px var(--rs-success-bg);
+}
+
+.saved-searches__status-badge--alert {
+  background: var(--rs-success-bg);
+  color: var(--rs-success-text);
+}
+
 .saved-searches__title {
   font-weight: 700;
   color: var(--rs-text);

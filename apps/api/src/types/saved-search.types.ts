@@ -9,6 +9,35 @@ export type SavedSearchResponse = {
   updatedAt: Date;
 };
 
+export type SavedSearchRunCriteria = {
+  query: string;
+  companySlugs: string[];
+};
+
+export type SavedSearchCheckStatusResponse =
+  | {
+      kind: "never_checked";
+      unseenNewMatchCount: 0;
+      latestRunId: null;
+    }
+  | {
+      kind: "summary";
+      lastCheckedAt: string;
+      matchCount: number;
+      latestRunCriteria: SavedSearchRunCriteria;
+      latestRunId: string;
+      criteriaStale: boolean;
+      unseenNewMatchCount: number;
+    };
+
+export type SavedSearchListItemResponse = SavedSearchResponse & {
+  checkStatus: SavedSearchCheckStatusResponse;
+};
+
+export type AcknowledgeSavedSearchAlertsResponse = {
+  checkStatus: SavedSearchCheckStatusResponse;
+};
+
 export type CreateSavedSearchInput = {
   name?: string | null;
   query: string;
