@@ -1,3 +1,4 @@
+import { stripSkillTokensFromNormalizedQuery } from "../job-taxonomy/extract-job-skills.js";
 import { buildJobSearchText, normalizeText } from "./normalize.js";
 import { parseQuerySkills } from "./parseQuerySkills.js";
 import { applyExperienceAlignment } from "./scoreExperienceAlignment.js";
@@ -293,12 +294,10 @@ function stripRequestedSkillsFromQuery(
   normalizedQuery: string,
   intent: QueryIntent,
 ): string {
-  let stripped = normalizedQuery;
-  for (const skill of intent.requestedSkills) {
-    stripped = stripped.replace(normalizeText(skill), " ");
-  }
-
-  return normalizeText(stripped);
+  return stripSkillTokensFromNormalizedQuery(
+    normalizedQuery,
+    intent.requestedSkills,
+  );
 }
 
 function extractTitleClosenessPrefix(
