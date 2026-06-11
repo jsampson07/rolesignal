@@ -1,7 +1,9 @@
 import { NavLink, Route, Routes } from "react-router-dom";
 
 import { AdminRoute } from "./components/AdminRoute.js";
+import { NewMatchNotificationBell } from "./components/NewMatchNotificationBell.js";
 import { AuthProvider, useAuth } from "./context/AuthContext.js";
+import { SavedSearchAlertsProvider } from "./context/SavedSearchAlertsContext.js";
 import { IngestionAdminPage } from "./pages/IngestionAdminPage.js";
 import { LoginPage } from "./pages/LoginPage.js";
 import { RegisterPage } from "./pages/RegisterPage.js";
@@ -40,6 +42,7 @@ function SiteNav() {
               <span className="site-nav__user">Loading account…</span>
             ) : user !== null ? (
               <>
+                <NewMatchNotificationBell />
                 <span className="site-nav__user">{user.email}</span>
                 <button
                   className="site-nav__link site-nav__button"
@@ -103,7 +106,9 @@ function AppRoutes() {
 const App = () => {
   return (
     <AuthProvider>
-      <AppRoutes />
+      <SavedSearchAlertsProvider>
+        <AppRoutes />
+      </SavedSearchAlertsProvider>
     </AuthProvider>
   );
 };
