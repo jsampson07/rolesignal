@@ -14,6 +14,19 @@ export const savedSearchRepository = {
     });
   },
 
+  findByIdForScheduledCheck(id: string) {
+    return prisma.savedSearch.findFirst({
+      where: { id, userId: { not: null } },
+    });
+  },
+
+  findAllForScheduledChecks() {
+    return prisma.savedSearch.findMany({
+      where: { userId: { not: null } },
+      orderBy: { createdAt: "asc" },
+    });
+  },
+
   create(data: {
     userId: string;
     name: string | null;

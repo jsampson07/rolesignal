@@ -1,6 +1,6 @@
 # Ingestion worker
 
-Background BullMQ consumer for company-source ingestion jobs. This app does **not** start the Express API or HTTP server. It imports `@rolesignal/api/ingestion` (ingestion service) and, when scheduled ingestion is enabled, `@rolesignal/api/repositories` (enabled company sources).
+Background BullMQ consumer for company-source ingestion jobs. This app does **not** start the Express API or HTTP server. It imports `@rolesignal/api/ingestion` (ingestion service), `@rolesignal/api/saved-searches` (persistent saved-search checks), and `@rolesignal/api/repositories` (enabled company sources and saved-search data access).
 
 ## Prerequisites
 
@@ -36,6 +36,44 @@ pnpm --filter @rolesignal/worker dev
 ```
 
 Scheduled ingestion is **opt-in**. Root `pnpm dev` does not enqueue periodic jobs unless you explicitly set `INGESTION_SCHEDULER_ENABLED=true` in `.env` or the shell environment.
+
+## Scheduled saved-search checks (opt-in)
+
+The worker can periodically run persisted saved-search checks for all user-owned saved searches (`userId IS NOT NULL`). Checks reuse the same persistent run/new-match logic as manual `POST /saved-searches/:id/runs`.
+
+Environment variables (see root `.env.example`):
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `SAVED_SEARCH_CHECK_SCHEDULER_ENABLED` | `false` | Set to `true` to enable the scheduler |
+| `SAVED_SEARCH_CHECK_SCHEDULER_INTERVAL_MS` | `3600000` (1 hour) | Tick interval in milliseconds (minimum `60000`) |
+| `SAVED_SEARCH_CHECK_COOLDOWN_MS` | same as interval | Skip a saved search if its latest run finished/started within this window |
+
+Example local test with a 1-minute interval:
+
+```bash
+SAVED_SEARCH_CHECK_SCHEDULER_ENABLED=true \
+SAVED_SEARCH_CHECK_SCHEDULER_INTERVAL_MS=60000 \
+pnpm --filter @rolesignal/worker dev
+```
+
+Watch worker logs for `[saved-search-scheduler]` lines. Poll run history via the API:
+
+```bash
+curl -s -b "rolesignal_auth=<token>" "http://localhost:4000/saved-searches/<savedSearchId>/runs"
+```
+
+Scheduler ticks run sequentially per saved search, do not overlap with an in-flight tick, and skip recently checked searches using the cooldown window. Manual and scheduled runs are not distinguished in the database.
+
+**Known limitation:** concurrent manual and scheduled checks for the same saved search are not fully serialized across processes. Cooldown and sequential ticks reduce overlap, but a manual check and a scheduled tick can still race briefly.
+
+### Run one scheduled-check tick locally (CLI)
+
+```bash
+pnpm --filter @rolesignal/worker dev-saved-search-checks
+```
+
+This executes a single scheduler tick and exits. It uses the same cooldown settings as the scheduler (`SAVED_SEARCH_CHECK_COOLDOWN_MS`, defaulting to the interval). Set `SAVED_SEARCH_CHECK_COOLDOWN_MS=0` to force checks for all eligible saved searches.
 
 ## Scheduled ingestion (opt-in)
 
