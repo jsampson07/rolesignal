@@ -84,6 +84,17 @@ export const savedSearchRunRepository = {
     });
   },
 
+  findLatestBySavedSearchId(savedSearchId: string) {
+    return prisma.savedSearchRun.findFirst({
+      where: { savedSearchId },
+      orderBy: { startedAt: "desc" },
+      select: {
+        startedAt: true,
+        finishedAt: true,
+      },
+    });
+  },
+
   findByIdWithMatches(runId: string) {
     return prisma.savedSearchRun.findUnique({
       where: { id: runId },

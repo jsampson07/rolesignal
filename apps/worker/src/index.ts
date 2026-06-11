@@ -6,9 +6,15 @@ import {
   startScheduledIngestion,
   type ScheduledIngestionHandle,
 } from "./scheduled-ingestion.js";
+import {
+  parseSavedSearchCheckSchedulerConfig,
+  startScheduledSavedSearchChecks,
+  type ScheduledSavedSearchCheckHandle,
+} from "./scheduled-saved-search-checks.js";
 
 const redisUrl = process.env.REDIS_URL ?? "redis://localhost:6379";
-const schedulerConfig = parseIngestionSchedulerConfig(process.env);
+const ingestionSchedulerConfig = parseIngestionSchedulerConfig(process.env);
+const savedSearchCheckSchedulerConfig = parseSavedSearchCheckSchedulerConfig(process.env);
 
 console.log("[worker] starting ingestion worker");
 console.log(`[worker] redis url: ${redisUrl}`);
@@ -18,16 +24,27 @@ console.log(
 
 const worker = createIngestionWorker(redisUrl);
 
-let schedulerHandle: ScheduledIngestionHandle | null = null;
+let ingestionSchedulerHandle: ScheduledIngestionHandle | null = null;
+let savedSearchCheckSchedulerHandle: ScheduledSavedSearchCheckHandle | null = null;
 
-if (schedulerConfig.enabled) {
-  schedulerHandle = startScheduledIngestion({
+if (ingestionSchedulerConfig.enabled) {
+  ingestionSchedulerHandle = startScheduledIngestion({
     redisUrl,
-    config: schedulerConfig,
+    config: ingestionSchedulerConfig,
   });
 } else {
   console.log(
     "[worker] scheduled ingestion disabled (set INGESTION_SCHEDULER_ENABLED=true to enable)",
+  );
+}
+
+if (savedSearchCheckSchedulerConfig.enabled) {
+  savedSearchCheckSchedulerHandle = startScheduledSavedSearchChecks({
+    config: savedSearchCheckSchedulerConfig,
+  });
+} else {
+  console.log(
+    "[worker] scheduled saved-search checks disabled (set SAVED_SEARCH_CHECK_SCHEDULER_ENABLED=true to enable)",
   );
 }
 
@@ -48,8 +65,11 @@ worker.on("error", (error) => {
 
 async function shutdown(signal: string): Promise<void> {
   console.log(`[worker] received ${signal}, shutting down...`);
-  if (schedulerHandle !== null) {
-    await schedulerHandle.stop();
+  if (ingestionSchedulerHandle !== null) {
+    await ingestionSchedulerHandle.stop();
+  }
+  if (savedSearchCheckSchedulerHandle !== null) {
+    await savedSearchCheckSchedulerHandle.stop();
   }
   await worker.close();
   process.exit(0);

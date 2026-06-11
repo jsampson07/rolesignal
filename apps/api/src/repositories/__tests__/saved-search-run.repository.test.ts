@@ -7,6 +7,7 @@ vi.mock("../../db/prisma.js", () => ({
     },
     savedSearchRun: {
       findMany: vi.fn(),
+      findFirst: vi.fn(),
       findUnique: vi.fn(),
     },
     $transaction: vi.fn(),
@@ -172,6 +173,35 @@ describe("savedSearchRunRepository.findBySavedSearchId", () => {
       orderBy: { startedAt: "desc" },
     });
     expect(result).toEqual(runs);
+  });
+});
+
+describe("savedSearchRunRepository.findLatestBySavedSearchId", () => {
+  beforeEach(() => {
+    vi.mocked(prisma.savedSearchRun.findFirst).mockReset();
+  });
+
+  it("queries the most recent run for cooldown checks", async () => {
+    const latestRun = {
+      startedAt: new Date("2026-06-08T13:00:00.000Z"),
+      finishedAt: new Date("2026-06-08T13:00:01.000Z"),
+    };
+
+    vi.mocked(prisma.savedSearchRun.findFirst).mockResolvedValue(
+      latestRun as Awaited<ReturnType<typeof prisma.savedSearchRun.findFirst>>,
+    );
+
+    const result = await savedSearchRunRepository.findLatestBySavedSearchId("saved_search_1");
+
+    expect(prisma.savedSearchRun.findFirst).toHaveBeenCalledWith({
+      where: { savedSearchId: "saved_search_1" },
+      orderBy: { startedAt: "desc" },
+      select: {
+        startedAt: true,
+        finishedAt: true,
+      },
+    });
+    expect(result).toEqual(latestRun);
   });
 });
 

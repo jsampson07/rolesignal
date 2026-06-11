@@ -9,6 +9,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "dev-enqueue": "tsx src/dev-enqueue.ts",
+    "dev-saved-search-checks": "tsx src/dev-saved-search-checks.ts",
     "lint": "echo 'No linter configured yet for @rolesignal/worker'",
     "format": "echo 'No formatter configured yet for @rolesignal/worker'"
   },

@@ -155,6 +155,55 @@ function toSavedSearchMatchResponse(match: {
   };
 }
 
+async function runPersistentSavedSearchCheck(
+  savedSearchId: string,
+): Promise<CreateSavedSearchRunResponse> {
+  const record = await savedSearchRepository.findByIdForScheduledCheck(savedSearchId);
+  if (record === null) {
+    throw new SavedSearchError(
+      "NOT_FOUND",
+      `Saved search "${savedSearchId}" was not found`,
+    );
+  }
+
+  const savedSearch = toSavedSearchResponse(record);
+  const criteria = {
+    query: savedSearch.query,
+    companySlugs: savedSearch.companySlugs,
+  };
+  const search = await executeSavedSearchQuery(savedSearch);
+  const previouslyMatchedJobIds = new Set(
+    await savedSearchRunRepository.findPreviouslyMatchedJobIds(savedSearchId, criteria),
+  );
+
+  const matches = search.results.map((result, index) => ({
+    jobId: result.job.id,
+    rank: index + 1,
+    score: result.score,
+    isNewMatch: !previouslyMatchedJobIds.has(result.job.id),
+    matchedSignals: result.matchedSignals,
+    penalties: result.penalties,
+  }));
+
+  const run = await savedSearchRunRepository.createSuccessfulRunWithMatches({
+    savedSearchId,
+    criteria,
+    matches,
+  });
+
+  const matchResponses = run.matches.map(toSavedSearchMatchResponse);
+
+  return {
+    savedSearch,
+    run: toSavedSearchRunResponse(run),
+    search,
+    matches: matchResponses,
+    newMatchJobIds: matchResponses
+      .filter((match) => match.isNewMatch)
+      .map((match) => match.jobId),
+  };
+}
+
 export const savedSearchService = {
   async listSavedSearches(userId: string): Promise<SavedSearchResponse[]> {
     const savedSearches = await savedSearchRepository.findAllByUserId(userId);
@@ -241,46 +290,18 @@ export const savedSearchService = {
     return { savedSearch, search };
   },
 
+  async runPersistentSavedSearchCheck(
+    savedSearchId: string,
+  ): Promise<CreateSavedSearchRunResponse> {
+    return runPersistentSavedSearchCheck(savedSearchId);
+  },
+
   async createSavedSearchRun(
     id: string,
     userId: string,
   ): Promise<CreateSavedSearchRunResponse> {
-    const savedSearch = await getSavedSearchOrThrow(id, userId);
-    const criteria = {
-      query: savedSearch.query,
-      companySlugs: savedSearch.companySlugs,
-    };
-    const search = await executeSavedSearchQuery(savedSearch);
-    const previouslyMatchedJobIds = new Set(
-      await savedSearchRunRepository.findPreviouslyMatchedJobIds(id, criteria),
-    );
-
-    const matches = search.results.map((result, index) => ({
-      jobId: result.job.id,
-      rank: index + 1,
-      score: result.score,
-      isNewMatch: !previouslyMatchedJobIds.has(result.job.id),
-      matchedSignals: result.matchedSignals,
-      penalties: result.penalties,
-    }));
-
-    const run = await savedSearchRunRepository.createSuccessfulRunWithMatches({
-      savedSearchId: id,
-      criteria,
-      matches,
-    });
-
-    const matchResponses = run.matches.map(toSavedSearchMatchResponse);
-
-    return {
-      savedSearch,
-      run: toSavedSearchRunResponse(run),
-      search,
-      matches: matchResponses,
-      newMatchJobIds: matchResponses
-        .filter((match) => match.isNewMatch)
-        .map((match) => match.jobId),
-    };
+    await getSavedSearchOrThrow(id, userId);
+    return runPersistentSavedSearchCheck(id);
   },
 
   async listSavedSearchRuns(
