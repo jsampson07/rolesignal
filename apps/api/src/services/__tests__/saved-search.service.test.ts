@@ -17,11 +17,15 @@ vi.mock("../../repositories/saved-search.repository.js", () => ({
   },
 }));
 
-vi.mock("../search.service.js", () => ({
-  searchService: {
-    search: vi.fn(),
-  },
-}));
+vi.mock("../search.service.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../search.service.js")>();
+  return {
+    ...actual,
+    searchService: {
+      search: vi.fn(),
+    },
+  };
+});
 
 vi.mock("../../repositories/saved-search-run.repository.js", () => ({
   savedSearchRunRepository: {
@@ -35,6 +39,7 @@ vi.mock("../../repositories/saved-search-run.repository.js", () => ({
 import { savedSearchRepository } from "../../repositories/saved-search.repository.js";
 import { savedSearchRunRepository } from "../../repositories/saved-search-run.repository.js";
 import { SavedSearchError } from "../saved-search.errors.js";
+import { DEFAULT_SEARCH_LIMIT } from "../../search/parseSearchPagination.js";
 import { savedSearchService } from "../saved-search.service.js";
 import { searchService } from "../search.service.js";
 
@@ -265,16 +270,46 @@ describe("savedSearchService.deleteSavedSearch", () => {
   });
 });
 
+function buildFullSearchMeta(
+  totalMatches: number,
+  extra: Record<string, unknown> = {},
+) {
+  return {
+    resultCount: totalMatches,
+    totalMatches,
+    returnedCount: totalMatches,
+    limit: totalMatches,
+    offset: 0,
+    hasMore: false,
+    ...extra,
+  };
+}
+
+function buildFirstPageSearchMeta(
+  totalMatches: number,
+  returnedCount: number,
+  extra: Record<string, unknown> = {},
+) {
+  return {
+    resultCount: totalMatches,
+    totalMatches,
+    returnedCount,
+    limit: DEFAULT_SEARCH_LIMIT,
+    offset: 0,
+    hasMore: returnedCount < totalMatches,
+    ...extra,
+  };
+}
+
 describe("savedSearchService.runSavedSearch", () => {
   const mockSearchResponse = {
     query: "entry level software engineer",
     companySlugs: ["lumina-software", "harbor-analytics"],
     results: [],
-    meta: {
-      resultCount: 0,
+    meta: buildFullSearchMeta(0, {
       searchedCompanySlugs: ["lumina-software", "harbor-analytics"],
       searchedCompanyCount: 2,
-    },
+    }),
   };
 
   beforeEach(() => {
@@ -293,10 +328,17 @@ describe("savedSearchService.runSavedSearch", () => {
     expect(savedSearchRepository.findByIdForUser).toHaveBeenCalledWith("saved_search_1", userId);
     expect(searchService.search).toHaveBeenCalledWith("entry level software engineer", {
       companySlugs: ["lumina-software", "harbor-analytics"],
+      pagination: { mode: "all" },
     });
     expect(result).toEqual({
       savedSearch: savedSearchResponse,
-      search: mockSearchResponse,
+      search: {
+        ...mockSearchResponse,
+        meta: buildFirstPageSearchMeta(0, 0, {
+          searchedCompanySlugs: ["lumina-software", "harbor-analytics"],
+          searchedCompanyCount: 2,
+        }),
+      },
     });
   });
 
@@ -308,7 +350,7 @@ describe("savedSearchService.runSavedSearch", () => {
     const allCompaniesSearchResponse = {
       query: "entry level software engineer",
       results: [],
-      meta: { resultCount: 0 },
+      meta: buildFullSearchMeta(0),
     };
 
     vi.mocked(savedSearchRepository.findByIdForUser).mockResolvedValue(allCompaniesRecord);
@@ -317,11 +359,15 @@ describe("savedSearchService.runSavedSearch", () => {
     const result = await savedSearchService.runSavedSearch("saved_search_1", userId);
 
     expect(searchService.search).toHaveBeenCalledWith("entry level software engineer", {
-      companySlugs: [],
+      companySlugs: undefined,
+      pagination: { mode: "all" },
     });
     expect(result).toEqual({
       savedSearch: publicSavedSearchResponse(allCompaniesRecord),
-      search: allCompaniesSearchResponse,
+      search: {
+        ...allCompaniesSearchResponse,
+        meta: buildFirstPageSearchMeta(0, 0),
+      },
     });
   });
 
@@ -391,11 +437,10 @@ describe("savedSearchService.createSavedSearchRun", () => {
     query: "entry level software engineer",
     companySlugs: ["lumina-software", "harbor-analytics"],
     results: [buildSearchResult("job_1", 90), buildSearchResult("job_2", 80)],
-    meta: {
-      resultCount: 2,
+    meta: buildFullSearchMeta(2, {
       searchedCompanySlugs: ["lumina-software", "harbor-analytics"],
       searchedCompanyCount: 2,
-    },
+    }),
   };
 
   const createdRun = {
@@ -504,7 +549,13 @@ describe("savedSearchService.createSavedSearchRun", () => {
     expect(result.run.companySlugs).toEqual(["lumina-software", "harbor-analytics"]);
     expect(result.matches.every((match) => match.isNewMatch)).toBe(true);
     expect(result.newMatchJobIds).toEqual(["job_1", "job_2"]);
-    expect(result.search).toEqual(mockSearchResponseWithResults);
+    expect(result.search).toEqual({
+      ...mockSearchResponseWithResults,
+      meta: buildFirstPageSearchMeta(2, 2, {
+        searchedCompanySlugs: ["lumina-software", "harbor-analytics"],
+        searchedCompanyCount: 2,
+      }),
+    });
     expect(savedSearchRepository.setManualCheckAlertState).toHaveBeenCalledWith(
       "saved_search_1",
       "run_1",
@@ -582,11 +633,10 @@ describe("savedSearchService.createSavedSearchRun", () => {
       query: "senior software engineer",
       companySlugs: ["lumina-software"],
       results: [buildSearchResult("job_3", 95)],
-      meta: {
-        resultCount: 1,
+      meta: buildFullSearchMeta(1, {
         searchedCompanySlugs: ["lumina-software"],
         searchedCompanyCount: 1,
-      },
+      }),
     };
 
     vi.mocked(savedSearchRepository.findByIdForUser).mockResolvedValue(updatedSavedSearch);
@@ -625,6 +675,61 @@ describe("savedSearchService.createSavedSearchRun", () => {
     expect(result.run.query).toBe("senior software engineer");
     expect(result.run.companySlugs).toEqual(["lumina-software"]);
     expect(result.newMatchJobIds).toEqual(["job_3"]);
+  });
+
+  it("persists all ranked matches while returning only the first page in the embedded search", async () => {
+    const fullResults = Array.from({ length: 30 }, (_, index) =>
+      buildSearchResult(`job_${index + 1}`, 100 - index),
+    );
+    const largeSearchResponse = {
+      query: "entry level software engineer",
+      companySlugs: ["lumina-software", "harbor-analytics"],
+      results: fullResults,
+      meta: buildFullSearchMeta(30, {
+        searchedCompanySlugs: ["lumina-software", "harbor-analytics"],
+        searchedCompanyCount: 2,
+      }),
+    };
+
+    vi.mocked(savedSearchRepository.findByIdForUser).mockResolvedValue(savedSearchRecord);
+    vi.mocked(savedSearchRepository.findByIdForScheduledCheck).mockResolvedValue(savedSearchRecord);
+    vi.mocked(searchService.search).mockResolvedValue(largeSearchResponse);
+    vi.mocked(savedSearchRunRepository.findPreviouslyMatchedJobIds).mockResolvedValue([]);
+    vi.mocked(savedSearchRunRepository.createSuccessfulRunWithMatches).mockResolvedValue({
+      ...createdRun,
+      matchCount: 30,
+      newMatchCount: 30,
+      matches: fullResults.map((result, index) => ({
+        id: `match_${index + 1}`,
+        savedSearchRunId: "run_1",
+        jobId: result.job.id,
+        rank: index + 1,
+        score: result.score,
+        isNewMatch: true,
+        matchedSignals: result.matchedSignals,
+        penalties: result.penalties,
+      })),
+    });
+
+    const result = await savedSearchService.createSavedSearchRun("saved_search_1", userId);
+
+    expect(searchService.search).toHaveBeenCalledWith("entry level software engineer", {
+      companySlugs: ["lumina-software", "harbor-analytics"],
+      pagination: { mode: "all" },
+    });
+
+    const persistedMatches =
+      vi.mocked(savedSearchRunRepository.createSuccessfulRunWithMatches).mock.calls[0]?.[0]
+        ?.matches ?? [];
+    expect(persistedMatches).toHaveLength(30);
+    expect(persistedMatches[0]).toMatchObject({ jobId: "job_1", rank: 1 });
+    expect(persistedMatches[29]).toMatchObject({ jobId: "job_30", rank: 30 });
+
+    expect(result.search.results).toHaveLength(DEFAULT_SEARCH_LIMIT);
+    expect(result.search.meta.totalMatches).toBe(30);
+    expect(result.search.meta.resultCount).toBe(30);
+    expect(result.search.meta.returnedCount).toBe(DEFAULT_SEARCH_LIMIT);
+    expect(result.search.meta.hasMore).toBe(true);
   });
 
   it("throws when the saved search does not exist", async () => {
@@ -771,11 +876,10 @@ describe("savedSearchService.runPersistentSavedSearchCheck", () => {
     query: "entry level software engineer",
     companySlugs: ["lumina-software", "harbor-analytics"],
     results: [buildSearchResult("job_1", 90)],
-    meta: {
-      resultCount: 1,
+    meta: buildFullSearchMeta(1, {
       searchedCompanySlugs: ["lumina-software", "harbor-analytics"],
       searchedCompanyCount: 2,
-    },
+    }),
   };
 
   const createdRun = {

@@ -8,12 +8,25 @@ vi.mock("../../services/search.service.js", () => ({
 }));
 
 import { createApp } from "../../app.js";
+import { DEFAULT_SEARCH_LIMIT } from "../../search/parseSearchPagination.js";
 import { searchService } from "../../services/search.service.js";
 import type { SearchResponse } from "../../search/search.types.js";
 
 const app = createApp();
 
 const now = new Date("2026-01-01T00:00:00.000Z");
+
+function mockSearchMeta(overrides?: Partial<SearchResponse["meta"]>): SearchResponse["meta"] {
+  return {
+    resultCount: 1,
+    totalMatches: 1,
+    returnedCount: 1,
+    limit: DEFAULT_SEARCH_LIMIT,
+    offset: 0,
+    hasMore: false,
+    ...overrides,
+  };
+}
 
 function mockSearchResult(overrides?: Partial<SearchResponse>): SearchResponse {
   return {
@@ -57,7 +70,7 @@ function mockSearchResult(overrides?: Partial<SearchResponse>): SearchResponse {
         penalties: [],
       },
     ],
-    meta: { resultCount: 1 },
+    meta: mockSearchMeta(),
     ...overrides,
   };
 }
@@ -103,17 +116,17 @@ describe("GET /search", () => {
     expect(response.body).toEqual(JSON.parse(JSON.stringify(payload)));
     expect(searchService.search).toHaveBeenCalledWith("entry level software engineer", {
       companySlugs: undefined,
+      pagination: { mode: "paginated", limit: DEFAULT_SEARCH_LIMIT, offset: 0 },
     });
   });
 
   it("returns 200 with company filter context for a filtered search", async () => {
     const payload = mockSearchResult({
       companySlugs: ["lumina-software", "harbor-analytics"],
-      meta: {
-        resultCount: 1,
+      meta: mockSearchMeta({
         searchedCompanySlugs: ["lumina-software", "harbor-analytics"],
         searchedCompanyCount: 2,
-      },
+      }),
     });
     vi.mocked(searchService.search).mockResolvedValue(payload);
 
@@ -126,7 +139,78 @@ describe("GET /search", () => {
     expect(response.body).toEqual(JSON.parse(JSON.stringify(payload)));
     expect(searchService.search).toHaveBeenCalledWith("entry level software engineer", {
       companySlugs: ["lumina-software", "harbor-analytics"],
+      pagination: { mode: "paginated", limit: DEFAULT_SEARCH_LIMIT, offset: 0 },
     });
+  });
+
+  it("passes parsed limit and offset to the search service", async () => {
+    const payload = mockSearchResult({
+      meta: mockSearchMeta({
+        totalMatches: 40,
+        resultCount: 40,
+        returnedCount: 10,
+        limit: 10,
+        offset: 20,
+        hasMore: true,
+      }),
+    });
+    vi.mocked(searchService.search).mockResolvedValue(payload);
+
+    const response = await request(app).get("/search").query({
+      query: "entry level software engineer",
+      limit: "10",
+      offset: "20",
+    });
+
+    expect(response.status).toBe(200);
+    expect(searchService.search).toHaveBeenCalledWith("entry level software engineer", {
+      companySlugs: undefined,
+      pagination: { mode: "paginated", limit: 10, offset: 20 },
+    });
+  });
+
+  it("returns 400 for invalid limit", async () => {
+    const response = await request(app).get("/search").query({
+      query: "entry level software engineer",
+      limit: "abc",
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.body.error).toMatch(/positive integer/);
+    expect(searchService.search).not.toHaveBeenCalled();
+  });
+
+  it("returns 400 for non-positive limit", async () => {
+    const response = await request(app).get("/search").query({
+      query: "entry level software engineer",
+      limit: "0",
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.body.error).toMatch(/positive integer/);
+    expect(searchService.search).not.toHaveBeenCalled();
+  });
+
+  it("returns 400 for limit above the max", async () => {
+    const response = await request(app).get("/search").query({
+      query: "entry level software engineer",
+      limit: "101",
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.body.error).toMatch(/at most 100/);
+    expect(searchService.search).not.toHaveBeenCalled();
+  });
+
+  it("returns 400 for invalid offset", async () => {
+    const response = await request(app).get("/search").query({
+      query: "entry level software engineer",
+      offset: "abc",
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.body.error).toMatch(/non-negative integer/);
+    expect(searchService.search).not.toHaveBeenCalled();
   });
 
   it("returns 200 with an empty result set for an unknown company slug", async () => {
@@ -134,11 +218,13 @@ describe("GET /search", () => {
       query: "entry level software engineer",
       companySlugs: ["unknown-company"],
       results: [],
-      meta: {
+      meta: mockSearchMeta({
         resultCount: 0,
+        totalMatches: 0,
+        returnedCount: 0,
         searchedCompanySlugs: ["unknown-company"],
         searchedCompanyCount: 1,
-      },
+      }),
     };
     vi.mocked(searchService.search).mockResolvedValue(payload);
 
@@ -150,13 +236,18 @@ describe("GET /search", () => {
     expect(response.status).toBe(200);
     expect(response.body.results).toEqual([]);
     expect(response.body.meta.resultCount).toBe(0);
+    expect(response.body.meta.totalMatches).toBe(0);
   });
 
   it("returns 200 with an empty result set for a no-match query", async () => {
     const payload: SearchResponse = {
       query: "quantum physicist",
       results: [],
-      meta: { resultCount: 0 },
+      meta: mockSearchMeta({
+        resultCount: 0,
+        totalMatches: 0,
+        returnedCount: 0,
+      }),
     };
     vi.mocked(searchService.search).mockResolvedValue(payload);
 

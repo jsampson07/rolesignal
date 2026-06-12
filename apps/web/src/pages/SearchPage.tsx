@@ -11,7 +11,7 @@ import {
   SavedSearchesRequestError,
   updateSavedSearch,
 } from "../api/saved-searches.js";
-import { SearchRequestError, searchJobs } from "../api/search.js";
+import { SearchRequestError, appendSearchPage, searchJobs } from "../api/search.js";
 import { CompanySelector } from "../components/CompanySelector.js";
 import { JobDetailDrawer } from "../components/JobDetailDrawer.js";
 import { SavedSearchesPanel } from "../components/SavedSearchesPanel.js";
@@ -87,6 +87,7 @@ export function SearchPage() {
   const [isLoadingCompanies, setIsLoadingCompanies] = useState(true);
   const [companiesErrorMessage, setCompaniesErrorMessage] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [selectedResult, setSelectedResult] = useState<SearchResultItem | null>(null);
   const [savedSearchesSuccessMessage, setSavedSearchesSuccessMessage] = useState<string | null>(
@@ -181,6 +182,39 @@ export function SearchPage() {
     },
     [clearCheckedMatchContext, clearSavedSearchAlert],
   );
+
+  const handleLoadMore = useCallback(async () => {
+    if (
+      searchResponse === null ||
+      !searchResponse.meta.hasMore ||
+      isLoading ||
+      isLoadingMore
+    ) {
+      return;
+    }
+
+    setIsLoadingMore(true);
+    setErrorMessage(null);
+
+    try {
+      const nextPage = await searchJobs(
+        searchResponse.query,
+        searchResponse.companySlugs ?? selectedCompanySlugs,
+        { offset: searchResponse.results.length },
+      );
+      setSearchResponse((current) =>
+        current === null ? nextPage : appendSearchPage(current, nextPage),
+      );
+    } catch (error) {
+      if (error instanceof SearchRequestError) {
+        setErrorMessage(error.message);
+      } else {
+        setErrorMessage("Something went wrong while loading more results.");
+      }
+    } finally {
+      setIsLoadingMore(false);
+    }
+  }, [searchResponse, selectedCompanySlugs, isLoading, isLoadingMore]);
 
   useEffect(() => {
     let isMounted = true;
@@ -715,6 +749,18 @@ export function SearchPage() {
               </li>
             ))}
           </ul>
+          {searchResponse.meta.hasMore ? (
+            <button
+              className="search-form__button search-form__button--secondary search-results__load-more"
+              type="button"
+              onClick={() => {
+                void handleLoadMore();
+              }}
+              disabled={isLoadingMore || isLoading || isCheckingSavedSearch}
+            >
+              {isLoadingMore ? "Loading more…" : "Load more"}
+            </button>
+          ) : null}
         </section>
       ) : null}
 

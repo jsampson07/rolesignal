@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { DEFAULT_SEARCH_LIMIT } from "../../search/parseSearchPagination.js";
 import { jobRepository } from "../../repositories/job.repository.js";
-import { searchService } from "../search.service.js";
+import { paginateSearchResponse, searchService } from "../search.service.js";
 
 vi.mock("../../repositories/job.repository.js", () => ({
   jobRepository: {
@@ -56,6 +57,43 @@ function mockJobWithCompany(overrides: {
   };
 }
 
+function expectPaginatedMeta(
+  meta: {
+    resultCount: number;
+    totalMatches: number;
+    returnedCount: number;
+    limit: number;
+    offset: number;
+    hasMore: boolean;
+    searchedCompanySlugs?: string[];
+    searchedCompanyCount?: number;
+  },
+  expected: {
+    totalMatches: number;
+    returnedCount: number;
+    limit?: number;
+    offset?: number;
+    hasMore: boolean;
+    searchedCompanySlugs?: string[];
+    searchedCompanyCount?: number;
+  },
+) {
+  expect(meta.resultCount).toBe(expected.totalMatches);
+  expect(meta.totalMatches).toBe(expected.totalMatches);
+  expect(meta.returnedCount).toBe(expected.returnedCount);
+  expect(meta.limit).toBe(expected.limit ?? DEFAULT_SEARCH_LIMIT);
+  expect(meta.offset).toBe(expected.offset ?? 0);
+  expect(meta.hasMore).toBe(expected.hasMore);
+
+  if ("searchedCompanySlugs" in expected) {
+    expect(meta.searchedCompanySlugs).toEqual(expected.searchedCompanySlugs);
+  }
+
+  if ("searchedCompanyCount" in expected) {
+    expect(meta.searchedCompanyCount).toBe(expected.searchedCompanyCount);
+  }
+}
+
 describe("searchService", () => {
   beforeEach(() => {
     vi.mocked(jobRepository.findOpenWithCompany).mockReset();
@@ -107,8 +145,10 @@ describe("searchService", () => {
 
     expect(response.companySlugs).toEqual(["lumina-software"]);
     expect(response.results).toHaveLength(1);
-    expect(response.meta).toEqual({
-      resultCount: 1,
+    expectPaginatedMeta(response.meta, {
+      totalMatches: 1,
+      returnedCount: 1,
+      hasMore: false,
       searchedCompanySlugs: ["lumina-software"],
       searchedCompanyCount: 1,
     });
@@ -140,7 +180,11 @@ describe("searchService", () => {
 
     expect(response.companySlugs).toBeUndefined();
     expect(response.results).toEqual([]);
-    expect(response.meta).toEqual({ resultCount: 0 });
+    expectPaginatedMeta(response.meta, {
+      totalMatches: 0,
+      returnedCount: 0,
+      hasMore: false,
+    });
   });
 
   it("returns empty results for a nonsense query with no meaningful matches", async () => {
@@ -168,8 +212,12 @@ describe("searchService", () => {
     });
 
     expect(response.results).toEqual([]);
-    expect(response.meta.resultCount).toBe(0);
-    expect(response.meta.searchedCompanyCount).toBe(1);
+    expectPaginatedMeta(response.meta, {
+      totalMatches: 0,
+      returnedCount: 0,
+      hasMore: false,
+      searchedCompanyCount: 1,
+    });
   });
 
   it("returns an empty result set without companySlugs when the repository returns no jobs", async () => {
@@ -181,14 +229,16 @@ describe("searchService", () => {
 
     expect(response.companySlugs).toEqual(["unknown-company"]);
     expect(response.results).toEqual([]);
-    expect(response.meta).toEqual({
-      resultCount: 0,
+    expectPaginatedMeta(response.meta, {
+      totalMatches: 0,
+      returnedCount: 0,
+      hasMore: false,
       searchedCompanySlugs: ["unknown-company"],
       searchedCompanyCount: 1,
     });
   });
 
-  it("includes resultCount only in meta when searching all companies", async () => {
+  it("includes pagination meta when searching all companies", async () => {
     vi.mocked(jobRepository.findOpenWithCompany).mockResolvedValue([
       mockJobWithCompany({
         id: "job-entry",
@@ -203,8 +253,12 @@ describe("searchService", () => {
     const response = await searchService.search("entry level software engineer");
 
     expect(response.companySlugs).toBeUndefined();
-    expect(response.meta).toEqual({ resultCount: 1 });
-    expect(response.meta.resultCount).toBe(response.results.length);
+    expectPaginatedMeta(response.meta, {
+      totalMatches: 1,
+      returnedCount: 1,
+      hasMore: false,
+    });
+    expect(response.meta.resultCount).toBe(response.meta.totalMatches);
   });
 
   it("passes stored experience fields into scoring for entry-level searches", async () => {
@@ -255,5 +309,146 @@ describe("searchService", () => {
     expect(response.meta.searchedCompanyCount).toBe(2);
     expect(response.meta.searchedCompanySlugs).toEqual(["lumina-software", "harbor-analytics"]);
     expect(response.meta.resultCount).toBe(0);
+  });
+
+  it("paginates after sorting with default limit and offset", async () => {
+    vi.mocked(jobRepository.findOpenWithCompany).mockResolvedValue([
+      mockJobWithCompany({
+        id: "job-c",
+        title: "Software Engineer III",
+        companySlug: "lumina-software",
+        companyName: "Lumina Software",
+        roleFamily: "software_engineering",
+        seniority: "senior",
+      }),
+      mockJobWithCompany({
+        id: "job-a",
+        title: "Software Engineer I",
+        companySlug: "lumina-software",
+        companyName: "Lumina Software",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+      }),
+      mockJobWithCompany({
+        id: "job-b",
+        title: "Software Engineer II",
+        companySlug: "lumina-software",
+        companyName: "Lumina Software",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+      }),
+    ]);
+
+    const firstPage = await searchService.search("software engineer", {
+      pagination: { mode: "paginated", limit: 2, offset: 0 },
+    });
+    const secondPage = await searchService.search("software engineer", {
+      pagination: { mode: "paginated", limit: 2, offset: 2 },
+    });
+
+    expect(firstPage.results.map((result) => result.job.id)).toEqual(["job-a", "job-b"]);
+    expectPaginatedMeta(firstPage.meta, {
+      totalMatches: 3,
+      returnedCount: 2,
+      limit: 2,
+      offset: 0,
+      hasMore: true,
+    });
+
+    expect(secondPage.results.map((result) => result.job.id)).toEqual(["job-c"]);
+    expectPaginatedMeta(secondPage.meta, {
+      totalMatches: 3,
+      returnedCount: 1,
+      limit: 2,
+      offset: 2,
+      hasMore: false,
+    });
+  });
+
+  it("returns the full ranked result set when pagination mode is all", async () => {
+    vi.mocked(jobRepository.findOpenWithCompany).mockResolvedValue([
+      mockJobWithCompany({
+        id: "job-a",
+        title: "Software Engineer I",
+        companySlug: "lumina-software",
+        companyName: "Lumina Software",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+      }),
+      mockJobWithCompany({
+        id: "job-b",
+        title: "Software Engineer II",
+        companySlug: "lumina-software",
+        companyName: "Lumina Software",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+      }),
+      mockJobWithCompany({
+        id: "job-c",
+        title: "Software Engineer III",
+        companySlug: "lumina-software",
+        companyName: "Lumina Software",
+        roleFamily: "software_engineering",
+        seniority: "senior",
+      }),
+    ]);
+
+    const response = await searchService.search("software engineer", {
+      pagination: { mode: "all" },
+    });
+
+    expect(response.results.map((result) => result.job.id)).toEqual(["job-a", "job-b", "job-c"]);
+    expectPaginatedMeta(response.meta, {
+      totalMatches: 3,
+      returnedCount: 3,
+      limit: 3,
+      offset: 0,
+      hasMore: false,
+    });
+  });
+});
+
+describe("paginateSearchResponse", () => {
+  it("slices an all-mode response while preserving total match counts", async () => {
+    vi.mocked(jobRepository.findOpenWithCompany).mockResolvedValue([
+      mockJobWithCompany({
+        id: "job-a",
+        title: "Software Engineer I",
+        companySlug: "lumina-software",
+        companyName: "Lumina Software",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+      }),
+      mockJobWithCompany({
+        id: "job-b",
+        title: "Software Engineer II",
+        companySlug: "lumina-software",
+        companyName: "Lumina Software",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+      }),
+      mockJobWithCompany({
+        id: "job-c",
+        title: "Software Engineer III",
+        companySlug: "lumina-software",
+        companyName: "Lumina Software",
+        roleFamily: "software_engineering",
+        seniority: "senior",
+      }),
+    ]);
+
+    const fullSearch = await searchService.search("software engineer", {
+      pagination: { mode: "all" },
+    });
+    const firstPage = paginateSearchResponse(fullSearch, { limit: 2, offset: 0 });
+
+    expect(firstPage.results.map((result) => result.job.id)).toEqual(["job-a", "job-b"]);
+    expectPaginatedMeta(firstPage.meta, {
+      totalMatches: 3,
+      returnedCount: 2,
+      limit: 2,
+      offset: 0,
+      hasMore: true,
+    });
   });
 });

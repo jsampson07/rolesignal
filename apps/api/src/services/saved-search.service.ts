@@ -23,7 +23,8 @@ import {
   savedSearchCriteriaMatch,
   type LatestRunForCheckStatus,
 } from "./saved-search-check-status.js";
-import { searchService } from "./search.service.js";
+import { DEFAULT_SEARCH_LIMIT } from "../search/parseSearchPagination.js";
+import { paginateSearchResponse, searchService } from "./search.service.js";
 
 const NAME_MAX_LENGTH = 120;
 const QUERY_MAX_LENGTH = 500;
@@ -152,7 +153,16 @@ async function executeSavedSearchQuery(
   savedSearch: SavedSearchResponse,
 ): Promise<SearchResponse> {
   return searchService.search(savedSearch.query, {
-    companySlugs: savedSearch.companySlugs,
+    companySlugs:
+      savedSearch.companySlugs.length > 0 ? savedSearch.companySlugs : undefined,
+    pagination: { mode: "all" },
+  });
+}
+
+function toFirstPageSearchResponse(fullSearch: SearchResponse): SearchResponse {
+  return paginateSearchResponse(fullSearch, {
+    limit: DEFAULT_SEARCH_LIMIT,
+    offset: 0,
   });
 }
 
@@ -214,12 +224,12 @@ async function runPersistentSavedSearchCheck(
     query: savedSearch.query,
     companySlugs: savedSearch.companySlugs,
   };
-  const search = await executeSavedSearchQuery(savedSearch);
+  const fullSearch = await executeSavedSearchQuery(savedSearch);
   const previouslyMatchedJobIds = new Set(
     await savedSearchRunRepository.findPreviouslyMatchedJobIds(savedSearchId, criteria),
   );
 
-  const matches = search.results.map((result, index) => ({
+  const matches = fullSearch.results.map((result, index) => ({
     jobId: result.job.id,
     rank: index + 1,
     score: result.score,
@@ -239,7 +249,7 @@ async function runPersistentSavedSearchCheck(
   return {
     savedSearch,
     run: toSavedSearchRunResponse(run),
-    search,
+    search: toFirstPageSearchResponse(fullSearch),
     matches: matchResponses,
     newMatchJobIds: matchResponses
       .filter((match) => match.isNewMatch)
@@ -350,9 +360,9 @@ export const savedSearchService = {
 
   async runSavedSearch(id: string, userId: string): Promise<RunSavedSearchResponse> {
     const savedSearch = await getSavedSearchOrThrow(id, userId);
-    const search = await executeSavedSearchQuery(savedSearch);
+    const fullSearch = await executeSavedSearchQuery(savedSearch);
 
-    return { savedSearch, search };
+    return { savedSearch, search: toFirstPageSearchResponse(fullSearch) };
   },
 
   async runPersistentSavedSearchCheck(

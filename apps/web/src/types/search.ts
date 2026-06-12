@@ -41,7 +41,13 @@ export type SearchResultItem = {
 };
 
 export type SearchResponseMeta = {
+  /** Total filtered matches across all pages. */
   resultCount: number;
+  totalMatches: number;
+  returnedCount: number;
+  limit: number;
+  offset: number;
+  hasMore: boolean;
   searchedCompanySlugs?: string[];
   searchedCompanyCount?: number;
 };
