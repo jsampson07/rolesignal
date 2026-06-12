@@ -1,4 +1,9 @@
 import type { CompanySourceResponse } from "../../types/company-source.js";
+import {
+  formatSourceHealthStatusLabel,
+  sourceHealthClassName,
+  sourceHealthListBadgeClassName,
+} from "../../utils/sourceHealthDisplay.js";
 
 type CompanySourceListProps = {
   sources: CompanySourceResponse[];
@@ -59,14 +64,22 @@ export function CompanySourceList({
                   onClick={() => onSelect(source.id)}
                 >
                   <span className="admin-source-list__name">{sourceLabel(source)}</span>
-                  <span
-                    className={
-                      source.enabled
-                        ? "admin-source-list__badge admin-source-list__badge--enabled"
-                        : "admin-source-list__badge admin-source-list__badge--disabled"
-                    }
-                  >
-                    {source.enabled ? "Enabled" : "Disabled"}
+                  <span className="admin-source-list__badges">
+                    <span
+                      className={sourceHealthListBadgeClassName(source.healthStatus)}
+                      title={source.healthLabel}
+                    >
+                      {formatSourceHealthStatusLabel(source.healthStatus)}
+                    </span>
+                    <span
+                      className={
+                        source.enabled
+                          ? "admin-source-list__badge admin-source-list__badge--enabled"
+                          : "admin-source-list__badge admin-source-list__badge--disabled"
+                      }
+                    >
+                      {source.enabled ? "Enabled" : "Disabled"}
+                    </span>
                   </span>
                 </button>
               </li>

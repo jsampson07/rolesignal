@@ -60,6 +60,14 @@ function mockCompanySourceResponse(
     lastSuccessfulRunAt: now,
     createdAt: now,
     updatedAt: now,
+    healthStatus: "healthy",
+    healthLabel: "Healthy",
+    lastRunAt: now,
+    lastRunStatus: "success",
+    lastFailureAt: null,
+    lastFailureMessage: null,
+    isStale: false,
+    staleAfter: new Date(now.getTime() + 7_200_000),
     ...overrides,
   };
 }

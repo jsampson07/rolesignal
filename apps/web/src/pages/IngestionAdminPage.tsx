@@ -320,6 +320,9 @@ export function IngestionAdminPage() {
 
         if (shouldStopRunsPolling(fetchedRuns, target)) {
           stopPolling();
+          if (selectedCompanyId !== null) {
+            void loadSources(selectedCompanyId, { clearSelection: false });
+          }
         }
       } finally {
         runsLoadInFlightRef.current = false;
@@ -334,7 +337,7 @@ export function IngestionAdminPage() {
       isMounted = false;
       window.clearInterval(intervalId);
     };
-  }, [runsPollingTarget, loadRuns, selectedSourceId]);
+  }, [runsPollingTarget, loadRuns, selectedSourceId, selectedCompanyId, loadSources]);
 
   const selectedSource =
     sources.find((source) => source.id === selectedSourceId) ?? null;
