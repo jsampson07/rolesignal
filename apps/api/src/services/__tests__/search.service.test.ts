@@ -406,6 +406,38 @@ describe("searchService", () => {
       hasMore: false,
     });
   });
+
+  it("includes display-safe query intent metadata for meaningful queries", async () => {
+    vi.mocked(jobRepository.findOpenWithCompany).mockResolvedValue([]);
+
+    const response = await searchService.search("entry level software engineer");
+
+    expect(response.meta.queryIntent).toEqual({
+      roleFamily: { value: "software_engineering", label: "Software engineering" },
+      specialization: null,
+      seniority: [{ value: "entry", label: "Entry-level" }],
+      requestedSkills: [],
+      titlePhrase: "software engineer",
+      hasTitleSpecialization: false,
+    });
+  });
+
+  it("omits query intent metadata for low-signal nonsense queries", async () => {
+    vi.mocked(jobRepository.findOpenWithCompany).mockResolvedValue([
+      mockJobWithCompany({
+        id: "job-entry",
+        title: "New Grad Software Engineer",
+        companySlug: "lumina-software",
+        companyName: "Lumina Software",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+      }),
+    ]);
+
+    const response = await searchService.search("quantum physicist");
+
+    expect(response.meta.queryIntent).toBeUndefined();
+  });
 });
 
 describe("paginateSearchResponse", () => {
@@ -450,5 +482,6 @@ describe("paginateSearchResponse", () => {
       offset: 0,
       hasMore: true,
     });
+    expect(firstPage.meta.queryIntent).toEqual(fullSearch.meta.queryIntent);
   });
 });

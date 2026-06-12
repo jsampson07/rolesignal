@@ -90,6 +90,14 @@ describe("search API helpers", () => {
           limit: 1,
           offset: 0,
           hasMore: true,
+          queryIntent: {
+            roleFamily: { value: "software_engineering", label: "Software engineering" },
+            specialization: null,
+            seniority: [],
+            requestedSkills: [],
+            titlePhrase: "software engineer",
+            hasTitleSpecialization: false,
+          },
         },
       });
 
@@ -111,6 +119,14 @@ describe("search API helpers", () => {
           limit: 1,
           offset: 1,
           hasMore: true,
+          queryIntent: {
+            roleFamily: { value: "software_engineering", label: "Software engineering" },
+            specialization: null,
+            seniority: [],
+            requestedSkills: [],
+            titlePhrase: "software engineer",
+            hasTitleSpecialization: false,
+          },
         },
       });
 
@@ -119,6 +135,7 @@ describe("search API helpers", () => {
       expect(merged.results.map((result) => result.job.id)).toEqual(["job-1", "job-2"]);
       expect(merged.meta.returnedCount).toBe(2);
       expect(merged.meta.hasMore).toBe(true);
+      expect(merged.meta.queryIntent).toEqual(nextPage.meta.queryIntent);
     });
   });
 });
