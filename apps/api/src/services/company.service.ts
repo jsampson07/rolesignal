@@ -5,6 +5,10 @@ import {
   isValidSlug,
   normalizeSlugInput,
 } from "../lib/company-slug.js";
+import {
+  normalizeOptionalUrl,
+  resolveOptionalHttpUrl,
+} from "../lib/optional-company-url.js";
 import { companyRepository } from "../repositories/company.repository.js";
 import type { CompanyResponse, CreateCompanyInput } from "../types/company.types.js";
 import { CompanyError } from "./company.errors.js";
@@ -14,6 +18,7 @@ function toCompanyResponse(company: {
   name: string;
   slug: string;
   websiteUrl: string | null;
+  careersUrl: string | null;
   createdAt: Date;
   updatedAt: Date;
 }): CompanyResponse {
@@ -22,18 +27,14 @@ function toCompanyResponse(company: {
     name: company.name,
     slug: company.slug,
     websiteUrl: company.websiteUrl,
+    careersUrl: company.careersUrl,
     createdAt: company.createdAt,
     updatedAt: company.updatedAt,
   };
 }
 
 function resolveWebsiteUrl(websiteUrl: string | null | undefined): string | null {
-  if (websiteUrl === undefined || websiteUrl === null) {
-    return null;
-  }
-
-  const trimmed = websiteUrl.trim();
-  return trimmed.length > 0 ? trimmed : null;
+  return normalizeOptionalUrl(websiteUrl);
 }
 
 function resolveSlug(input: CreateCompanyInput): string {
@@ -72,6 +73,9 @@ export const companyService = {
 
     const slug = resolveSlug({ ...input, name });
     const websiteUrl = resolveWebsiteUrl(input.websiteUrl);
+    const careersUrl = resolveOptionalHttpUrl(input.careersUrl, "Careers URL", {
+      validate: true,
+    });
 
     const existing = await companyRepository.findBySlug(slug);
     if (existing !== null) {
@@ -82,7 +86,7 @@ export const companyService = {
     }
 
     try {
-      const created = await companyRepository.create({ name, slug, websiteUrl });
+      const created = await companyRepository.create({ name, slug, websiteUrl, careersUrl });
       return toCompanyResponse(created);
     } catch (error) {
       if (isUniqueConstraintError(error)) {

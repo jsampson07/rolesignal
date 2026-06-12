@@ -3,6 +3,7 @@ export type CompanyResponse = {
   name: string;
   slug: string;
   websiteUrl: string | null;
+  careersUrl: string | null;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -18,4 +19,5 @@ export type CreateCompanyInput = {
   name: string;
   slug?: string;
   websiteUrl?: string | null;
+  careersUrl?: string | null;
 };

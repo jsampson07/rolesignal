@@ -80,6 +80,7 @@ const companySource = {
     name: "Lumina Software",
     slug: "lumina-software",
     websiteUrl: null,
+    careersUrl: null,
     createdAt: now,
     updatedAt: now,
   },

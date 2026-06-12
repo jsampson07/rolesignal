@@ -19,6 +19,7 @@ function parseCreateCompanyBody(body: unknown): CreateCompanyInput | null {
     name?: unknown;
     slug?: unknown;
     websiteUrl?: unknown;
+    careersUrl?: unknown;
   };
 
   if (typeof record.name !== "string") {
@@ -49,6 +50,17 @@ function parseCreateCompanyBody(body: unknown): CreateCompanyInput | null {
     } else if (typeof record.websiteUrl === "string") {
       const websiteUrl = record.websiteUrl.trim();
       parsed.websiteUrl = websiteUrl.length > 0 ? websiteUrl : null;
+    } else {
+      return null;
+    }
+  }
+
+  if (record.careersUrl !== undefined) {
+    if (record.careersUrl === null) {
+      parsed.careersUrl = null;
+    } else if (typeof record.careersUrl === "string") {
+      const careersUrl = record.careersUrl.trim();
+      parsed.careersUrl = careersUrl.length > 0 ? careersUrl : null;
     } else {
       return null;
     }

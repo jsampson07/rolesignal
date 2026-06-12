@@ -19,6 +19,7 @@ const createdCompany = {
   name: "Acme Corp",
   slug: "acme-corp",
   websiteUrl: null,
+  careersUrl: null,
   createdAt: now,
   updatedAt: now,
 };
@@ -40,12 +41,14 @@ describe("companyService.createCompany", () => {
       name: "Acme Corp",
       slug: "acme-corp",
       websiteUrl: null,
+      careersUrl: null,
     });
     expect(result).toEqual({
       id: "company_new",
       name: "Acme Corp",
       slug: "acme-corp",
       websiteUrl: null,
+      careersUrl: null,
       createdAt: now,
       updatedAt: now,
     });
@@ -65,6 +68,7 @@ describe("companyService.createCompany", () => {
       name: "Acme Corp",
       slug: "acme-corp",
       websiteUrl: null,
+      careersUrl: null,
     });
   });
 
@@ -84,7 +88,58 @@ describe("companyService.createCompany", () => {
       name: "Acme Corp",
       slug: "acme-corp",
       websiteUrl: "https://acme.example",
+      careersUrl: null,
     });
+  });
+
+  it("stores a trimmed careers URL when provided", async () => {
+    vi.mocked(companyRepository.findBySlug).mockResolvedValue(null);
+    vi.mocked(companyRepository.create).mockResolvedValue({
+      ...createdCompany,
+      careersUrl: "https://acme.example/careers",
+    });
+
+    await companyService.createCompany({
+      name: "Acme Corp",
+      careersUrl: "  https://acme.example/careers  ",
+    });
+
+    expect(companyRepository.create).toHaveBeenCalledWith({
+      name: "Acme Corp",
+      slug: "acme-corp",
+      websiteUrl: null,
+      careersUrl: "https://acme.example/careers",
+    });
+  });
+
+  it("treats blank careers URL as null", async () => {
+    vi.mocked(companyRepository.findBySlug).mockResolvedValue(null);
+    vi.mocked(companyRepository.create).mockResolvedValue(createdCompany);
+
+    await companyService.createCompany({
+      name: "Acme Corp",
+      careersUrl: "   ",
+    });
+
+    expect(companyRepository.create).toHaveBeenCalledWith({
+      name: "Acme Corp",
+      slug: "acme-corp",
+      websiteUrl: null,
+      careersUrl: null,
+    });
+  });
+
+  it("rejects invalid careers URLs", async () => {
+    await expect(
+      companyService.createCompany({
+        name: "Acme Corp",
+        careersUrl: "not-a-url",
+      }),
+    ).rejects.toMatchObject({
+      code: "INVALID_INPUT",
+    });
+
+    expect(companyRepository.create).not.toHaveBeenCalled();
   });
 
   it("throws when the name is empty", async () => {

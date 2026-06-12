@@ -36,6 +36,7 @@ function mockCompanyResponse(overrides?: Partial<CompanyResponse>): CompanyRespo
     name: "Acme Corp",
     slug: "acme-corp",
     websiteUrl: null,
+    careersUrl: null,
     createdAt: now,
     updatedAt: now,
     ...overrides,
@@ -91,8 +92,38 @@ describe("POST /companies", () => {
     expect(companyService.createCompany).toHaveBeenCalledWith({ name: "Acme Corp" });
   });
 
+  it("forwards careersUrl to the service when provided", async () => {
+    const company = mockCompanyResponse({
+      careersUrl: "https://acme.example/careers",
+    });
+    vi.mocked(companyService.createCompany).mockResolvedValue(company);
+
+    const response = await adminRequest(app).post("/companies").send({
+      name: "Acme Corp",
+      careersUrl: "https://acme.example/careers",
+    });
+
+    expect(response.status).toBe(201);
+    expect(companyService.createCompany).toHaveBeenCalledWith({
+      name: "Acme Corp",
+      careersUrl: "https://acme.example/careers",
+    });
+  });
+
   it("returns 400 when the request body is invalid", async () => {
     const response = await adminRequest(app).post("/companies").send({ name: "   " });
+
+    expect(response.status).toBe(400);
+    expect(response.body).toEqual({
+      error: 'Request body must include a non-empty "name" string',
+    });
+    expect(companyService.createCompany).not.toHaveBeenCalled();
+  });
+
+  it("returns 400 when careersUrl has an invalid type", async () => {
+    const response = await adminRequest(app)
+      .post("/companies")
+      .send({ name: "Acme Corp", careersUrl: 123 });
 
     expect(response.status).toBe(400);
     expect(response.body).toEqual({
@@ -110,6 +141,21 @@ describe("POST /companies", () => {
 
     expect(response.status).toBe(400);
     expect(response.body).toEqual({ error: "Company name is required" });
+  });
+
+  it("returns 400 when the service rejects an invalid careers URL", async () => {
+    vi.mocked(companyService.createCompany).mockRejectedValue(
+      new CompanyError("INVALID_INPUT", "Careers URL must be a valid http:// or https:// URL"),
+    );
+
+    const response = await adminRequest(app)
+      .post("/companies")
+      .send({ name: "Acme Corp", careersUrl: "not-a-url" });
+
+    expect(response.status).toBe(400);
+    expect(response.body).toEqual({
+      error: "Careers URL must be a valid http:// or https:// URL",
+    });
   });
 
   it("returns 409 when the slug already exists", async () => {
