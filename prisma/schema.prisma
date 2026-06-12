@@ -17,34 +17,68 @@ model User {
 }
 
 model Company {
-  id         String          @id @default(cuid())
-  name       String
-  slug       String          @unique
-  websiteUrl String?
-  careersUrl String?
-  createdAt  DateTime        @default(now())
-  updatedAt  DateTime        @updatedAt
-  jobs       Job[]
-  sources    CompanySource[]
+  id                 String                    @id @default(cuid())
+  name               String
+  slug               String                    @unique
+  websiteUrl         String?
+  careersUrl         String?
+  createdAt          DateTime                  @default(now())
+  updatedAt          DateTime                  @updatedAt
+  jobs               Job[]
+  sources            CompanySource[]
+  discoveredSources  DiscoveredCompanySource[]
 }
 
 model CompanySource {
-  id                  String         @id @default(cuid())
+  id                  String                     @id @default(cuid())
   companyId           String
-  company             Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  company             Company                    @relation(fields: [companyId], references: [id], onDelete: Cascade)
   provider            String
   externalId          String
   displayName         String?
-  enabled             Boolean        @default(true)
+  enabled             Boolean                    @default(true)
   lastSuccessfulRunAt DateTime?
-  createdAt           DateTime       @default(now())
-  updatedAt           DateTime       @updatedAt
+  createdAt           DateTime                   @default(now())
+  updatedAt           DateTime                   @updatedAt
   jobs                Job[]
   ingestionRuns       IngestionRun[]
   rawJobPosts         RawJobPost[]
+  convertedFrom       DiscoveredCompanySource?   @relation("DiscoveredSourceConversion")
 
   @@unique([companyId, provider, externalId])
   @@index([companyId])
+}
+
+model DiscoveredCompanySource {
+  id                       String         @id @default(cuid())
+
+  companyId                String?
+  company                  Company?       @relation(fields: [companyId], references: [id], onDelete: SetNull)
+
+  companyName              String?
+  websiteUrl               String?
+  careersUrl               String?
+
+  provider                 String
+  externalId               String
+  sourceUrl                String
+
+  status                   String         @default("pending")
+  confidence               Float
+  evidence                 Json?
+
+  errorMessage             String?        @db.Text
+  convertedCompanySourceId String?        @unique
+  convertedCompanySource   CompanySource? @relation("DiscoveredSourceConversion", fields: [convertedCompanySourceId], references: [id], onDelete: SetNull)
+
+  createdAt                DateTime       @default(now())
+  updatedAt                DateTime       @updatedAt
+
+  @@index([companyId])
+  @@index([status])
+  @@index([status, createdAt])
+  @@index([provider, externalId])
+  @@index([companyId, provider, externalId])
 }
 
 model IngestionRun {
