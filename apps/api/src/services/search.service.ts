@@ -1,11 +1,14 @@
 import { toJobResponse } from "../mappers/job.mapper.js";
 import { jobRepository } from "../repositories/job.repository.js";
+import { buildSearchQueryIntentMeta } from "../search/buildSearchQueryIntentMeta.js";
 import { DEFAULT_SEARCH_LIMIT } from "../search/parseSearchPagination.js";
 import { buildQuerySearchText } from "../search/normalize.js";
+import { parseQueryIntent } from "../search/parseQueryIntent.js";
 import { filterRelevantResults } from "../search/relevance.js";
 import { scoreJob } from "../search/scoreJob.js";
 import type {
   SearchPaginationMode,
+  SearchQueryIntentMeta,
   SearchResponse,
   SearchResponseMeta,
   SearchResultItem,
@@ -45,6 +48,7 @@ function buildSearchResponseMeta(
   pagination: { limit: number; offset: number },
   returnedCount: number,
   companySlugs: string[] | undefined,
+  queryIntent?: SearchQueryIntentMeta,
 ): SearchResponseMeta {
   return {
     resultCount: totalMatches,
@@ -54,6 +58,7 @@ function buildSearchResponseMeta(
     offset: pagination.offset,
     hasMore: pagination.offset + returnedCount < totalMatches,
     ...buildCompanyMeta(companySlugs),
+    ...(queryIntent !== undefined ? { queryIntent } : {}),
   };
 }
 
@@ -75,6 +80,7 @@ export function paginateSearchResponse(
       pagination,
       pageResults.length,
       response.companySlugs,
+      response.meta.queryIntent,
     ),
   };
 }
@@ -89,6 +95,7 @@ export const searchService = {
   ): Promise<SearchResponse> {
     const trimmedQuery = query.trim();
     const normalizedQuery = buildQuerySearchText(trimmedQuery);
+    const queryIntent = buildSearchQueryIntentMeta(parseQueryIntent(normalizedQuery));
     const companySlugs = options?.companySlugs;
     const paginationMode = options?.pagination ?? {
       mode: "paginated" as const,
@@ -151,6 +158,7 @@ export const searchService = {
           { limit: totalMatches, offset: 0 },
           totalMatches,
           companySlugs,
+          queryIntent,
         ),
       };
     }
@@ -162,7 +170,13 @@ export const searchService = {
       query: trimmedQuery,
       ...(hasCompanyFilter ? { companySlugs } : {}),
       results: pageResults,
-      meta: buildSearchResponseMeta(totalMatches, { limit, offset }, pageResults.length, companySlugs),
+      meta: buildSearchResponseMeta(
+        totalMatches,
+        { limit, offset },
+        pageResults.length,
+        companySlugs,
+        queryIntent,
+      ),
     };
   },
 };

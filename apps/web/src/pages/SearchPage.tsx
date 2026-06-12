@@ -16,6 +16,7 @@ import { CompanySelector } from "../components/CompanySelector.js";
 import { JobDetailDrawer } from "../components/JobDetailDrawer.js";
 import { SavedSearchesPanel } from "../components/SavedSearchesPanel.js";
 import { SaveSearchForm } from "../components/SaveSearchForm.js";
+import { SearchQueryIntentPanel } from "../components/SearchQueryIntentPanel.js";
 import { SearchResultCard } from "../components/SearchResultCard.js";
 import { useAuth } from "../context/AuthContext.js";
 import { useSavedSearchAlerts } from "../context/SavedSearchAlertsContext.js";
@@ -39,6 +40,7 @@ import {
   buildSearchSummary,
   EXAMPLE_SEARCH_QUERIES,
 } from "../utils/searchDisplay.js";
+import { shouldShowSearchQueryIntent } from "../utils/searchIntentDisplay.js";
 
 type ResultsSummary = SearchResultsSummary | CheckedSearchResultsSummary;
 
@@ -729,6 +731,14 @@ export function SearchPage() {
         resultsSummary
           ? renderResultsSummary(resultsSummary)
           : null}
+
+        {!isLoading &&
+        !isCheckingSavedSearch &&
+        hasSearched &&
+        !errorMessage &&
+        shouldShowSearchQueryIntent(searchResponse?.meta.queryIntent) ? (
+          <SearchQueryIntentPanel queryIntent={searchResponse.meta.queryIntent} />
+        ) : null}
       </section>
 
       {!isLoading &&

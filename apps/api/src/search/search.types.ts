@@ -101,6 +101,20 @@ export type SearchResultItem = {
   penalties: string[];
 };
 
+export type SearchQueryIntentChip = {
+  value: string;
+  label: string;
+};
+
+export type SearchQueryIntentMeta = {
+  roleFamily: SearchQueryIntentChip | null;
+  specialization: SearchQueryIntentChip | null;
+  seniority: SearchQueryIntentChip[];
+  requestedSkills: SearchQueryIntentChip[];
+  titlePhrase: string | null;
+  hasTitleSpecialization: boolean;
+};
+
 export type SearchResponseMeta = {
   /** Total filtered matches across all pages. */
   resultCount: number;
@@ -111,6 +125,7 @@ export type SearchResponseMeta = {
   hasMore: boolean;
   searchedCompanySlugs?: string[];
   searchedCompanyCount?: number;
+  queryIntent?: SearchQueryIntentMeta;
 };
 
 export type SearchPaginationMode =
