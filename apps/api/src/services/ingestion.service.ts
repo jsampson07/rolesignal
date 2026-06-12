@@ -524,12 +524,20 @@ export const ingestionService = {
           closedAt: lastSeenAt,
         });
 
+      const finishedAt = new Date();
+
       await ingestionRunRepository.markIngestionRunSucceeded({
         id: run.id,
+        finishedAt,
         jobsFetched,
         jobsCreated,
         jobsUpdated,
         jobsClosed,
+      });
+
+      await companySourceRepository.updateLastSuccessfulRunAt({
+        id: source.id,
+        at: finishedAt,
       });
 
       return {

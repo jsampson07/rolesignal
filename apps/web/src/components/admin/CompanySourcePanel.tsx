@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useState } from "react";
 
 import type { CompanySourceResponse } from "../../types/company-source.js";
 import { formatDateTime } from "../../utils/formatDateTime.js";
+import { sourceHealthClassName } from "../../utils/sourceHealthDisplay.js";
 
 type CompanySourcePanelProps = {
   source: CompanySourceResponse | null;
@@ -49,6 +50,42 @@ export function CompanySourcePanel({
         <p className="admin-panel__message">Select a source to view metadata and actions.</p>
       ) : (
         <>
+          <div className="admin-source-health-block">
+            <h3 className="admin-source-health-block__heading">Health</h3>
+            <p className="admin-source-health-block__summary">
+              <span className={sourceHealthClassName(source.healthStatus)}>{source.healthLabel}</span>
+            </p>
+            <dl className="admin-meta">
+              <div>
+                <dt>Last successful run</dt>
+                <dd>{formatDateTime(source.lastSuccessfulRunAt)}</dd>
+              </div>
+              <div>
+                <dt>Latest run</dt>
+                <dd>
+                  {source.lastRunStatus ?? "—"}
+                  {source.lastRunAt ? ` · ${formatDateTime(source.lastRunAt)}` : ""}
+                </dd>
+              </div>
+              <div>
+                <dt>Stale after</dt>
+                <dd>
+                  {source.staleAfter ? formatDateTime(source.staleAfter) : "—"}
+                  {source.isStale ? " (stale)" : ""}
+                </dd>
+              </div>
+              {source.lastFailureAt ? (
+                <div>
+                  <dt>Last failure</dt>
+                  <dd>
+                    {formatDateTime(source.lastFailureAt)}
+                    {source.lastFailureMessage ? ` — ${source.lastFailureMessage}` : ""}
+                  </dd>
+                </div>
+              ) : null}
+            </dl>
+          </div>
+
           <dl className="admin-meta">
             <div>
               <dt>Provider</dt>
@@ -65,10 +102,6 @@ export function CompanySourcePanel({
             <div>
               <dt>Enabled</dt>
               <dd>{source.enabled ? "Yes" : "No"}</dd>
-            </div>
-            <div>
-              <dt>Last successful run</dt>
-              <dd>{formatDateTime(source.lastSuccessfulRunAt)}</dd>
             </div>
             <div>
               <dt>Created</dt>

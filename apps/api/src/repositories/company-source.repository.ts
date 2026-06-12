@@ -73,4 +73,11 @@ export const companySourceRepository = {
       data: params.data,
     });
   },
+
+  updateLastSuccessfulRunAt(params: { id: string; at: Date }) {
+    return prisma.companySource.update({
+      where: { id: params.id },
+      data: { lastSuccessfulRunAt: params.at },
+    });
+  },
 };

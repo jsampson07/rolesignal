@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../repositories/company.repository.js", () => ({
   companyRepository: {
@@ -14,8 +14,16 @@ vi.mock("../../repositories/company-source.repository.js", () => ({
   },
 }));
 
+vi.mock("../../repositories/ingestion-run.repository.js", () => ({
+  ingestionRunRepository: {
+    getLatestRunsByCompanySourceIds: vi.fn(),
+    getLatestFailedRunsByCompanySourceIds: vi.fn(),
+  },
+}));
+
 import { companyRepository } from "../../repositories/company.repository.js";
 import { companySourceRepository } from "../../repositories/company-source.repository.js";
+import { ingestionRunRepository } from "../../repositories/ingestion-run.repository.js";
 import { CompanySourceManagementError } from "../company-source-management.errors.js";
 import {
   companySourceManagementService,
@@ -34,6 +42,8 @@ const company = {
   updatedAt: new Date("2026-01-01T00:00:00.000Z"),
 };
 
+const fixedNow = new Date("2026-06-10T12:00:00.000Z");
+
 const sourceRecord = {
   id: sourceId,
   companyId,
@@ -41,10 +51,44 @@ const sourceRecord = {
   externalId: "stripe",
   displayName: "Stripe Greenhouse board",
   enabled: true,
-  lastSuccessfulRunAt: new Date("2026-05-01T00:00:00.000Z"),
+  lastSuccessfulRunAt: new Date("2026-06-10T11:00:00.000Z"),
   createdAt: new Date("2026-01-01T00:00:00.000Z"),
   updatedAt: new Date("2026-05-01T00:00:00.000Z"),
 };
+
+const healthySourceResponse = {
+  ...sourceRecord,
+  healthStatus: "healthy" as const,
+  healthLabel: "Healthy",
+  lastRunAt: new Date("2026-06-10T11:00:00.000Z"),
+  lastRunStatus: "success",
+  lastFailureAt: null,
+  lastFailureMessage: null,
+  isStale: false,
+  staleAfter: new Date("2026-06-10T13:00:00.000Z"),
+};
+
+function mockHealthyRunSnapshots(sourceIds: string[]): void {
+  const latestRuns = new Map(
+    sourceIds.map((id) => [
+      id,
+      {
+        companySourceId: id,
+        status: "success",
+        startedAt: new Date("2026-06-10T11:00:00.000Z"),
+        finishedAt: new Date("2026-06-10T11:00:00.000Z"),
+        errorMessage: null,
+      },
+    ]),
+  );
+
+  vi.mocked(ingestionRunRepository.getLatestRunsByCompanySourceIds).mockResolvedValue(
+    latestRuns,
+  );
+  vi.mocked(ingestionRunRepository.getLatestFailedRunsByCompanySourceIds).mockResolvedValue(
+    new Map(),
+  );
+}
 
 describe("parseUpdateCompanySourceBody", () => {
   it("accepts enabled and displayName updates", () => {
@@ -77,8 +121,16 @@ describe("parseUpdateCompanySourceBody", () => {
 
 describe("companySourceManagementService.listCompanySources", () => {
   beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(fixedNow);
     vi.mocked(companyRepository.findById).mockReset();
     vi.mocked(companySourceRepository.listCompanySourcesByCompanyId).mockReset();
+    vi.mocked(ingestionRunRepository.getLatestRunsByCompanySourceIds).mockReset();
+    vi.mocked(ingestionRunRepository.getLatestFailedRunsByCompanySourceIds).mockReset();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it("throws when the company does not exist", async () => {
@@ -98,10 +150,11 @@ describe("companySourceManagementService.listCompanySources", () => {
     vi.mocked(companySourceRepository.listCompanySourcesByCompanyId).mockResolvedValue([
       sourceRecord,
     ]);
+    mockHealthyRunSnapshots([sourceId]);
 
     const result = await companySourceManagementService.listCompanySources(companyId);
 
-    expect(result).toEqual([sourceRecord]);
+    expect(result).toEqual([healthySourceResponse]);
     expect(companySourceRepository.listCompanySourcesByCompanyId).toHaveBeenCalledWith(
       companyId,
     );
@@ -110,8 +163,16 @@ describe("companySourceManagementService.listCompanySources", () => {
 
 describe("companySourceManagementService.getCompanySource", () => {
   beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(fixedNow);
     vi.mocked(companyRepository.findById).mockReset();
     vi.mocked(companySourceRepository.getCompanySourceByIdAndCompanyId).mockReset();
+    vi.mocked(ingestionRunRepository.getLatestRunsByCompanySourceIds).mockReset();
+    vi.mocked(ingestionRunRepository.getLatestFailedRunsByCompanySourceIds).mockReset();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it("throws when the company does not exist", async () => {
@@ -140,10 +201,11 @@ describe("companySourceManagementService.getCompanySource", () => {
     vi.mocked(companySourceRepository.getCompanySourceByIdAndCompanyId).mockResolvedValue(
       sourceRecord,
     );
+    mockHealthyRunSnapshots([sourceId]);
 
     const result = await companySourceManagementService.getCompanySource(companyId, sourceId);
 
-    expect(result).toEqual(sourceRecord);
+    expect(result).toEqual(healthySourceResponse);
     expect(companySourceRepository.getCompanySourceByIdAndCompanyId).toHaveBeenCalledWith({
       id: sourceId,
       companyId,
@@ -153,9 +215,17 @@ describe("companySourceManagementService.getCompanySource", () => {
 
 describe("companySourceManagementService.updateCompanySource", () => {
   beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(fixedNow);
     vi.mocked(companyRepository.findById).mockReset();
     vi.mocked(companySourceRepository.getCompanySourceByIdAndCompanyId).mockReset();
     vi.mocked(companySourceRepository.updateCompanySource).mockReset();
+    vi.mocked(ingestionRunRepository.getLatestRunsByCompanySourceIds).mockReset();
+    vi.mocked(ingestionRunRepository.getLatestFailedRunsByCompanySourceIds).mockReset();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it("throws when the source is not found for the company", async () => {
@@ -186,13 +256,22 @@ describe("companySourceManagementService.updateCompanySource", () => {
       sourceRecord,
     );
     vi.mocked(companySourceRepository.updateCompanySource).mockResolvedValue(updated);
+    mockHealthyRunSnapshots([sourceId]);
 
     const result = await companySourceManagementService.updateCompanySource(companyId, sourceId, {
       enabled: false,
       displayName: "Stripe board",
     });
 
-    expect(result).toEqual(updated);
+    expect(result).toEqual({
+      ...healthySourceResponse,
+      enabled: false,
+      displayName: "Stripe board",
+      updatedAt: updated.updatedAt,
+      healthStatus: "disabled",
+      healthLabel: "Disabled",
+      isStale: false,
+    });
     expect(companySourceRepository.updateCompanySource).toHaveBeenCalledWith({
       id: sourceId,
       companyId,

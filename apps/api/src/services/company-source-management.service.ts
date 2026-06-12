@@ -1,7 +1,13 @@
 import { companyRepository } from "../repositories/company.repository.js";
 import { companySourceRepository } from "../repositories/company-source.repository.js";
+import { ingestionRunRepository } from "../repositories/ingestion-run.repository.js";
 import type { CompanySourceResponse } from "../types/company-source.types.js";
+import type { SourceHealthSummary } from "../types/source-health.types.js";
 import { CompanySourceManagementError } from "./company-source-management.errors.js";
+import {
+  deriveSourceHealthForSource,
+  resolveStaleThresholdMs,
+} from "./source-health.service.js";
 
 const DISPLAY_NAME_MAX_LENGTH = 256;
 
@@ -10,7 +16,7 @@ export type UpdateCompanySourceInput = {
   displayName?: string | null;
 };
 
-function toCompanySourceResponse(source: {
+type CompanySourceRecord = {
   id: string;
   companyId: string;
   provider: string;
@@ -20,7 +26,12 @@ function toCompanySourceResponse(source: {
   lastSuccessfulRunAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
-}): CompanySourceResponse {
+};
+
+function toCompanySourceResponse(
+  source: CompanySourceRecord,
+  health: SourceHealthSummary,
+): CompanySourceResponse {
   return {
     id: source.id,
     companyId: source.companyId,
@@ -31,7 +42,48 @@ function toCompanySourceResponse(source: {
     lastSuccessfulRunAt: source.lastSuccessfulRunAt,
     createdAt: source.createdAt,
     updatedAt: source.updatedAt,
+    healthStatus: health.healthStatus,
+    healthLabel: health.healthLabel,
+    lastRunAt: health.lastRunAt,
+    lastRunStatus: health.lastRunStatus,
+    lastFailureAt: health.lastFailureAt,
+    lastFailureMessage: health.lastFailureMessage,
+    isStale: health.isStale,
+    staleAfter: health.staleAfter,
   };
+}
+
+async function buildCompanySourceResponses(
+  sources: CompanySourceRecord[],
+): Promise<CompanySourceResponse[]> {
+  if (sources.length === 0) {
+    return [];
+  }
+
+  const sourceIds = sources.map((source) => source.id);
+  const staleThresholdMs = resolveStaleThresholdMs();
+  const now = new Date();
+
+  const [latestRuns, latestFailedRuns] = await Promise.all([
+    ingestionRunRepository.getLatestRunsByCompanySourceIds(sourceIds),
+    ingestionRunRepository.getLatestFailedRunsByCompanySourceIds(sourceIds),
+  ]);
+
+  return sources.map((source) => {
+    const latestRun = latestRuns.get(source.id) ?? null;
+    const latestFailedRun = latestFailedRuns.get(source.id) ?? null;
+
+    const health = deriveSourceHealthForSource(
+      {
+        enabled: source.enabled,
+        lastSuccessfulRunAt: source.lastSuccessfulRunAt,
+      },
+      { latestRun, latestFailedRun },
+      { now, staleThresholdMs },
+    );
+
+    return toCompanySourceResponse(source, health);
+  });
 }
 
 async function assertCompanyExists(companyId: string): Promise<void> {
@@ -60,7 +112,8 @@ async function getScopedCompanySource(
     );
   }
 
-  return toCompanySourceResponse(source);
+  const [response] = await buildCompanySourceResponses([source]);
+  return response!;
 }
 
 export function parseUpdateCompanySourceBody(
@@ -117,7 +170,7 @@ export const companySourceManagementService = {
     await assertCompanyExists(companyId);
 
     const sources = await companySourceRepository.listCompanySourcesByCompanyId(companyId);
-    return sources.map(toCompanySourceResponse);
+    return buildCompanySourceResponses(sources);
   },
 
   async getCompanySource(
@@ -150,6 +203,7 @@ export const companySourceManagementService = {
       data,
     });
 
-    return toCompanySourceResponse(updated);
+    const [response] = await buildCompanySourceResponses([updated]);
+    return response!;
   },
 };

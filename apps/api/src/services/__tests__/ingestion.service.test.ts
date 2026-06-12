@@ -29,6 +29,7 @@ vi.mock("../../connectors/registry.js", () => ({
 vi.mock("../../repositories/company-source.repository.js", () => ({
   companySourceRepository: {
     getCompanySourceById: vi.fn(),
+    updateLastSuccessfulRunAt: vi.fn(),
   },
 }));
 
@@ -117,6 +118,7 @@ function mockConnector(overrides?: Partial<AtsConnector>): AtsConnector {
 describe("ingestionService", () => {
   beforeEach(() => {
     vi.mocked(companySourceRepository.getCompanySourceById).mockReset();
+    vi.mocked(companySourceRepository.updateLastSuccessfulRunAt).mockReset();
     vi.mocked(getConnector).mockReset();
     vi.mocked(ingestionRunRepository.getIngestionRunById).mockReset();
     vi.mocked(ingestionRunRepository.createIngestionRun).mockReset();
@@ -161,6 +163,10 @@ describe("ingestionService", () => {
     vi.mocked(rawJobPostRepository.createRawJobPosts).mockResolvedValue({ count: 1 });
     vi.mocked(jobIngestionRepository.findJobByExternalIdentity).mockResolvedValue(null);
     vi.mocked(jobIngestionRepository.recordMissingJobsNotInSuccessfulFetch).mockResolvedValue(0);
+    vi.mocked(companySourceRepository.updateLastSuccessfulRunAt).mockResolvedValue({
+      ...companySource,
+      lastSuccessfulRunAt: now,
+    });
     vi.mocked(jobIngestionRepository.upsertIngestedJob).mockResolvedValue({
       id: "job_1",
       companyId: companySource.companyId,
@@ -235,10 +241,15 @@ describe("ingestionService", () => {
     });
     expect(ingestionRunRepository.markIngestionRunSucceeded).toHaveBeenCalledWith({
       id: "run_1",
+      finishedAt: expect.any(Date),
       jobsFetched: 1,
       jobsCreated: 1,
       jobsUpdated: 0,
       jobsClosed: 0,
+    });
+    expect(companySourceRepository.updateLastSuccessfulRunAt).toHaveBeenCalledWith({
+      id: companySource.id,
+      at: expect.any(Date),
     });
     expect(result).toEqual({
       ingestionRunId: "run_1",

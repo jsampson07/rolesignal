@@ -1,3 +1,11 @@
+export type SourceHealthStatus =
+  | "disabled"
+  | "never_run"
+  | "running"
+  | "failing"
+  | "stale"
+  | "healthy";
+
 export type CompanySourceResponse = {
   id: string;
   companyId: string;
@@ -8,6 +16,14 @@ export type CompanySourceResponse = {
   lastSuccessfulRunAt: string | null;
   createdAt: string;
   updatedAt: string;
+  healthStatus: SourceHealthStatus;
+  healthLabel: string;
+  lastRunAt: string | null;
+  lastRunStatus: string | null;
+  lastFailureAt: string | null;
+  lastFailureMessage: string | null;
+  isStale: boolean;
+  staleAfter: string | null;
 };
 
 export type CompanySourcesResponse = {
