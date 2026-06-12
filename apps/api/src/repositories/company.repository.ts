@@ -19,12 +19,18 @@ export const companyRepository = {
     });
   },
 
-  create(data: { name: string; slug: string; websiteUrl?: string | null }) {
+  create(data: {
+    name: string;
+    slug: string;
+    websiteUrl?: string | null;
+    careersUrl?: string | null;
+  }) {
     return prisma.company.create({
       data: {
         name: data.name,
         slug: data.slug,
         websiteUrl: data.websiteUrl ?? null,
+        careersUrl: data.careersUrl ?? null,
       },
     });
   },

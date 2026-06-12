@@ -4,6 +4,7 @@ export type CompanyCreateFormValues = {
   name: string;
   slug?: string;
   websiteUrl?: string | null;
+  careersUrl?: string | null;
 };
 
 type CompanyCreateFormProps = {
@@ -24,11 +25,13 @@ export function CompanyCreateForm({
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
   const [websiteUrl, setWebsiteUrl] = useState("");
+  const [careersUrl, setCareersUrl] = useState("");
 
   useEffect(() => {
     setName("");
     setSlug("");
     setWebsiteUrl("");
+    setCareersUrl("");
   }, [formResetKey]);
 
   const trimmedName = name.trim();
@@ -50,6 +53,11 @@ export function CompanyCreateForm({
     const trimmedWebsiteUrl = websiteUrl.trim();
     if (trimmedWebsiteUrl.length > 0) {
       values.websiteUrl = trimmedWebsiteUrl;
+    }
+
+    const trimmedCareersUrl = careersUrl.trim();
+    if (trimmedCareersUrl.length > 0) {
+      values.careersUrl = trimmedCareersUrl;
     }
 
     onCreate(values);
@@ -101,6 +109,22 @@ export function CompanyCreateForm({
             placeholder="https://acme.example"
           />
         </label>
+
+        <label className="admin-field" htmlFor="company-careers-url">
+          <span className="admin-field__label">Careers URL (optional)</span>
+          <input
+            id="company-careers-url"
+            className="admin-field__input"
+            type="text"
+            value={careersUrl}
+            disabled={isCreating}
+            onChange={(event) => setCareersUrl(event.target.value)}
+            placeholder="https://acme.example/careers"
+          />
+        </label>
+        <p className="admin-panel__hint">
+          Company careers page for future ATS source discovery.
+        </p>
 
         <button className="admin-button" type="submit" disabled={isSubmitDisabled}>
           {isCreating ? "Creating…" : "Create company"}

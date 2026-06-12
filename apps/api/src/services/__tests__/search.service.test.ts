@@ -51,6 +51,7 @@ function mockJobWithCompany(overrides: {
       name: overrides.companyName,
       slug: overrides.companySlug,
       websiteUrl: null,
+      careersUrl: null,
       createdAt: now,
       updatedAt: now,
     },

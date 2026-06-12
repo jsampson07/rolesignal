@@ -83,6 +83,7 @@ export type CompanyResponse = {
   name: string;
   slug: string;
   websiteUrl: string | null;
+  careersUrl: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -95,6 +96,7 @@ export type CreateCompanyRequest = {
   name: string;
   slug?: string;
   websiteUrl?: string | null;
+  careersUrl?: string | null;
 };
 
 export type CreateCompanyResponse = {
