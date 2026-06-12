@@ -1,6 +1,10 @@
 import { Router } from "express";
 
 import { parseCompanySlugs } from "../search/parseCompanySlugs.js";
+import {
+  parseSearchPagination,
+  SearchPaginationParseError,
+} from "../search/parseSearchPagination.js";
 import { searchService } from "../services/search.service.js";
 
 const searchRouter = Router();
@@ -21,8 +25,28 @@ searchRouter.get("/search", async (req, res) => {
     companySlugs = parsed.length > 0 ? parsed : undefined;
   }
 
+  let pagination;
   try {
-    const results = await searchService.search(queryParam, { companySlugs });
+    const parsedPagination = parseSearchPagination({
+      limit: req.query.limit,
+      offset: req.query.offset,
+    });
+    pagination = {
+      mode: "paginated" as const,
+      limit: parsedPagination.limit,
+      offset: parsedPagination.offset,
+    };
+  } catch (error) {
+    if (error instanceof SearchPaginationParseError) {
+      res.status(400).json({ error: error.message });
+      return;
+    }
+
+    throw error;
+  }
+
+  try {
+    const results = await searchService.search(queryParam, { companySlugs, pagination });
     res.status(200).json(results);
   } catch (error) {
     console.error("GET /search failed:", error);

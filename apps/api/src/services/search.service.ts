@@ -1,9 +1,15 @@
 import { toJobResponse } from "../mappers/job.mapper.js";
 import { jobRepository } from "../repositories/job.repository.js";
+import { DEFAULT_SEARCH_LIMIT } from "../search/parseSearchPagination.js";
 import { buildQuerySearchText } from "../search/normalize.js";
 import { filterRelevantResults } from "../search/relevance.js";
 import { scoreJob } from "../search/scoreJob.js";
-import type { SearchResponse } from "../search/search.types.js";
+import type {
+  SearchPaginationMode,
+  SearchResponse,
+  SearchResponseMeta,
+  SearchResultItem,
+} from "../search/search.types.js";
 
 type JobWithCompany = Parameters<typeof toJobResponse>[0];
 
@@ -20,16 +26,80 @@ function fullTitleMatchRank(matchedSignals: readonly string[]): number {
   return 0;
 }
 
+function buildCompanyMeta(companySlugs: string[] | undefined): Pick<
+  SearchResponseMeta,
+  "searchedCompanySlugs" | "searchedCompanyCount"
+> {
+  if (companySlugs === undefined || companySlugs.length === 0) {
+    return {};
+  }
+
+  return {
+    searchedCompanySlugs: companySlugs,
+    searchedCompanyCount: companySlugs.length,
+  };
+}
+
+function buildSearchResponseMeta(
+  totalMatches: number,
+  pagination: { limit: number; offset: number },
+  returnedCount: number,
+  companySlugs: string[] | undefined,
+): SearchResponseMeta {
+  return {
+    resultCount: totalMatches,
+    totalMatches,
+    returnedCount,
+    limit: pagination.limit,
+    offset: pagination.offset,
+    hasMore: pagination.offset + returnedCount < totalMatches,
+    ...buildCompanyMeta(companySlugs),
+  };
+}
+
+export function paginateSearchResponse(
+  response: SearchResponse,
+  pagination: { limit: number; offset: number },
+): SearchResponse {
+  const totalMatches = response.meta.totalMatches;
+  const pageResults = response.results.slice(
+    pagination.offset,
+    pagination.offset + pagination.limit,
+  );
+
+  return {
+    ...response,
+    results: pageResults,
+    meta: buildSearchResponseMeta(
+      totalMatches,
+      pagination,
+      pageResults.length,
+      response.companySlugs,
+    ),
+  };
+}
+
 export const searchService = {
-  async search(query: string, options?: { companySlugs?: string[] }): Promise<SearchResponse> {
+  async search(
+    query: string,
+    options?: {
+      companySlugs?: string[];
+      pagination?: SearchPaginationMode;
+    },
+  ): Promise<SearchResponse> {
     const trimmedQuery = query.trim();
     const normalizedQuery = buildQuerySearchText(trimmedQuery);
     const companySlugs = options?.companySlugs;
+    const paginationMode = options?.pagination ?? {
+      mode: "paginated" as const,
+      limit: DEFAULT_SEARCH_LIMIT,
+      offset: 0,
+    };
     const jobs: JobWithCompany[] = await jobRepository.findOpenWithCompany(
       companySlugs && companySlugs.length > 0 ? { companySlugs } : undefined,
     );
 
-    const results = filterRelevantResults(
+    const rankedResults: SearchResultItem[] = filterRelevantResults(
       jobs
         .map((job) => {
           const scoring = scoreJob(normalizedQuery, {
@@ -68,21 +138,31 @@ export const searchService = {
         }),
     );
 
+    const totalMatches = rankedResults.length;
     const hasCompanyFilter = Boolean(companySlugs && companySlugs.length > 0);
+
+    if (paginationMode.mode === "all") {
+      return {
+        query: trimmedQuery,
+        ...(hasCompanyFilter ? { companySlugs } : {}),
+        results: rankedResults,
+        meta: buildSearchResponseMeta(
+          totalMatches,
+          { limit: totalMatches, offset: 0 },
+          totalMatches,
+          companySlugs,
+        ),
+      };
+    }
+
+    const { limit, offset } = paginationMode;
+    const pageResults = rankedResults.slice(offset, offset + limit);
 
     return {
       query: trimmedQuery,
       ...(hasCompanyFilter ? { companySlugs } : {}),
-      results,
-      meta: {
-        resultCount: results.length,
-        ...(hasCompanyFilter
-          ? {
-              searchedCompanySlugs: companySlugs,
-              searchedCompanyCount: companySlugs!.length,
-            }
-          : {}),
-      },
+      results: pageResults,
+      meta: buildSearchResponseMeta(totalMatches, { limit, offset }, pageResults.length, companySlugs),
     };
   },
 };

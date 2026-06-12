@@ -55,16 +55,28 @@ function mockSavedSearchResponse(
   };
 }
 
+function mockSearchMeta(
+  overrides?: Partial<SearchResponse["meta"]>,
+): SearchResponse["meta"] {
+  return {
+    resultCount: 0,
+    totalMatches: 0,
+    returnedCount: 0,
+    limit: 25,
+    offset: 0,
+    hasMore: false,
+    searchedCompanySlugs: ["lumina-software", "harbor-analytics"],
+    searchedCompanyCount: 2,
+    ...overrides,
+  };
+}
+
 function mockSearchResponse(overrides?: Partial<SearchResponse>): SearchResponse {
   return {
     query: "entry level software engineer",
     companySlugs: ["lumina-software", "harbor-analytics"],
     results: [],
-    meta: {
-      resultCount: 0,
-      searchedCompanySlugs: ["lumina-software", "harbor-analytics"],
-      searchedCompanyCount: 2,
-    },
+    meta: mockSearchMeta(),
     ...overrides,
   };
 }
@@ -535,11 +547,12 @@ describe("POST /saved-searches/:id/runs", () => {
           penalties: [],
         },
       ],
-      meta: {
+      meta: mockSearchMeta({
         resultCount: 1,
-        searchedCompanySlugs: ["lumina-software", "harbor-analytics"],
-        searchedCompanyCount: 2,
-      },
+        totalMatches: 1,
+        returnedCount: 1,
+        hasMore: false,
+      }),
     });
     const runStartedAt = new Date("2026-06-08T12:00:00.000Z");
     const runFinishedAt = new Date("2026-06-08T12:00:01.000Z");
