@@ -17,4 +17,8 @@ export type UpdateDiscoveredCompanySourceInput = {
   status?: DiscoveredCompanySourceStatus;
   errorMessage?: string | null;
   convertedCompanySourceId?: string | null;
+  confidence?: number;
+  evidence?: unknown;
+  sourceUrl?: string;
+  careersUrl?: string | null;
 };

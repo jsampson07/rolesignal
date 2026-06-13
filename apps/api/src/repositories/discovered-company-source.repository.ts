@@ -1,3 +1,5 @@
+import { Prisma } from "@prisma/client";
+
 import { prisma } from "../db/prisma.js";
 import type {
   CreateDiscoveredCompanySourceInput,
@@ -49,6 +51,21 @@ export const discoveredCompanySourceRepository = {
     });
   },
 
+  findByCompanyProviderExternalId(params: {
+    companyId: string;
+    provider: string;
+    externalId: string;
+  }) {
+    return prisma.discoveredCompanySource.findFirst({
+      where: {
+        companyId: params.companyId,
+        provider: params.provider,
+        externalId: params.externalId,
+      },
+      orderBy: { createdAt: "desc" },
+    });
+  },
+
   findByProviderExternalId(params: {
     provider: string;
     externalId: string;
@@ -65,9 +82,41 @@ export const discoveredCompanySourceRepository = {
   },
 
   updateDiscoveredCompanySource(id: string, data: UpdateDiscoveredCompanySourceInput) {
+    const updateData: {
+      status?: string;
+      errorMessage?: string | null;
+      convertedCompanySourceId?: string | null;
+      confidence?: number;
+      evidence?: unknown;
+      sourceUrl?: string;
+      careersUrl?: string | null;
+    } = {};
+
+    if (data.status !== undefined) {
+      updateData.status = data.status;
+    }
+    if (data.errorMessage !== undefined) {
+      updateData.errorMessage = data.errorMessage;
+    }
+    if (data.convertedCompanySourceId !== undefined) {
+      updateData.convertedCompanySourceId = data.convertedCompanySourceId;
+    }
+    if (data.confidence !== undefined) {
+      updateData.confidence = data.confidence;
+    }
+    if (data.evidence !== undefined) {
+      updateData.evidence = data.evidence;
+    }
+    if (data.sourceUrl !== undefined) {
+      updateData.sourceUrl = data.sourceUrl;
+    }
+    if (data.careersUrl !== undefined) {
+      updateData.careersUrl = data.careersUrl;
+    }
+
     return prisma.discoveredCompanySource.update({
       where: { id },
-      data,
+      data: updateData as Prisma.DiscoveredCompanySourceUncheckedUpdateInput,
     });
   },
 };
