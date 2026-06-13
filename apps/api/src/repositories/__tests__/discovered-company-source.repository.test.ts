@@ -52,6 +52,31 @@ describe("discoveredCompanySourceRepository.createDiscoveredCompanySource", () =
   });
 });
 
+describe("discoveredCompanySourceRepository.findByCompanyProviderExternalId", () => {
+  beforeEach(() => {
+    vi.mocked(prisma.discoveredCompanySource.findFirst).mockReset();
+  });
+
+  it("queries by companyId, provider, and externalId", async () => {
+    vi.mocked(prisma.discoveredCompanySource.findFirst).mockResolvedValue(null);
+
+    await discoveredCompanySourceRepository.findByCompanyProviderExternalId({
+      companyId: "company_1",
+      provider: "greenhouse",
+      externalId: "acme",
+    });
+
+    expect(prisma.discoveredCompanySource.findFirst).toHaveBeenCalledWith({
+      where: {
+        companyId: "company_1",
+        provider: "greenhouse",
+        externalId: "acme",
+      },
+      orderBy: { createdAt: "desc" },
+    });
+  });
+});
+
 describe("discoveredCompanySourceRepository.findByProviderExternalId", () => {
   beforeEach(() => {
     vi.mocked(prisma.discoveredCompanySource.findFirst).mockReset();
@@ -154,13 +179,17 @@ describe("discoveredCompanySourceRepository.updateDiscoveredCompanySource", () =
     vi.mocked(prisma.discoveredCompanySource.update).mockReset();
   });
 
-  it("updates status, errorMessage, and convertedCompanySourceId", async () => {
+  it("updates status, errorMessage, convertedCompanySourceId, and pending refresh fields", async () => {
     vi.mocked(prisma.discoveredCompanySource.update).mockResolvedValue({} as never);
 
     await discoveredCompanySourceRepository.updateDiscoveredCompanySource("disc_1", {
       status: "converted",
       convertedCompanySourceId: "src_1",
       errorMessage: null,
+      confidence: 0.95,
+      evidence: { matchedUrls: ["https://boards.greenhouse.io/acme"] },
+      sourceUrl: "https://boards.greenhouse.io/acme",
+      careersUrl: "https://acme.example/careers",
     });
 
     expect(prisma.discoveredCompanySource.update).toHaveBeenCalledWith({
@@ -169,6 +198,10 @@ describe("discoveredCompanySourceRepository.updateDiscoveredCompanySource", () =
         status: "converted",
         convertedCompanySourceId: "src_1",
         errorMessage: null,
+        confidence: 0.95,
+        evidence: { matchedUrls: ["https://boards.greenhouse.io/acme"] },
+        sourceUrl: "https://boards.greenhouse.io/acme",
+        careersUrl: "https://acme.example/careers",
       },
     });
   });

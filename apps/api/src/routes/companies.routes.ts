@@ -5,10 +5,12 @@ import { companyService } from "../services/company.service.js";
 import { CompanyError } from "../services/company.errors.js";
 import type { CreateCompanyInput } from "../types/company.types.js";
 import { companySourcesRouter } from "./company-sources.routes.js";
+import { sourceDiscoveriesRouter } from "./source-discoveries.routes.js";
 
 const companiesRouter = Router();
 
 companiesRouter.use("/:companyId/sources", companySourcesRouter);
+companiesRouter.use("/:companyId/source-discoveries", sourceDiscoveriesRouter);
 
 function parseCreateCompanyBody(body: unknown): CreateCompanyInput | null {
   if (body === null || typeof body !== "object") {
