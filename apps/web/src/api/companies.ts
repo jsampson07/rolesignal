@@ -4,6 +4,10 @@ import type {
   CreateCompanyRequest,
   CreateCompanyResponse,
 } from "../types/search.js";
+import type {
+  BulkImportCompaniesRequest,
+  BulkImportCompaniesResponse,
+} from "../types/company-bulk-import.js";
 
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL ?? "";
 
@@ -70,4 +74,32 @@ export async function createCompany(
   }
 
   return (await response.json()) as CreateCompanyResponse;
+}
+
+export async function bulkImportCompanies(
+  body: BulkImportCompaniesRequest,
+): Promise<BulkImportCompaniesResponse> {
+  const url = `${apiBaseUrl}/companies/bulk-import`;
+  let response: Response;
+
+  try {
+    response = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify(body),
+    });
+  } catch {
+    throw new CompaniesRequestError("Could not reach the API. Is the backend running?");
+  }
+
+  if (!response.ok) {
+    const message = await readErrorMessage(
+      response,
+      `Failed to bulk import companies (${response.status}).`,
+    );
+    throw new CompaniesRequestError(message);
+  }
+
+  return (await response.json()) as BulkImportCompaniesResponse;
 }

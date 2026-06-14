@@ -8,6 +8,7 @@ import {
 } from "../api/company-sources.js";
 import {
   CompaniesRequestError,
+  bulkImportCompanies,
   createCompany,
   fetchCompanies,
 } from "../api/companies.js";
@@ -27,6 +28,7 @@ import {
   CompanyCreateForm,
   type CompanyCreateFormValues,
 } from "../components/admin/CompanyCreateForm.js";
+import { CompanyBulkImportPanel } from "../components/admin/CompanyBulkImportPanel.js";
 import { CompanyPicker } from "../components/admin/CompanyPicker.js";
 import { CompanySourceList } from "../components/admin/CompanySourceList.js";
 import { CompanySourcePanel } from "../components/admin/CompanySourcePanel.js";
@@ -34,6 +36,10 @@ import { CompanySourceRegisterForm } from "../components/admin/CompanySourceRegi
 import { IngestionRunDetailDrawer } from "../components/admin/IngestionRunDetailDrawer.js";
 import { IngestionRunsTable } from "../components/admin/IngestionRunsTable.js";
 import { SourceDiscoveryReviewPanel } from "../components/admin/SourceDiscoveryReviewPanel.js";
+import type {
+  BulkImportCompaniesResponse,
+  BulkImportCompanyRow,
+} from "../types/company-bulk-import.js";
 import type {
   CompanySourceResponse,
   RegisterCompanySourceResponse,
@@ -127,6 +133,14 @@ export function IngestionAdminPage() {
     string | null
   >(null);
   const [companyFormResetKey, setCompanyFormResetKey] = useState(0);
+
+  const [isBulkImporting, setIsBulkImporting] = useState(false);
+  const [bulkImportRequestErrorMessage, setBulkImportRequestErrorMessage] = useState<
+    string | null
+  >(null);
+  const [bulkImportResult, setBulkImportResult] = useState<BulkImportCompaniesResponse | null>(
+    null,
+  );
 
   const [discoveries, setDiscoveries] = useState<DiscoveredCompanySourceResponse[]>([]);
   const [isLoadingDiscoveries, setIsLoadingDiscoveries] = useState(false);
@@ -480,6 +494,33 @@ export function IngestionAdminPage() {
     }
   };
 
+  const handleBulkImport = async (rows: BulkImportCompanyRow[]) => {
+    setIsBulkImporting(true);
+    setBulkImportRequestErrorMessage(null);
+    setBulkImportResult(null);
+
+    try {
+      const result = await bulkImportCompanies({ rows });
+      setBulkImportResult(result);
+
+      if (result.summary.created + result.summary.reused > 0) {
+        await loadCompanies();
+      }
+    } catch (error) {
+      if (error instanceof CompaniesRequestError) {
+        setBulkImportRequestErrorMessage(error.message);
+      } else {
+        setBulkImportRequestErrorMessage("Something went wrong while bulk importing companies.");
+      }
+    } finally {
+      setIsBulkImporting(false);
+    }
+  };
+
+  const handleDismissBulkImportResult = () => {
+    setBulkImportResult(null);
+  };
+
   const handleSourceSelect = (sourceId: string) => {
     setSelectedSourceId(sourceId);
     setUpdateErrorMessage(null);
@@ -705,6 +746,14 @@ export function IngestionAdminPage() {
             successMessage={createCompanySuccessMessage}
             formResetKey={companyFormResetKey}
             onCreate={(values) => void handleCreateCompany(values)}
+          />
+
+          <CompanyBulkImportPanel
+            isImporting={isBulkImporting}
+            requestErrorMessage={bulkImportRequestErrorMessage}
+            result={bulkImportResult}
+            onImport={(rows) => void handleBulkImport(rows)}
+            onDismissResult={handleDismissBulkImportResult}
           />
 
           <CompanyPicker

@@ -1782,6 +1782,7 @@ a:focus-visible {
 .admin-layout__stack {
   display: grid;
   gap: 1rem;
+  min-width: 0;
 }
 
 .admin-panel {
@@ -1790,6 +1791,7 @@ a:focus-visible {
   border-radius: var(--rs-radius-lg);
   background: var(--rs-surface);
   box-shadow: var(--rs-shadow-sm);
+  min-width: 0;
 }
 
 .admin-panel--wide {
@@ -1838,6 +1840,7 @@ a:focus-visible {
 .admin-field {
   display: grid;
   gap: 0.375rem;
+  min-width: 0;
 }
 
 .admin-field__label {
@@ -1847,7 +1850,8 @@ a:focus-visible {
 }
 
 .admin-field__select,
-.admin-field__input {
+.admin-field__input,
+.admin-field__textarea {
   width: 100%;
   padding: 0.625rem 0.75rem;
   border: 1px solid var(--rs-border);
@@ -1857,11 +1861,57 @@ a:focus-visible {
   font: inherit;
 }
 
+.admin-field__textarea {
+  min-height: 10rem;
+  resize: vertical;
+  line-height: 1.4;
+}
+
 .admin-field__select:focus,
-.admin-field__input:focus {
+.admin-field__input:focus,
+.admin-field__textarea:focus {
   outline: 2px solid var(--rs-focus-ring);
   outline-offset: 1px;
   border-color: var(--rs-accent);
+}
+
+.admin-bulk-import-example {
+  min-width: 0;
+  max-width: 100%;
+  font-size: 0.875rem;
+  color: var(--rs-text-muted);
+}
+
+.admin-bulk-import-example__content {
+  margin: 0.5rem 0 0;
+  padding: 0.75rem;
+  border: 1px solid var(--rs-border);
+  border-radius: var(--rs-radius-md);
+  background: var(--rs-surface-muted);
+  box-sizing: border-box;
+  max-width: 100%;
+  overflow-x: auto;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  white-space: pre;
+}
+
+.admin-bulk-import-results {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.admin-bulk-import-results__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.admin-bulk-import-results__header .admin-panel__message {
+  flex: 1;
+  min-width: 0;
 }
 
 .admin-source-list {
@@ -2158,6 +2208,7 @@ a:focus-visible {
 .admin-register-form {
   display: grid;
   gap: 0.75rem;
+  min-width: 0;
 }
 
 .admin-display-name-form__buttons {

@@ -10,8 +10,20 @@ import {
   resolveOptionalHttpUrl,
 } from "../lib/optional-company-url.js";
 import { companyRepository } from "../repositories/company.repository.js";
+import type {
+  BulkImportCompaniesResponse,
+  BulkImportCompanyRow,
+  BulkImportRowResult,
+} from "../types/company-bulk-import.types.js";
 import type { CompanyResponse, CreateCompanyInput } from "../types/company.types.js";
 import { CompanyError } from "./company.errors.js";
+
+export type PreparedCompanyCreateData = {
+  name: string;
+  slug: string;
+  websiteUrl: string | null;
+  careersUrl: string | null;
+};
 
 function toCompanyResponse(company: {
   id: string;
@@ -53,10 +65,41 @@ function resolveSlug(input: CreateCompanyInput): string {
   return slug;
 }
 
+export function prepareCompanyCreateData(input: CreateCompanyInput): PreparedCompanyCreateData {
+  const name = input.name.trim();
+  if (name.length === 0) {
+    throw new CompanyError("INVALID_INPUT", "Company name is required");
+  }
+
+  const slug = resolveSlug({ ...input, name });
+  const websiteUrl = resolveWebsiteUrl(input.websiteUrl);
+  const careersUrl = resolveOptionalHttpUrl(input.careersUrl, "Careers URL", {
+    validate: true,
+  });
+
+  return { name, slug, websiteUrl, careersUrl };
+}
+
 function isUniqueConstraintError(error: unknown): boolean {
   return (
     error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002"
   );
+}
+
+function companyErrorMessage(error: unknown): string {
+  if (error instanceof CompanyError) {
+    return error.message;
+  }
+
+  if (error instanceof Error) {
+    return error.message;
+  }
+
+  return "Unknown error";
+}
+
+async function findExistingBySlug(slug: string) {
+  return companyRepository.findBySlug(slug);
 }
 
 export const companyService = {
@@ -66,18 +109,9 @@ export const companyService = {
   },
 
   async createCompany(input: CreateCompanyInput): Promise<CompanyResponse> {
-    const name = input.name.trim();
-    if (name.length === 0) {
-      throw new CompanyError("INVALID_INPUT", "Company name is required");
-    }
+    const { name, slug, websiteUrl, careersUrl } = prepareCompanyCreateData(input);
 
-    const slug = resolveSlug({ ...input, name });
-    const websiteUrl = resolveWebsiteUrl(input.websiteUrl);
-    const careersUrl = resolveOptionalHttpUrl(input.careersUrl, "Careers URL", {
-      validate: true,
-    });
-
-    const existing = await companyRepository.findBySlug(slug);
+    const existing = await findExistingBySlug(slug);
     if (existing !== null) {
       throw new CompanyError(
         "DUPLICATE_SLUG",
@@ -98,5 +132,68 @@ export const companyService = {
 
       throw error;
     }
+  },
+
+  async bulkImportCompanies(rows: BulkImportCompanyRow[]): Promise<BulkImportCompaniesResponse> {
+    const results: BulkImportRowResult[] = [];
+
+    for (let rowIndex = 0; rowIndex < rows.length; rowIndex += 1) {
+      const row = rows[rowIndex];
+
+      try {
+        const prepared = prepareCompanyCreateData(row);
+        const existing = await findExistingBySlug(prepared.slug);
+
+        if (existing !== null) {
+          results.push({
+            rowIndex,
+            status: "reused",
+            company: toCompanyResponse(existing),
+            message: `Company already exists with slug "${prepared.slug}"`,
+          });
+          continue;
+        }
+
+        try {
+          const created = await companyRepository.create(prepared);
+          results.push({
+            rowIndex,
+            status: "created",
+            company: toCompanyResponse(created),
+          });
+        } catch (error) {
+          if (isUniqueConstraintError(error)) {
+            const raced = await findExistingBySlug(prepared.slug);
+            if (raced !== null) {
+              results.push({
+                rowIndex,
+                status: "reused",
+                company: toCompanyResponse(raced),
+                message: `Company already exists with slug "${prepared.slug}"`,
+              });
+              continue;
+            }
+          }
+
+          throw error;
+        }
+      } catch (error) {
+        results.push({
+          rowIndex,
+          status: "failed",
+          error: companyErrorMessage(error),
+          input: row,
+        });
+      }
+    }
+
+    const summary = {
+      total: rows.length,
+      created: results.filter((result) => result.status === "created").length,
+      reused: results.filter((result) => result.status === "reused").length,
+      failed: results.filter((result) => result.status === "failed").length,
+    };
+
+    return { summary, results };
   },
 };

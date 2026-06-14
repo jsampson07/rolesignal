@@ -69,21 +69,6 @@ Use this separation:
 - search: query parsing, scoring, role taxonomy, seniority detection, explanations
 - worker: BullMQ jobs and scheduled ingestion
 
-## Core MVP
-
-The initial MVP should support:
-
-1. Company CRUD.
-2. Company source CRUD.
-3. Seeded jobs.
-4. Search endpoint.
-5. Deterministic role matching.
-6. Match explanations.
-7. Greenhouse connector.
-8. Raw job storage.
-9. Normalized job storage.
-10. Basic ingestion run logging.
-
 ## Matching Rules
 
 The ranking engine should match role intent, not just keywords.

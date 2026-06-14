@@ -170,3 +170,107 @@ describe("companyService.createCompany", () => {
     expect(companyRepository.create).not.toHaveBeenCalled();
   });
 });
+
+describe("companyService.bulkImportCompanies", () => {
+  beforeEach(() => {
+    vi.mocked(companyRepository.findBySlug).mockReset();
+    vi.mocked(companyRepository.create).mockReset();
+  });
+
+  it("creates new companies for valid rows", async () => {
+    vi.mocked(companyRepository.findBySlug).mockResolvedValue(null);
+    vi.mocked(companyRepository.create).mockResolvedValue(createdCompany);
+
+    const result = await companyService.bulkImportCompanies([
+      { name: "Acme Corp", websiteUrl: "https://acme.example" },
+    ]);
+
+    expect(result.summary).toEqual({ total: 1, created: 1, reused: 0, failed: 0 });
+    expect(result.results).toHaveLength(1);
+    expect(result.results[0]).toMatchObject({
+      rowIndex: 0,
+      status: "created",
+      company: {
+        id: "company_new",
+        name: "Acme Corp",
+        slug: "acme-corp",
+      },
+    });
+    expect(companyRepository.create).toHaveBeenCalledWith({
+      name: "Acme Corp",
+      slug: "acme-corp",
+      websiteUrl: "https://acme.example",
+      careersUrl: null,
+    });
+  });
+
+  it("reuses existing companies by slug without creating duplicates", async () => {
+    vi.mocked(companyRepository.findBySlug).mockResolvedValue(createdCompany);
+
+    const result = await companyService.bulkImportCompanies([{ name: "Acme Corp" }]);
+
+    expect(result.summary).toEqual({ total: 1, created: 0, reused: 1, failed: 0 });
+    expect(result.results[0]).toMatchObject({
+      rowIndex: 0,
+      status: "reused",
+      message: 'Company already exists with slug "acme-corp"',
+    });
+    expect(companyRepository.create).not.toHaveBeenCalled();
+  });
+
+  it("continues processing rows after a validation failure", async () => {
+    vi.mocked(companyRepository.findBySlug).mockResolvedValue(null);
+    vi.mocked(companyRepository.create).mockResolvedValue(createdCompany);
+
+    const result = await companyService.bulkImportCompanies([
+      { name: "Bad Co", careersUrl: "not-a-url" },
+      { name: "Acme Corp" },
+    ]);
+
+    expect(result.summary).toEqual({ total: 2, created: 1, reused: 0, failed: 1 });
+    expect(result.results[0]).toMatchObject({
+      rowIndex: 0,
+      status: "failed",
+      error: "Careers URL must be a valid http:// or https:// URL",
+      input: { name: "Bad Co", careersUrl: "not-a-url" },
+    });
+    expect(result.results[1]).toMatchObject({
+      rowIndex: 1,
+      status: "created",
+    });
+  });
+
+  it("reuses a company created earlier in the same batch", async () => {
+    vi.mocked(companyRepository.findBySlug)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(createdCompany);
+    vi.mocked(companyRepository.create).mockResolvedValue(createdCompany);
+
+    const result = await companyService.bulkImportCompanies([
+      { name: "Acme Corp" },
+      { name: "Acme Corp" },
+    ]);
+
+    expect(result.summary).toEqual({ total: 2, created: 1, reused: 1, failed: 0 });
+    expect(result.results[0]?.status).toBe("created");
+    expect(result.results[1]?.status).toBe("reused");
+    expect(companyRepository.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects rows with empty names without aborting other rows", async () => {
+    vi.mocked(companyRepository.findBySlug).mockResolvedValue(null);
+    vi.mocked(companyRepository.create).mockResolvedValue(createdCompany);
+
+    const result = await companyService.bulkImportCompanies([
+      { name: "   " },
+      { name: "Acme Corp" },
+    ]);
+
+    expect(result.summary).toEqual({ total: 2, created: 1, reused: 0, failed: 1 });
+    expect(result.results[0]).toMatchObject({
+      rowIndex: 0,
+      status: "failed",
+      error: "Company name is required",
+    });
+  });
+});

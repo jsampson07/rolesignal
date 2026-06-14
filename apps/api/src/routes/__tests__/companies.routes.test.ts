@@ -11,6 +11,7 @@ vi.mock("../../services/company.service.js", () => ({
   companyService: {
     listCompanies: vi.fn(),
     createCompany: vi.fn(),
+    bulkImportCompanies: vi.fn(),
   },
 }));
 
@@ -169,6 +170,79 @@ describe("POST /companies", () => {
     expect(response.body).toEqual({
       error: 'A company with slug "acme-corp" already exists',
     });
+  });
+});
+
+describe("POST /companies/bulk-import", () => {
+  beforeEach(() => {
+    vi.mocked(companyService.bulkImportCompanies).mockReset();
+  });
+
+  it("returns 200 with mixed row results", async () => {
+    const company = mockCompanyResponse();
+    vi.mocked(companyService.bulkImportCompanies).mockResolvedValue({
+      summary: { total: 2, created: 1, reused: 0, failed: 1 },
+      results: [
+        { rowIndex: 0, status: "created", company },
+        {
+          rowIndex: 1,
+          status: "failed",
+          error: "Careers URL must be a valid http:// or https:// URL",
+          input: { name: "Bad Co", careersUrl: "not-a-url" },
+        },
+      ],
+    });
+
+    const response = await adminRequest(app)
+      .post("/companies/bulk-import")
+      .send({
+        rows: [
+          { name: "Acme Corp" },
+          { name: "Bad Co", careersUrl: "not-a-url" },
+        ],
+      });
+
+    expect(response.status).toBe(200);
+    expect(response.body.summary).toEqual({ total: 2, created: 1, reused: 0, failed: 1 });
+    expect(companyService.bulkImportCompanies).toHaveBeenCalledWith([
+      { name: "Acme Corp" },
+      { name: "Bad Co", careersUrl: "not-a-url" },
+    ]);
+  });
+
+  it("returns 400 when rows is missing or empty", async () => {
+    const response = await adminRequest(app).post("/companies/bulk-import").send({ rows: [] });
+
+    expect(response.status).toBe(400);
+    expect(companyService.bulkImportCompanies).not.toHaveBeenCalled();
+  });
+
+  it("returns 400 when a row has an invalid shape", async () => {
+    const response = await adminRequest(app)
+      .post("/companies/bulk-import")
+      .send({ rows: [{ name: "Acme Corp" }, { name: "   " }] });
+
+    expect(response.status).toBe(400);
+    expect(companyService.bulkImportCompanies).not.toHaveBeenCalled();
+  });
+
+  it("returns 401 for unauthenticated bulk import requests", async () => {
+    const response = await request(app)
+      .post("/companies/bulk-import")
+      .send({ rows: [{ name: "Acme Corp" }] });
+
+    expect(response.status).toBe(401);
+    expect(companyService.bulkImportCompanies).not.toHaveBeenCalled();
+  });
+
+  it("returns 403 for authenticated non-admin bulk import requests", async () => {
+    const response = await request(app)
+      .post("/companies/bulk-import")
+      .set("Cookie", authCookie(nonAdminUserId))
+      .send({ rows: [{ name: "Acme Corp" }] });
+
+    expect(response.status).toBe(403);
+    expect(companyService.bulkImportCompanies).not.toHaveBeenCalled();
   });
 });
 
