@@ -174,6 +174,28 @@ describe("discoveredCompanySourceRepository.listDiscoveredCompanySourcesByStatus
   });
 });
 
+describe("discoveredCompanySourceRepository.findDiscoveredCompanySourceByIdAndCompanyId", () => {
+  beforeEach(() => {
+    vi.mocked(prisma.discoveredCompanySource.findFirst).mockReset();
+  });
+
+  it("queries by id and companyId", async () => {
+    vi.mocked(prisma.discoveredCompanySource.findFirst).mockResolvedValue(null);
+
+    await discoveredCompanySourceRepository.findDiscoveredCompanySourceByIdAndCompanyId({
+      id: "disc_1",
+      companyId: "company_1",
+    });
+
+    expect(prisma.discoveredCompanySource.findFirst).toHaveBeenCalledWith({
+      where: {
+        id: "disc_1",
+        companyId: "company_1",
+      },
+    });
+  });
+});
+
 describe("discoveredCompanySourceRepository.updateDiscoveredCompanySource", () => {
   beforeEach(() => {
     vi.mocked(prisma.discoveredCompanySource.update).mockReset();
