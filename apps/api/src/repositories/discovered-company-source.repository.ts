@@ -31,6 +31,18 @@ export const discoveredCompanySourceRepository = {
     });
   },
 
+  findDiscoveredCompanySourceByIdAndCompanyId(params: {
+    id: string;
+    companyId: string;
+  }) {
+    return prisma.discoveredCompanySource.findFirst({
+      where: {
+        id: params.id,
+        companyId: params.companyId,
+      },
+    });
+  },
+
   listDiscoveredCompanySourcesByCompanyId(
     companyId: string,
     options?: { status?: string },
