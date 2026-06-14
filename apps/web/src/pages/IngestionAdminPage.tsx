@@ -17,6 +17,13 @@ import {
   IngestionRequestError,
 } from "../api/ingestion.js";
 import {
+  convertSourceDiscovery,
+  fetchSourceDiscoveries,
+  rejectSourceDiscovery,
+  runSourceDiscovery,
+  SourceDiscoveriesRequestError,
+} from "../api/source-discoveries.js";
+import {
   CompanyCreateForm,
   type CompanyCreateFormValues,
 } from "../components/admin/CompanyCreateForm.js";
@@ -26,12 +33,18 @@ import { CompanySourcePanel } from "../components/admin/CompanySourcePanel.js";
 import { CompanySourceRegisterForm } from "../components/admin/CompanySourceRegisterForm.js";
 import { IngestionRunDetailDrawer } from "../components/admin/IngestionRunDetailDrawer.js";
 import { IngestionRunsTable } from "../components/admin/IngestionRunsTable.js";
+import { SourceDiscoveryReviewPanel } from "../components/admin/SourceDiscoveryReviewPanel.js";
 import type {
   CompanySourceResponse,
   RegisterCompanySourceResponse,
 } from "../types/company-source.js";
 import type { IngestionRunListItem } from "../types/ingestion.js";
 import type { CompanyResponse } from "../types/search.js";
+import type {
+  ConvertCompanySourceResult,
+  DiscoveredCompanySourceResponse,
+} from "../types/source-discovery.js";
+import { formatRunDiscoverySuccessMessage } from "../utils/formatRunDiscoverySuccessMessage.js";
 import { isTerminalIngestionRunStatus } from "../utils/ingestionRunStatus.js";
 
 const RUNS_POLL_INTERVAL_MS = 2000;
@@ -57,9 +70,14 @@ function shouldStopRunsPolling(
   );
 }
 
-function formatRegisterSuccessMessage(result: RegisterCompanySourceResponse): string {
+function formatRegisterSuccessMessage(
+  result: RegisterCompanySourceResponse | ConvertCompanySourceResult,
+): string {
   const label = result.displayName ?? result.externalId;
-  const providerLabels: Record<RegisterCompanySourceResponse["provider"], string> = {
+  const providerLabels: Record<
+    RegisterCompanySourceResponse["provider"],
+    string
+  > = {
     greenhouse: "Greenhouse",
     lever: "Lever",
     ashby: "Ashby",
@@ -109,6 +127,21 @@ export function IngestionAdminPage() {
     string | null
   >(null);
   const [companyFormResetKey, setCompanyFormResetKey] = useState(0);
+
+  const [discoveries, setDiscoveries] = useState<DiscoveredCompanySourceResponse[]>([]);
+  const [isLoadingDiscoveries, setIsLoadingDiscoveries] = useState(false);
+  const [isRefreshingDiscoveries, setIsRefreshingDiscoveries] = useState(false);
+  const [discoveriesErrorMessage, setDiscoveriesErrorMessage] = useState<string | null>(null);
+  const [isRunningDiscovery, setIsRunningDiscovery] = useState(false);
+  const [runDiscoveryMessage, setRunDiscoveryMessage] = useState<string | null>(null);
+  const [runDiscoveryErrorMessage, setRunDiscoveryErrorMessage] = useState<string | null>(null);
+  const [actingDiscoveryId, setActingDiscoveryId] = useState<string | null>(null);
+  const [discoveryActionErrorMessage, setDiscoveryActionErrorMessage] = useState<string | null>(
+    null,
+  );
+  const [convertDiscoverySuccessMessage, setConvertDiscoverySuccessMessage] = useState<
+    string | null
+  >(null);
 
   const [runsPollingTarget, setRunsPollingTarget] = useState<RunsPollingTarget | null>(null);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
@@ -180,6 +213,49 @@ export function IngestionAdminPage() {
     [],
   );
 
+  const loadDiscoveries = useCallback(
+    async (
+      companyId: string,
+      options?: { refreshing?: boolean; isMounted?: () => boolean },
+    ) => {
+      const refreshing = options?.refreshing ?? false;
+      const isMounted = options?.isMounted ?? (() => true);
+
+      if (refreshing) {
+        setIsRefreshingDiscoveries(true);
+      } else {
+        setIsLoadingDiscoveries(true);
+      }
+
+      setDiscoveriesErrorMessage(null);
+
+      try {
+        const response = await fetchSourceDiscoveries(companyId);
+        if (isMounted()) {
+          setDiscoveries(response.discoveries);
+        }
+      } catch (error) {
+        if (isMounted()) {
+          setDiscoveries([]);
+          if (error instanceof SourceDiscoveriesRequestError) {
+            setDiscoveriesErrorMessage(error.message);
+          } else {
+            setDiscoveriesErrorMessage("Something went wrong while loading discovered sources.");
+          }
+        }
+      } finally {
+        if (isMounted()) {
+          if (refreshing) {
+            setIsRefreshingDiscoveries(false);
+          } else {
+            setIsLoadingDiscoveries(false);
+          }
+        }
+      }
+    },
+    [],
+  );
+
   useEffect(() => {
     let isMounted = true;
 
@@ -209,6 +285,24 @@ export function IngestionAdminPage() {
       isMounted = false;
     };
   }, [selectedCompanyId, loadSources]);
+
+  useEffect(() => {
+    if (selectedCompanyId === null) {
+      setDiscoveries([]);
+      setDiscoveriesErrorMessage(null);
+      setIsLoadingDiscoveries(false);
+      setIsRefreshingDiscoveries(false);
+      return;
+    }
+
+    let isMounted = true;
+
+    void loadDiscoveries(selectedCompanyId, { isMounted: () => isMounted });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [selectedCompanyId, loadDiscoveries]);
 
   const loadRuns = useCallback(
     async (
@@ -342,12 +436,19 @@ export function IngestionAdminPage() {
   const selectedSource =
     sources.find((source) => source.id === selectedSourceId) ?? null;
 
+  const selectedCompany =
+    companies.find((company) => company.id === selectedCompanyId) ?? null;
+
   const clearCompanyScopedMessages = () => {
     setUpdateErrorMessage(null);
     setEnqueueMessage(null);
     setEnqueueErrorMessage(null);
     setRegisterErrorMessage(null);
     setRegisterSuccessMessage(null);
+    setRunDiscoveryMessage(null);
+    setRunDiscoveryErrorMessage(null);
+    setDiscoveryActionErrorMessage(null);
+    setConvertDiscoverySuccessMessage(null);
   };
 
   const handleCompanySelect = (companyId: string) => {
@@ -497,6 +598,96 @@ export function IngestionAdminPage() {
     setSelectedRunId(null);
   };
 
+  const handleRunDiscovery = async () => {
+    if (selectedCompanyId === null) {
+      return;
+    }
+
+    const careersUrl = selectedCompany?.careersUrl;
+    if (careersUrl === null || careersUrl === undefined || careersUrl.trim().length === 0) {
+      return;
+    }
+
+    setIsRunningDiscovery(true);
+    setRunDiscoveryMessage(null);
+    setRunDiscoveryErrorMessage(null);
+    setDiscoveryActionErrorMessage(null);
+    setConvertDiscoverySuccessMessage(null);
+
+    try {
+      const result = await runSourceDiscovery(selectedCompanyId);
+      setRunDiscoveryMessage(formatRunDiscoverySuccessMessage(result));
+      await loadDiscoveries(selectedCompanyId, { refreshing: true });
+    } catch (error) {
+      if (error instanceof SourceDiscoveriesRequestError) {
+        setRunDiscoveryErrorMessage(error.message);
+      } else {
+        setRunDiscoveryErrorMessage("Something went wrong while running source discovery.");
+      }
+    } finally {
+      setIsRunningDiscovery(false);
+    }
+  };
+
+  const handleRefreshDiscoveries = () => {
+    if (selectedCompanyId === null) {
+      return;
+    }
+
+    void loadDiscoveries(selectedCompanyId, { refreshing: true });
+  };
+
+  const handleRejectDiscovery = async (discoveryId: string) => {
+    if (selectedCompanyId === null) {
+      return;
+    }
+
+    setActingDiscoveryId(discoveryId);
+    setDiscoveryActionErrorMessage(null);
+    setConvertDiscoverySuccessMessage(null);
+
+    try {
+      await rejectSourceDiscovery(selectedCompanyId, discoveryId);
+      await loadDiscoveries(selectedCompanyId, { refreshing: true });
+    } catch (error) {
+      if (error instanceof SourceDiscoveriesRequestError) {
+        setDiscoveryActionErrorMessage(error.message);
+      } else {
+        setDiscoveryActionErrorMessage("Something went wrong while rejecting the discovery.");
+      }
+      await loadDiscoveries(selectedCompanyId, { refreshing: true });
+    } finally {
+      setActingDiscoveryId(null);
+    }
+  };
+
+  const handleConvertDiscovery = async (discoveryId: string) => {
+    if (selectedCompanyId === null) {
+      return;
+    }
+
+    setActingDiscoveryId(discoveryId);
+    setDiscoveryActionErrorMessage(null);
+    setConvertDiscoverySuccessMessage(null);
+
+    try {
+      const result = await convertSourceDiscovery(selectedCompanyId, discoveryId);
+      setConvertDiscoverySuccessMessage(formatRegisterSuccessMessage(result.companySource));
+      await loadDiscoveries(selectedCompanyId, { refreshing: true });
+      await loadSources(selectedCompanyId, { clearSelection: false });
+      setSelectedSourceId(result.companySource.id);
+    } catch (error) {
+      if (error instanceof SourceDiscoveriesRequestError) {
+        setDiscoveryActionErrorMessage(error.message);
+      } else {
+        setDiscoveryActionErrorMessage("Something went wrong while converting the discovery.");
+      }
+      await loadDiscoveries(selectedCompanyId, { refreshing: true });
+    } finally {
+      setActingDiscoveryId(null);
+    }
+  };
+
   return (
     <main className="app app--admin">
       <header className="app__header">
@@ -519,6 +710,7 @@ export function IngestionAdminPage() {
           <CompanyPicker
             companies={companies}
             selectedCompanyId={selectedCompanyId}
+            selectedCareersUrl={selectedCompany?.careersUrl ?? null}
             isLoading={isLoadingCompanies}
             errorMessage={companiesErrorMessage}
             onSelect={handleCompanySelect}
@@ -560,6 +752,26 @@ export function IngestionAdminPage() {
           onEnqueue={() => void handleEnqueue()}
         />
       </div>
+
+      <SourceDiscoveryReviewPanel
+        selectedCompanyId={selectedCompanyId}
+        selectedCompanyName={selectedCompany?.name ?? null}
+        careersUrl={selectedCompany?.careersUrl ?? null}
+        discoveries={discoveries}
+        isLoading={isLoadingDiscoveries}
+        isRefreshing={isRefreshingDiscoveries}
+        errorMessage={discoveriesErrorMessage}
+        isRunning={isRunningDiscovery}
+        runMessage={runDiscoveryMessage}
+        runErrorMessage={runDiscoveryErrorMessage}
+        actingDiscoveryId={actingDiscoveryId}
+        actionErrorMessage={discoveryActionErrorMessage}
+        convertSuccessMessage={convertDiscoverySuccessMessage}
+        onRun={() => void handleRunDiscovery()}
+        onRefresh={handleRefreshDiscoveries}
+        onReject={(discoveryId) => void handleRejectDiscovery(discoveryId)}
+        onConvert={(discoveryId) => void handleConvertDiscovery(discoveryId)}
+      />
 
       <IngestionRunsTable
         runs={runs}
