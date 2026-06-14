@@ -1,8 +1,22 @@
 import { prisma } from "../db/prisma.js";
+import { JOB_STATUS_OPEN } from "../types/job-status.js";
 
 export const companyRepository = {
   findAll() {
     return prisma.company.findMany({
+      orderBy: { name: "asc" },
+    });
+  },
+
+  findSearchable() {
+    return prisma.company.findMany({
+      where: {
+        jobs: {
+          some: {
+            status: JOB_STATUS_OPEN,
+          },
+        },
+      },
       orderBy: { name: "asc" },
     });
   },
@@ -16,6 +30,15 @@ export const companyRepository = {
   findBySlug(slug: string) {
     return prisma.company.findUnique({
       where: { slug },
+    });
+  },
+
+  findAllWithCareersUrl() {
+    return prisma.company.findMany({
+      where: {
+        careersUrl: { not: null },
+      },
+      orderBy: { name: "asc" },
     });
   },
 

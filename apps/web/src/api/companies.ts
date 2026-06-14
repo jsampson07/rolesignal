@@ -48,6 +48,23 @@ export async function fetchCompanies(): Promise<CompaniesResponse> {
   return (await response.json()) as CompaniesResponse;
 }
 
+export async function fetchAdminCompanies(): Promise<CompaniesResponse> {
+  const url = `${apiBaseUrl}/companies?scope=all`;
+  let response: Response;
+
+  try {
+    response = await fetch(url, { credentials: "include" });
+  } catch {
+    throw new CompaniesRequestError("Could not reach the API. Is the backend running?");
+  }
+
+  if (!response.ok) {
+    throw new CompaniesRequestError(`Failed to load companies (${response.status}).`);
+  }
+
+  return (await response.json()) as CompaniesResponse;
+}
+
 export async function createCompany(
   body: CreateCompanyRequest,
 ): Promise<CreateCompanyResponse> {

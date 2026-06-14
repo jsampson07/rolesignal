@@ -49,6 +49,33 @@ model CompanySource {
   @@index([companyId])
 }
 
+model SourceDiscoveryRun {
+  id                  String    @id @default(cuid())
+  status              String
+  scope               String
+  triggeredBy         String    @default("admin")
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+  startedAt           DateTime?
+  finishedAt          DateTime?
+
+  companiesConsidered Int       @default(0)
+  companiesScanned    Int       @default(0)
+  companiesFailed     Int       @default(0)
+  companiesSkipped    Int       @default(0)
+
+  candidatesCreated   Int       @default(0)
+  candidatesUpdated   Int       @default(0)
+  candidatesSkipped   Int       @default(0)
+
+  errorMessage        String?   @db.Text
+  failures            Json?
+  queueJobId          String?
+
+  @@index([status])
+  @@index([createdAt])
+}
+
 model DiscoveredCompanySource {
   id                       String         @id @default(cuid())
 

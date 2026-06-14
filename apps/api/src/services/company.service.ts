@@ -102,9 +102,17 @@ async function findExistingBySlug(slug: string) {
   return companyRepository.findBySlug(slug);
 }
 
+export type CompanyListScope = "searchable" | "all";
+
 export const companyService = {
-  async listCompanies(): Promise<CompanyResponse[]> {
-    const companies = await companyRepository.findAll();
+  async listCompanies(options?: {
+    scope?: CompanyListScope;
+  }): Promise<CompanyResponse[]> {
+    const scope = options?.scope ?? "searchable";
+    const companies =
+      scope === "all"
+        ? await companyRepository.findAll()
+        : await companyRepository.findSearchable();
     return companies.map(toCompanyResponse);
   },
 

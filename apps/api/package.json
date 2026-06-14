@@ -5,7 +5,8 @@
   "exports": {
     "./ingestion": "./src/public/ingestion.ts",
     "./repositories": "./src/public/repositories.ts",
-    "./saved-searches": "./src/public/saved-searches.ts"
+    "./saved-searches": "./src/public/saved-searches.ts",
+    "./source-discovery-batch": "./src/public/source-discovery-batch.ts"
   },
   "scripts": {
     "dev": "tsx watch src/index.ts",
