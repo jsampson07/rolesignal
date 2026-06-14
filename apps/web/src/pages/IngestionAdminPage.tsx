@@ -10,13 +10,19 @@ import {
   CompaniesRequestError,
   bulkImportCompanies,
   createCompany,
-  fetchCompanies,
+  fetchAdminCompanies,
 } from "../api/companies.js";
 import {
   enqueueIngestion,
   fetchIngestionRuns,
   IngestionRequestError,
 } from "../api/ingestion.js";
+import {
+  createSourceDiscoveryBatchRun,
+  fetchSourceDiscoveryBatchRun,
+  fetchSourceDiscoveryBatchRuns,
+  SourceDiscoveryBatchRequestError,
+} from "../api/source-discovery-batch.js";
 import {
   convertSourceDiscovery,
   fetchSourceDiscoveries,
@@ -35,6 +41,7 @@ import { CompanySourcePanel } from "../components/admin/CompanySourcePanel.js";
 import { CompanySourceRegisterForm } from "../components/admin/CompanySourceRegisterForm.js";
 import { IngestionRunDetailDrawer } from "../components/admin/IngestionRunDetailDrawer.js";
 import { IngestionRunsTable } from "../components/admin/IngestionRunsTable.js";
+import { SourceDiscoveryBatchPanel } from "../components/admin/SourceDiscoveryBatchPanel.js";
 import { SourceDiscoveryReviewPanel } from "../components/admin/SourceDiscoveryReviewPanel.js";
 import type {
   BulkImportCompaniesResponse,
@@ -50,11 +57,19 @@ import type {
   ConvertCompanySourceResult,
   DiscoveredCompanySourceResponse,
 } from "../types/source-discovery.js";
+import type { SourceDiscoveryBatchRun } from "../types/source-discovery-batch.js";
 import { formatRunDiscoverySuccessMessage } from "../utils/formatRunDiscoverySuccessMessage.js";
 import { isTerminalIngestionRunStatus } from "../utils/ingestionRunStatus.js";
+import {
+  findActiveSourceDiscoveryBatchRun,
+  isActiveSourceDiscoveryBatchRunStatus,
+  isTerminalSourceDiscoveryBatchRunStatus,
+} from "../utils/sourceDiscoveryBatchRunDisplay.js";
 
 const RUNS_POLL_INTERVAL_MS = 2000;
 const RUNS_POLL_MAX_DURATION_MS = 60_000;
+const BATCH_DISCOVERY_POLL_INTERVAL_MS = 2000;
+const BATCH_DISCOVERY_POLL_MAX_DURATION_MS = 30 * 60_000;
 
 type RunsPollingTarget = {
   sourceId: string;
@@ -157,6 +172,15 @@ export function IngestionAdminPage() {
     string | null
   >(null);
 
+  const [batchDiscoveryRun, setBatchDiscoveryRun] = useState<SourceDiscoveryBatchRun | null>(null);
+  const [isStartingBatchDiscovery, setIsStartingBatchDiscovery] = useState(false);
+  const [isPollingBatchDiscovery, setIsPollingBatchDiscovery] = useState(false);
+  const [batchDiscoveryErrorMessage, setBatchDiscoveryErrorMessage] = useState<string | null>(
+    null,
+  );
+  const batchDiscoveryPollInFlightRef = useRef(false);
+  const [dismissedBatchRunId, setDismissedBatchRunId] = useState<string | null>(null);
+
   const [runsPollingTarget, setRunsPollingTarget] = useState<RunsPollingTarget | null>(null);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const runsLoadInFlightRef = useRef(false);
@@ -168,7 +192,7 @@ export function IngestionAdminPage() {
     setCompaniesErrorMessage(null);
 
     try {
-      const response = await fetchCompanies();
+      const response = await fetchAdminCompanies();
       if (isMounted()) {
         setCompanies(response.companies);
       }
@@ -270,6 +294,62 @@ export function IngestionAdminPage() {
     [],
   );
 
+  const loadBatchDiscoveryRuns = useCallback(async (options?: { isMounted?: () => boolean }) => {
+    const isMounted = options?.isMounted ?? (() => true);
+
+    try {
+      const response = await fetchSourceDiscoveryBatchRuns(10);
+      if (!isMounted()) {
+        return;
+      }
+
+      const activeRun = findActiveSourceDiscoveryBatchRun(response.runs);
+      if (activeRun !== null) {
+        setBatchDiscoveryRun(activeRun);
+        return;
+      }
+
+      const latestRun = response.runs[0] ?? null;
+      if (
+        latestRun !== null &&
+        isTerminalSourceDiscoveryBatchRunStatus(latestRun.status) &&
+        latestRun.id !== dismissedBatchRunId
+      ) {
+        setBatchDiscoveryRun(latestRun);
+      }
+    } catch (error) {
+      if (!isMounted()) {
+        return;
+      }
+
+      if (error instanceof SourceDiscoveryBatchRequestError) {
+        setBatchDiscoveryErrorMessage(error.message);
+      } else {
+        setBatchDiscoveryErrorMessage("Something went wrong while loading batch discovery runs.");
+      }
+    }
+  }, [dismissedBatchRunId]);
+
+  const refreshBatchDiscoveryRun = useCallback(
+    async (runId: string, options?: { isMounted?: () => boolean }) => {
+      const isMounted = options?.isMounted ?? (() => true);
+
+      try {
+        const response = await fetchSourceDiscoveryBatchRun(runId);
+        if (isMounted()) {
+          setBatchDiscoveryRun(response.run);
+        }
+        return response.run;
+      } catch (error) {
+        if (isMounted() && error instanceof SourceDiscoveryBatchRequestError) {
+          setBatchDiscoveryErrorMessage(error.message);
+        }
+        return null;
+      }
+    },
+    [],
+  );
+
   useEffect(() => {
     let isMounted = true;
 
@@ -279,6 +359,16 @@ export function IngestionAdminPage() {
       isMounted = false;
     };
   }, [loadCompanies]);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    void loadBatchDiscoveryRuns({ isMounted: () => isMounted });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [loadBatchDiscoveryRuns]);
 
   useEffect(() => {
     if (selectedCompanyId === null) {
@@ -447,11 +537,87 @@ export function IngestionAdminPage() {
     };
   }, [runsPollingTarget, loadRuns, selectedSourceId, selectedCompanyId, loadSources]);
 
+  useEffect(() => {
+    if (
+      batchDiscoveryRun === null ||
+      !isActiveSourceDiscoveryBatchRunStatus(batchDiscoveryRun.status)
+    ) {
+      setIsPollingBatchDiscovery(false);
+      return;
+    }
+
+    let isMounted = true;
+    const startedAt = Date.now();
+    const runId = batchDiscoveryRun.id;
+
+    const poll = async () => {
+      if (!isMounted) {
+        return;
+      }
+
+      if (Date.now() - startedAt >= BATCH_DISCOVERY_POLL_MAX_DURATION_MS) {
+        setIsPollingBatchDiscovery(false);
+        return;
+      }
+
+      if (batchDiscoveryPollInFlightRef.current) {
+        return;
+      }
+
+      batchDiscoveryPollInFlightRef.current = true;
+      setIsPollingBatchDiscovery(true);
+
+      try {
+        const updatedRun = await refreshBatchDiscoveryRun(runId, { isMounted: () => isMounted });
+        if (!isMounted || updatedRun === null) {
+          return;
+        }
+
+        if (isTerminalSourceDiscoveryBatchRunStatus(updatedRun.status)) {
+          setIsPollingBatchDiscovery(false);
+          if (selectedCompanyId !== null) {
+            void loadDiscoveries(selectedCompanyId, { refreshing: true });
+          }
+        }
+      } finally {
+        batchDiscoveryPollInFlightRef.current = false;
+      }
+    };
+
+    void poll();
+
+    const intervalId = window.setInterval(() => {
+      void poll();
+    }, BATCH_DISCOVERY_POLL_INTERVAL_MS);
+
+    return () => {
+      isMounted = false;
+      window.clearInterval(intervalId);
+      setIsPollingBatchDiscovery(false);
+    };
+  }, [batchDiscoveryRun, refreshBatchDiscoveryRun, selectedCompanyId, loadDiscoveries]);
+
   const selectedSource =
     sources.find((source) => source.id === selectedSourceId) ?? null;
 
   const selectedCompany =
     companies.find((company) => company.id === selectedCompanyId) ?? null;
+
+  const eligibleBatchDiscoveryCompanyCount = companies.filter(
+    (company) => company.careersUrl !== null && company.careersUrl.trim().length > 0,
+  ).length;
+
+  const activeBatchDiscoveryRun =
+    batchDiscoveryRun !== null && isActiveSourceDiscoveryBatchRunStatus(batchDiscoveryRun.status)
+      ? batchDiscoveryRun
+      : null;
+
+  const latestCompletedBatchDiscoveryRun =
+    batchDiscoveryRun !== null &&
+    isTerminalSourceDiscoveryBatchRunStatus(batchDiscoveryRun.status) &&
+    batchDiscoveryRun.id !== dismissedBatchRunId
+      ? batchDiscoveryRun
+      : null;
 
   const clearCompanyScopedMessages = () => {
     setUpdateErrorMessage(null);
@@ -639,6 +805,35 @@ export function IngestionAdminPage() {
     setSelectedRunId(null);
   };
 
+  const handleStartBatchDiscovery = async () => {
+    setIsStartingBatchDiscovery(true);
+    setBatchDiscoveryErrorMessage(null);
+    setDismissedBatchRunId(null);
+
+    try {
+      const response = await createSourceDiscoveryBatchRun();
+      setBatchDiscoveryRun(response.run);
+    } catch (error) {
+      if (error instanceof SourceDiscoveryBatchRequestError) {
+        setBatchDiscoveryErrorMessage(error.message);
+        if (error.activeRun !== null) {
+          setBatchDiscoveryRun(error.activeRun);
+        }
+      } else {
+        setBatchDiscoveryErrorMessage("Something went wrong while starting batch discovery.");
+      }
+    } finally {
+      setIsStartingBatchDiscovery(false);
+    }
+  };
+
+  const handleDismissBatchDiscovery = () => {
+    if (batchDiscoveryRun !== null) {
+      setDismissedBatchRunId(batchDiscoveryRun.id);
+    }
+    setBatchDiscoveryRun(null);
+  };
+
   const handleRunDiscovery = async () => {
     if (selectedCompanyId === null) {
       return;
@@ -801,6 +996,17 @@ export function IngestionAdminPage() {
           onEnqueue={() => void handleEnqueue()}
         />
       </div>
+
+      <SourceDiscoveryBatchPanel
+        eligibleCompanyCount={eligibleBatchDiscoveryCompanyCount}
+        isStarting={isStartingBatchDiscovery}
+        isPolling={isPollingBatchDiscovery}
+        requestErrorMessage={batchDiscoveryErrorMessage}
+        activeRun={activeBatchDiscoveryRun}
+        latestCompletedRun={latestCompletedBatchDiscoveryRun}
+        onStart={() => void handleStartBatchDiscovery()}
+        onDismissLatest={handleDismissBatchDiscovery}
+      />
 
       <SourceDiscoveryReviewPanel
         selectedCompanyId={selectedCompanyId}

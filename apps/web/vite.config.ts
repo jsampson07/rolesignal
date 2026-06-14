@@ -9,6 +9,7 @@ export default defineConfig({
       "/companies": "http://localhost:4000",
       "/saved-searches": "http://localhost:4000",
       "/ingestion": "http://localhost:4000",
+      "/source-discoveries": "http://localhost:4000",
       "/auth": "http://localhost:4000",
     },
   },

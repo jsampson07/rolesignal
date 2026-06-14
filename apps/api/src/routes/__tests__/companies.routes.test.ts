@@ -49,7 +49,7 @@ describe("GET /companies", () => {
     vi.mocked(companyService.listCompanies).mockReset();
   });
 
-  it("returns 200 without authentication", async () => {
+  it("returns searchable companies by default without authentication", async () => {
     const company = mockCompanyResponse();
     vi.mocked(companyService.listCompanies).mockResolvedValue([company]);
 
@@ -65,7 +65,50 @@ describe("GET /companies", () => {
         },
       ],
     });
-    expect(companyService.listCompanies).toHaveBeenCalled();
+    expect(companyService.listCompanies).toHaveBeenCalledWith({ scope: "searchable" });
+  });
+
+  it("returns searchable companies when scope=searchable", async () => {
+    const company = mockCompanyResponse();
+    vi.mocked(companyService.listCompanies).mockResolvedValue([company]);
+
+    const response = await request(app).get("/companies?scope=searchable");
+
+    expect(response.status).toBe(200);
+    expect(companyService.listCompanies).toHaveBeenCalledWith({ scope: "searchable" });
+  });
+
+  it("returns all companies for admin when scope=all", async () => {
+    const company = mockCompanyResponse();
+    vi.mocked(companyService.listCompanies).mockResolvedValue([company]);
+
+    const response = await adminRequest(app).get("/companies?scope=all");
+
+    expect(response.status).toBe(200);
+    expect(companyService.listCompanies).toHaveBeenCalledWith({ scope: "all" });
+  });
+
+  it("returns 401 for scope=all when unauthenticated", async () => {
+    const response = await request(app).get("/companies?scope=all");
+
+    expect(response.status).toBe(401);
+    expect(companyService.listCompanies).not.toHaveBeenCalled();
+  });
+
+  it("returns 403 for scope=all when authenticated but not admin", async () => {
+    const response = await request(app)
+      .get("/companies?scope=all")
+      .set("Cookie", authCookie(nonAdminUserId));
+
+    expect(response.status).toBe(403);
+    expect(companyService.listCompanies).not.toHaveBeenCalled();
+  });
+
+  it("returns 400 for invalid scope", async () => {
+    const response = await request(app).get("/companies?scope=bogus");
+
+    expect(response.status).toBe(400);
+    expect(companyService.listCompanies).not.toHaveBeenCalled();
   });
 });
 

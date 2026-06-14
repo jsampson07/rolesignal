@@ -22,3 +22,20 @@ export function createIngestionQueue(
     connection: createRedisConnectionOptions(redisUrl),
   });
 }
+
+export const SOURCE_DISCOVERY_QUEUE_NAME = "source-discovery";
+
+export const RUN_SOURCE_DISCOVERY_BATCH_JOB_NAME = "run-source-discovery-batch";
+
+export type RunSourceDiscoveryBatchJobData = {
+  runId: string;
+  triggeredBy?: string;
+};
+
+export function createSourceDiscoveryQueue(
+  redisUrl: string,
+): Queue<RunSourceDiscoveryBatchJobData> {
+  return new Queue<RunSourceDiscoveryBatchJobData>(SOURCE_DISCOVERY_QUEUE_NAME, {
+    connection: createRedisConnectionOptions(redisUrl),
+  });
+}

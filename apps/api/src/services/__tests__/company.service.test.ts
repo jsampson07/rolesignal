@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../../repositories/company.repository.js", () => ({
   companyRepository: {
     findAll: vi.fn(),
+    findSearchable: vi.fn(),
     findBySlug: vi.fn(),
     create: vi.fn(),
   },
@@ -23,6 +24,42 @@ const createdCompany = {
   createdAt: now,
   updatedAt: now,
 };
+
+describe("companyService.listCompanies", () => {
+  beforeEach(() => {
+    vi.mocked(companyRepository.findAll).mockReset();
+    vi.mocked(companyRepository.findSearchable).mockReset();
+  });
+
+  it("returns searchable companies by default", async () => {
+    vi.mocked(companyRepository.findSearchable).mockResolvedValue([createdCompany]);
+
+    const result = await companyService.listCompanies();
+
+    expect(companyRepository.findSearchable).toHaveBeenCalled();
+    expect(companyRepository.findAll).not.toHaveBeenCalled();
+    expect(result).toEqual([
+      {
+        id: createdCompany.id,
+        name: createdCompany.name,
+        slug: createdCompany.slug,
+        websiteUrl: null,
+        careersUrl: null,
+        createdAt: now,
+        updatedAt: now,
+      },
+    ]);
+  });
+
+  it("returns all companies when scope is all", async () => {
+    vi.mocked(companyRepository.findAll).mockResolvedValue([createdCompany]);
+
+    await companyService.listCompanies({ scope: "all" });
+
+    expect(companyRepository.findAll).toHaveBeenCalled();
+    expect(companyRepository.findSearchable).not.toHaveBeenCalled();
+  });
+});
 
 describe("companyService.createCompany", () => {
   beforeEach(() => {

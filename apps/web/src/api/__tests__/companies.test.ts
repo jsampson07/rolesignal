@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   bulkImportCompanies,
   CompaniesRequestError,
+  fetchAdminCompanies,
+  fetchCompanies,
 } from "../companies.js";
 
 afterEach(() => {
@@ -10,6 +12,38 @@ afterEach(() => {
 });
 
 describe("companies API helpers", () => {
+  describe("fetchCompanies", () => {
+    it("loads searchable companies from the default endpoint", async () => {
+      const fetchMock = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ companies: [{ id: "company_1", name: "Acme Corp" }] }),
+      });
+      vi.stubGlobal("fetch", fetchMock);
+
+      const result = await fetchCompanies();
+
+      expect(fetchMock).toHaveBeenCalledWith("/companies");
+      expect(result.companies).toHaveLength(1);
+    });
+  });
+
+  describe("fetchAdminCompanies", () => {
+    it("loads all companies from the admin scope endpoint with credentials", async () => {
+      const fetchMock = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ companies: [{ id: "company_1", name: "Acme Corp" }] }),
+      });
+      vi.stubGlobal("fetch", fetchMock);
+
+      const result = await fetchAdminCompanies();
+
+      expect(fetchMock).toHaveBeenCalledWith("/companies?scope=all", {
+        credentials: "include",
+      });
+      expect(result.companies).toHaveLength(1);
+    });
+  });
+
   describe("bulkImportCompanies", () => {
     it("posts to the bulk import endpoint with credentials", async () => {
       const fetchMock = vi.fn().mockResolvedValue({

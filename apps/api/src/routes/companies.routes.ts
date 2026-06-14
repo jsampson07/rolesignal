@@ -1,6 +1,7 @@
 import { Router } from "express";
 
 import { requireAdmin } from "../middleware/admin.middleware.js";
+import type { CompanyListScope } from "../services/company.service.js";
 import { companyService } from "../services/company.service.js";
 import { CompanyError } from "../services/company.errors.js";
 import {
@@ -175,9 +176,54 @@ function respondToCompanyError(error: unknown, res: import("express").Response):
   res.status(500).json({ error: "Internal server error" });
 }
 
-companiesRouter.get("/", async (_req, res) => {
+function parseCompanyListScope(value: unknown): CompanyListScope | "invalid" {
+  if (value === undefined) {
+    return "searchable";
+  }
+
+  if (typeof value !== "string") {
+    return "invalid";
+  }
+
+  const normalized = value.trim().toLowerCase();
+  if (normalized.length === 0 || normalized === "searchable") {
+    return "searchable";
+  }
+
+  if (normalized === "all") {
+    return "all";
+  }
+
+  return "invalid";
+}
+
+async function authorizeAdminRequest(req: import("express").Request, res: import("express").Response): Promise<boolean> {
+  let authorized = false;
+
+  await requireAdmin(req, res, () => {
+    authorized = true;
+  });
+
+  return authorized;
+}
+
+companiesRouter.get("/", async (req, res) => {
+  const scope = parseCompanyListScope(req.query.scope);
+
+  if (scope === "invalid") {
+    res.status(400).json({ error: 'Invalid scope. Expected "searchable" or "all".' });
+    return;
+  }
+
+  if (scope === "all") {
+    const authorized = await authorizeAdminRequest(req, res);
+    if (!authorized) {
+      return;
+    }
+  }
+
   try {
-    const companies = await companyService.listCompanies();
+    const companies = await companyService.listCompanies({ scope });
     res.status(200).json({ companies });
   } catch (error) {
     console.error("GET /companies failed:", error);

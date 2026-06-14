@@ -8,6 +8,7 @@ import { ingestionRouter } from "./routes/ingestion.routes.js";
 import { jobsRouter } from "./routes/jobs.routes.js";
 import { savedSearchesRouter } from "./routes/saved-searches.routes.js";
 import { searchRouter } from "./routes/search.routes.js";
+import { sourceDiscoveriesBatchRouter } from "./routes/source-discoveries-batch.routes.js";
 
 export const createApp = () => {
   const app = express();
@@ -20,6 +21,7 @@ export const createApp = () => {
   app.use("/saved-searches", savedSearchesRouter);
   app.use("/companies", companiesRouter);
   app.use("/ingestion", ingestionRouter);
+  app.use("/source-discoveries", sourceDiscoveriesBatchRouter);
   app.use("/jobs", jobsRouter);
 
   return app;
