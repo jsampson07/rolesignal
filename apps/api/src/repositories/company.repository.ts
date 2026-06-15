@@ -57,4 +57,22 @@ export const companyRepository = {
       },
     });
   },
+
+  update(
+    id: string,
+    data: {
+      name: string;
+      websiteUrl: string | null;
+      careersUrl: string | null;
+    },
+  ) {
+    return prisma.company.update({
+      where: { id },
+      data: {
+        name: data.name,
+        websiteUrl: data.websiteUrl,
+        careersUrl: data.careersUrl,
+      },
+    });
+  },
 };
