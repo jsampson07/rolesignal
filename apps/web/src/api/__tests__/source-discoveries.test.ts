@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  bulkConvertSourceDiscoveries,
   convertSourceDiscovery,
+  fetchActionableSourceDiscoveries,
   fetchSourceDiscoveries,
   rejectSourceDiscovery,
   runSourceDiscovery,
@@ -111,6 +113,58 @@ describe("source-discoveries API helpers", () => {
         `/companies/${companyId}/source-discoveries/${discoveryId}/convert`,
         { method: "POST", credentials: "include" },
       );
+    });
+  });
+
+  describe("fetchActionableSourceDiscoveries", () => {
+    it("requests the actionable discoveries endpoint", async () => {
+      const fetchMock = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ discoveries: [] }),
+      });
+      vi.stubGlobal("fetch", fetchMock);
+
+      await fetchActionableSourceDiscoveries();
+
+      expect(fetchMock).toHaveBeenCalledWith("/source-discoveries/actionable", {
+        credentials: "include",
+      });
+    });
+
+    it("passes a limit query parameter when provided", async () => {
+      const fetchMock = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ discoveries: [] }),
+      });
+      vi.stubGlobal("fetch", fetchMock);
+
+      await fetchActionableSourceDiscoveries(25);
+
+      expect(fetchMock).toHaveBeenCalledWith("/source-discoveries/actionable?limit=25", {
+        credentials: "include",
+      });
+    });
+  });
+
+  describe("bulkConvertSourceDiscoveries", () => {
+    it("posts discoveryIds to the bulk convert endpoint", async () => {
+      const fetchMock = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          summary: { total: 1, succeeded: 1, failed: 0, created: 1, reused: 0 },
+          results: [],
+        }),
+      });
+      vi.stubGlobal("fetch", fetchMock);
+
+      await bulkConvertSourceDiscoveries([discoveryId]);
+
+      expect(fetchMock).toHaveBeenCalledWith("/source-discoveries/bulk-convert", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ discoveryIds: [discoveryId] }),
+      });
     });
   });
 });

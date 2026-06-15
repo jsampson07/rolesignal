@@ -25,7 +25,9 @@ import {
   SourceDiscoveryBatchRequestError,
 } from "../api/source-discovery-batch.js";
 import {
+  bulkConvertSourceDiscoveries,
   convertSourceDiscovery,
+  fetchActionableSourceDiscoveries,
   fetchSourceDiscoveries,
   rejectSourceDiscovery,
   runSourceDiscovery,
@@ -48,6 +50,7 @@ import { IngestionRunDetailDrawer } from "../components/admin/IngestionRunDetail
 import { IngestionRunsTable } from "../components/admin/IngestionRunsTable.js";
 import { SourceDiscoveryBatchPanel } from "../components/admin/SourceDiscoveryBatchPanel.js";
 import type { SourceDiscoveryBatchRunMode } from "../components/admin/SourceDiscoveryBatchPanel.js";
+import { SourceDiscoveryBulkConvertPanel } from "../components/admin/SourceDiscoveryBulkConvertPanel.js";
 import { SourceDiscoveryReviewPanel } from "../components/admin/SourceDiscoveryReviewPanel.js";
 import type {
   BulkImportCompaniesResponse,
@@ -60,8 +63,11 @@ import type {
 import type { IngestionRunListItem } from "../types/ingestion.js";
 import type { CompanyResponse } from "../types/search.js";
 import type {
+  BulkConvertDiscoveryRowResult,
+  BulkConvertDiscoveriesSummary,
   ConvertCompanySourceResult,
   DiscoveredCompanySourceResponse,
+  RecentBulkConvertFeedback,
 } from "../types/source-discovery.js";
 import type { SourceDiscoveryBatchRun } from "../types/source-discovery-batch.js";
 import { formatRunDiscoverySuccessMessage } from "../utils/formatRunDiscoverySuccessMessage.js";
@@ -72,6 +78,11 @@ import {
   isTerminalSourceDiscoveryBatchRunStatus,
   shouldRefreshDiscoveriesAfterBatchRun,
 } from "../utils/sourceDiscoveryBatchRunDisplay.js";
+import {
+  runActionableDiscoveriesLoad,
+  runCompanyDiscoveriesLoad,
+} from "../admin/discoveryListLoad.js";
+import { buildRecentBulkConvertFeedback } from "../admin/bulkConvertAdminState.js";
 
 const RUNS_POLL_INTERVAL_MS = 2000;
 const RUNS_POLL_MAX_DURATION_MS = 60_000;
@@ -187,6 +198,28 @@ export function IngestionAdminPage() {
     string | null
   >(null);
 
+  const [actionableDiscoveries, setActionableDiscoveries] = useState<
+    DiscoveredCompanySourceResponse[]
+  >([]);
+  const [selectedBulkDiscoveryIds, setSelectedBulkDiscoveryIds] = useState<string[]>([]);
+  const [bulkConvertRowResults, setBulkConvertRowResults] = useState<
+    Record<string, BulkConvertDiscoveryRowResult>
+  >({});
+  const [bulkConvertSummary, setBulkConvertSummary] = useState<BulkConvertDiscoveriesSummary | null>(
+    null,
+  );
+  const [isLoadingActionableDiscoveries, setIsLoadingActionableDiscoveries] = useState(false);
+  const [isRefreshingActionableDiscoveries, setIsRefreshingActionableDiscoveries] = useState(false);
+  const [actionableDiscoveriesErrorMessage, setActionableDiscoveriesErrorMessage] = useState<
+    string | null
+  >(null);
+  const [isBulkConverting, setIsBulkConverting] = useState(false);
+  const [bulkConvertRequestErrorMessage, setBulkConvertRequestErrorMessage] = useState<
+    string | null
+  >(null);
+  const [recentBulkConvertFeedback, setRecentBulkConvertFeedback] =
+    useState<RecentBulkConvertFeedback | null>(null);
+
   const [batchDiscoveryRun, setBatchDiscoveryRun] = useState<SourceDiscoveryBatchRun | null>(null);
   const [batchDiscoveryRunMode, setBatchDiscoveryRunMode] =
     useState<SourceDiscoveryBatchRunMode>("all");
@@ -202,6 +235,13 @@ export function IngestionAdminPage() {
   const [runsPollingTarget, setRunsPollingTarget] = useState<RunsPollingTarget | null>(null);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const runsLoadInFlightRef = useRef(false);
+
+  const clearBulkConvertFeedback = useCallback(() => {
+    setBulkConvertSummary(null);
+    setBulkConvertRowResults({});
+    setBulkConvertRequestErrorMessage(null);
+    setRecentBulkConvertFeedback(null);
+  }, []);
 
   const loadCompanies = useCallback(async (options?: { isMounted?: () => boolean }) => {
     const isMounted = options?.isMounted ?? (() => true);
@@ -277,37 +317,63 @@ export function IngestionAdminPage() {
       const refreshing = options?.refreshing ?? false;
       const isMounted = options?.isMounted ?? (() => true);
 
-      if (refreshing) {
-        setIsRefreshingDiscoveries(true);
-      } else {
-        setIsLoadingDiscoveries(true);
-      }
-
-      setDiscoveriesErrorMessage(null);
-
-      try {
-        const response = await fetchSourceDiscoveries(companyId);
-        if (isMounted()) {
-          setDiscoveries(response.discoveries);
-        }
-      } catch (error) {
-        if (isMounted()) {
+      await runCompanyDiscoveriesLoad({
+        refreshing,
+        isMounted,
+        fetchDiscoveries: () => fetchSourceDiscoveries(companyId),
+        setRefreshing: setIsRefreshingDiscoveries,
+        setLoading: setIsLoadingDiscoveries,
+        clearError: () => setDiscoveriesErrorMessage(null),
+        applySuccess: (discoveries) => setDiscoveries(discoveries),
+        applyError: (error) => {
           setDiscoveries([]);
           if (error instanceof SourceDiscoveriesRequestError) {
             setDiscoveriesErrorMessage(error.message);
           } else {
             setDiscoveriesErrorMessage("Something went wrong while loading discovered sources.");
           }
-        }
-      } finally {
-        if (isMounted()) {
-          if (refreshing) {
-            setIsRefreshingDiscoveries(false);
+        },
+      });
+    },
+    [],
+  );
+
+  const loadActionableDiscoveries = useCallback(
+    async (options?: { refreshing?: boolean; isMounted?: () => boolean }) => {
+      const refreshing = options?.refreshing ?? false;
+      const isMounted = options?.isMounted ?? (() => true);
+
+      await runActionableDiscoveriesLoad({
+        refreshing,
+        isMounted,
+        fetchActionable: fetchActionableSourceDiscoveries,
+        setRefreshing: setIsRefreshingActionableDiscoveries,
+        setLoading: setIsLoadingActionableDiscoveries,
+        clearError: () => setActionableDiscoveriesErrorMessage(null),
+        applySuccess: (discoveries) => {
+          setActionableDiscoveries(discoveries);
+          setSelectedBulkDiscoveryIds((currentSelected) =>
+            currentSelected.filter((id) => discoveries.some((discovery) => discovery.id === id)),
+          );
+          setBulkConvertRowResults((currentRowResults) =>
+            Object.fromEntries(
+              Object.entries(currentRowResults).filter(([id]) =>
+                discoveries.some((discovery) => discovery.id === id),
+              ),
+            ),
+          );
+        },
+        applyError: (error) => {
+          setActionableDiscoveries([]);
+          if (error instanceof SourceDiscoveriesRequestError) {
+            setActionableDiscoveriesErrorMessage(error.message);
           } else {
-            setIsLoadingDiscoveries(false);
+            setActionableDiscoveriesErrorMessage(
+              "Something went wrong while loading actionable discoveries.",
+            );
           }
-        }
-      }
+        },
+      });
     },
     [],
   );
@@ -387,6 +453,16 @@ export function IngestionAdminPage() {
       isMounted = false;
     };
   }, [loadBatchDiscoveryRuns]);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    void loadActionableDiscoveries({ isMounted: () => isMounted });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [loadActionableDiscoveries]);
 
   useEffect(() => {
     if (selectedCompanyId === null) {
@@ -593,6 +669,8 @@ export function IngestionAdminPage() {
 
         if (isTerminalSourceDiscoveryBatchRunStatus(updatedRun.status)) {
           setIsPollingBatchDiscovery(false);
+          clearBulkConvertFeedback();
+          void loadActionableDiscoveries({ refreshing: true, isMounted: () => isMounted });
           if (shouldRefreshDiscoveriesAfterBatchRun(updatedRun, selectedCompanyId)) {
             void loadDiscoveries(selectedCompanyId!, { refreshing: true });
           }
@@ -613,7 +691,7 @@ export function IngestionAdminPage() {
       window.clearInterval(intervalId);
       setIsPollingBatchDiscovery(false);
     };
-  }, [batchDiscoveryRun, refreshBatchDiscoveryRun, selectedCompanyId, loadDiscoveries]);
+  }, [batchDiscoveryRun, refreshBatchDiscoveryRun, selectedCompanyId, loadDiscoveries, loadActionableDiscoveries, clearBulkConvertFeedback]);
 
   const selectedSource =
     sources.find((source) => source.id === selectedSourceId) ?? null;
@@ -857,6 +935,7 @@ export function IngestionAdminPage() {
     setIsStartingBatchDiscovery(true);
     setBatchDiscoveryErrorMessage(null);
     setDismissedBatchRunId(null);
+    clearBulkConvertFeedback();
 
     try {
       const response =
@@ -969,6 +1048,7 @@ export function IngestionAdminPage() {
     try {
       await rejectSourceDiscovery(selectedCompanyId, discoveryId);
       await loadDiscoveries(selectedCompanyId, { refreshing: true });
+      void loadActionableDiscoveries({ refreshing: true });
     } catch (error) {
       if (error instanceof SourceDiscoveriesRequestError) {
         setDiscoveryActionErrorMessage(error.message);
@@ -996,6 +1076,7 @@ export function IngestionAdminPage() {
       await loadDiscoveries(selectedCompanyId, { refreshing: true });
       await loadSources(selectedCompanyId, { clearSelection: false });
       setSelectedSourceId(result.companySource.id);
+      void loadActionableDiscoveries({ refreshing: true });
     } catch (error) {
       if (error instanceof SourceDiscoveriesRequestError) {
         setDiscoveryActionErrorMessage(error.message);
@@ -1003,8 +1084,89 @@ export function IngestionAdminPage() {
         setDiscoveryActionErrorMessage("Something went wrong while converting the discovery.");
       }
       await loadDiscoveries(selectedCompanyId, { refreshing: true });
+      void loadActionableDiscoveries({ refreshing: true });
     } finally {
       setActingDiscoveryId(null);
+    }
+  };
+
+  const handleRefreshActionableDiscoveries = () => {
+    clearBulkConvertFeedback();
+    void loadActionableDiscoveries({ refreshing: true });
+  };
+
+  const handleToggleBulkDiscovery = (discoveryId: string) => {
+    setSelectedBulkDiscoveryIds((current) =>
+      current.includes(discoveryId)
+        ? current.filter((id) => id !== discoveryId)
+        : [...current, discoveryId],
+    );
+    setBulkConvertRequestErrorMessage(null);
+  };
+
+  const handleSelectAllActionableDiscoveries = () => {
+    setSelectedBulkDiscoveryIds(actionableDiscoveries.map((discovery) => discovery.id));
+    setBulkConvertRequestErrorMessage(null);
+  };
+
+  const handleClearBulkDiscoverySelection = () => {
+    setSelectedBulkDiscoveryIds([]);
+    setBulkConvertRequestErrorMessage(null);
+  };
+
+  const handleBulkConvertDiscoveries = async () => {
+    if (selectedBulkDiscoveryIds.length === 0) {
+      return;
+    }
+
+    setIsBulkConverting(true);
+    setBulkConvertRequestErrorMessage(null);
+    setBulkConvertSummary(null);
+    setBulkConvertRowResults({});
+
+    try {
+      const result = await bulkConvertSourceDiscoveries(selectedBulkDiscoveryIds);
+      const nextRowResults: Record<string, BulkConvertDiscoveryRowResult> = {};
+      const affectedCompanyIds = new Set<string>();
+
+      for (const rowResult of result.results) {
+        nextRowResults[rowResult.discoveryId] = rowResult;
+        if (rowResult.status === "succeeded") {
+          affectedCompanyIds.add(rowResult.companySource.companyId);
+        } else if (rowResult.discovery?.companyId !== null && rowResult.discovery?.companyId !== undefined) {
+          affectedCompanyIds.add(rowResult.discovery.companyId);
+        }
+      }
+
+      setBulkConvertRowResults(nextRowResults);
+      setBulkConvertSummary(result.summary);
+      setRecentBulkConvertFeedback(buildRecentBulkConvertFeedback(result.results));
+      setSelectedBulkDiscoveryIds((current) =>
+        current.filter((id) => {
+          const rowResult = nextRowResults[id];
+          return rowResult?.status !== "succeeded";
+        }),
+      );
+
+      await loadActionableDiscoveries({ refreshing: true });
+
+      if (
+        selectedCompanyId !== null &&
+        affectedCompanyIds.has(selectedCompanyId)
+      ) {
+        await loadDiscoveries(selectedCompanyId, { refreshing: true });
+        await loadSources(selectedCompanyId, { clearSelection: false });
+      }
+    } catch (error) {
+      if (error instanceof SourceDiscoveriesRequestError) {
+        setBulkConvertRequestErrorMessage(error.message);
+      } else {
+        setBulkConvertRequestErrorMessage(
+          "Something went wrong while bulk converting discoveries.",
+        );
+      }
+    } finally {
+      setIsBulkConverting(false);
     }
   };
 
@@ -1105,6 +1267,24 @@ export function IngestionAdminPage() {
         onClearSelection={handleBatchDiscoveryClearSelection}
         onStart={() => void handleStartBatchDiscovery()}
         onDismissLatest={handleDismissBatchDiscovery}
+      />
+
+      <SourceDiscoveryBulkConvertPanel
+        discoveries={actionableDiscoveries}
+        selectedDiscoveryIds={selectedBulkDiscoveryIds}
+        rowResults={bulkConvertRowResults}
+        convertSummary={bulkConvertSummary}
+        recentBulkConvertFeedback={recentBulkConvertFeedback}
+        isLoading={isLoadingActionableDiscoveries}
+        isRefreshing={isRefreshingActionableDiscoveries}
+        isConverting={isBulkConverting}
+        errorMessage={actionableDiscoveriesErrorMessage}
+        convertRequestErrorMessage={bulkConvertRequestErrorMessage}
+        onRefresh={handleRefreshActionableDiscoveries}
+        onToggleDiscovery={handleToggleBulkDiscovery}
+        onSelectAll={handleSelectAllActionableDiscoveries}
+        onClearSelection={handleClearBulkDiscoverySelection}
+        onConvertSelected={() => void handleBulkConvertDiscoveries()}
       />
 
       <SourceDiscoveryReviewPanel

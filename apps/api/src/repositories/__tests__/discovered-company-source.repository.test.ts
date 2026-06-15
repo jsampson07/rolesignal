@@ -14,7 +14,10 @@ vi.mock("../../db/prisma.js", () => ({
 
 import { prisma } from "../../db/prisma.js";
 import { discoveredCompanySourceRepository } from "../discovered-company-source.repository.js";
-import { DISCOVERED_SOURCE_STATUS_PENDING } from "../../types/discovered-company-source-status.js";
+import {
+  DISCOVERED_SOURCE_STATUS_FAILED,
+  DISCOVERED_SOURCE_STATUS_PENDING,
+} from "../../types/discovered-company-source-status.js";
 
 describe("discoveredCompanySourceRepository.createDiscoveredCompanySource", () => {
   beforeEach(() => {
@@ -170,6 +173,68 @@ describe("discoveredCompanySourceRepository.listDiscoveredCompanySourcesByStatus
     expect(prisma.discoveredCompanySource.findMany).toHaveBeenCalledWith({
       where: { status: DISCOVERED_SOURCE_STATUS_PENDING },
       orderBy: { createdAt: "desc" },
+    });
+  });
+});
+
+describe("discoveredCompanySourceRepository.listActionableDiscoveredCompanySources", () => {
+  beforeEach(() => {
+    vi.mocked(prisma.discoveredCompanySource.findMany).mockReset();
+  });
+
+  it("lists pending and failed discoveries with a companyId", async () => {
+    vi.mocked(prisma.discoveredCompanySource.findMany).mockResolvedValue([]);
+
+    await discoveredCompanySourceRepository.listActionableDiscoveredCompanySources();
+
+    expect(prisma.discoveredCompanySource.findMany).toHaveBeenCalledWith({
+      where: {
+        status: {
+          in: [DISCOVERED_SOURCE_STATUS_PENDING, DISCOVERED_SOURCE_STATUS_FAILED],
+        },
+        companyId: { not: null },
+      },
+      orderBy: { createdAt: "desc" },
+    });
+  });
+
+  it("applies a limit when provided", async () => {
+    vi.mocked(prisma.discoveredCompanySource.findMany).mockResolvedValue([]);
+
+    await discoveredCompanySourceRepository.listActionableDiscoveredCompanySources({ limit: 25 });
+
+    expect(prisma.discoveredCompanySource.findMany).toHaveBeenCalledWith({
+      where: {
+        status: {
+          in: [DISCOVERED_SOURCE_STATUS_PENDING, DISCOVERED_SOURCE_STATUS_FAILED],
+        },
+        companyId: { not: null },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 25,
+    });
+  });
+});
+
+describe("discoveredCompanySourceRepository.findDiscoveredCompanySourcesByIds", () => {
+  beforeEach(() => {
+    vi.mocked(prisma.discoveredCompanySource.findMany).mockReset();
+  });
+
+  it("returns an empty array without querying when ids is empty", async () => {
+    const result = await discoveredCompanySourceRepository.findDiscoveredCompanySourcesByIds([]);
+
+    expect(result).toEqual([]);
+    expect(prisma.discoveredCompanySource.findMany).not.toHaveBeenCalled();
+  });
+
+  it("queries by id list", async () => {
+    vi.mocked(prisma.discoveredCompanySource.findMany).mockResolvedValue([]);
+
+    await discoveredCompanySourceRepository.findDiscoveredCompanySourcesByIds(["disc_1", "disc_2"]);
+
+    expect(prisma.discoveredCompanySource.findMany).toHaveBeenCalledWith({
+      where: { id: { in: ["disc_1", "disc_2"] } },
     });
   });
 });
