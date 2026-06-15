@@ -1,6 +1,8 @@
 import type { ApiErrorResponse } from "../types/company-source.js";
 import type {
+  BulkConvertSourceDiscoveriesResponse,
   ConvertSourceDiscoveryResponse,
+  ListActionableSourceDiscoveriesResponse,
   ListSourceDiscoveriesResponse,
   RejectSourceDiscoveryResponse,
   RunSourceDiscoveryResponse,
@@ -31,6 +33,10 @@ async function readErrorMessage(response: Response, fallback: string): Promise<s
 
 function companySourceDiscoveriesUrl(companyId: string): string {
   return `${apiBaseUrl}/companies/${encodeURIComponent(companyId)}/source-discoveries`;
+}
+
+function sourceDiscoveriesUrl(): string {
+  return `${apiBaseUrl}/source-discoveries`;
 }
 
 export async function fetchSourceDiscoveries(
@@ -132,4 +138,63 @@ export async function convertSourceDiscovery(
   }
 
   return (await response.json()) as ConvertSourceDiscoveryResponse;
+}
+
+export async function fetchActionableSourceDiscoveries(
+  limit?: number,
+): Promise<ListActionableSourceDiscoveriesResponse> {
+  const params = new URLSearchParams();
+  if (limit !== undefined) {
+    params.set("limit", String(limit));
+  }
+
+  const query = params.toString();
+  const url = query.length > 0
+    ? `${sourceDiscoveriesUrl()}/actionable?${query}`
+    : `${sourceDiscoveriesUrl()}/actionable`;
+  let response: Response;
+
+  try {
+    response = await fetch(url, { credentials });
+  } catch {
+    throw new SourceDiscoveriesRequestError("Could not reach the API. Is the backend running?");
+  }
+
+  if (!response.ok) {
+    const message = await readErrorMessage(
+      response,
+      `Failed to load actionable source discoveries (${response.status}).`,
+    );
+    throw new SourceDiscoveriesRequestError(message);
+  }
+
+  return (await response.json()) as ListActionableSourceDiscoveriesResponse;
+}
+
+export async function bulkConvertSourceDiscoveries(
+  discoveryIds: string[],
+): Promise<BulkConvertSourceDiscoveriesResponse> {
+  const url = `${sourceDiscoveriesUrl()}/bulk-convert`;
+  let response: Response;
+
+  try {
+    response = await fetch(url, {
+      method: "POST",
+      credentials,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ discoveryIds }),
+    });
+  } catch {
+    throw new SourceDiscoveriesRequestError("Could not reach the API. Is the backend running?");
+  }
+
+  if (!response.ok) {
+    const message = await readErrorMessage(
+      response,
+      `Failed to bulk convert source discoveries (${response.status}).`,
+    );
+    throw new SourceDiscoveriesRequestError(message);
+  }
+
+  return (await response.json()) as BulkConvertSourceDiscoveriesResponse;
 }

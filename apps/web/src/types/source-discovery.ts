@@ -78,3 +78,63 @@ export type RunSourceDiscoveryResponse = {
   candidates: SourceDiscoveryCandidateResult[];
   skipped: SourceDiscoverySkippedCandidate[];
 };
+
+export type BulkConvertDiscoveryRowStatus = "succeeded" | "failed";
+
+export type BulkConvertDiscoveryRowResult =
+  | {
+      discoveryId: string;
+      status: "succeeded";
+      outcome: "created" | "reused";
+      discovery: DiscoveredCompanySourceResponse;
+      companySource: ConvertCompanySourceResult;
+    }
+  | {
+      discoveryId: string;
+      status: "failed";
+      code: string;
+      error: string;
+      discovery?: DiscoveredCompanySourceResponse;
+    };
+
+export type BulkConvertDiscoveriesSummary = {
+  total: number;
+  succeeded: number;
+  failed: number;
+  created: number;
+  reused: number;
+};
+
+export type BulkConvertSourceDiscoveriesResponse = {
+  summary: BulkConvertDiscoveriesSummary;
+  results: BulkConvertDiscoveryRowResult[];
+};
+
+export type ListActionableSourceDiscoveriesResponse = {
+  discoveries: DiscoveredCompanySourceResponse[];
+};
+
+export type RecentBulkConvertedSource = {
+  discoveryId: string;
+  companyId: string;
+  companyName: string;
+  provider: AtsProvider;
+  externalId: string;
+  sourceUrl: string;
+  outcome: "created" | "reused";
+  companySourceId: string;
+};
+
+export type RecentBulkConvertFailure = {
+  discoveryId: string;
+  companyName: string | null;
+  provider: AtsProvider | null;
+  externalId: string | null;
+  sourceUrl: string | null;
+  error: string;
+};
+
+export type RecentBulkConvertFeedback = {
+  succeeded: RecentBulkConvertedSource[];
+  failed: RecentBulkConvertFailure[];
+};

@@ -15,7 +15,10 @@ vi.mock("../../repositories/company-source.repository.js", () => ({
 vi.mock("../../repositories/discovered-company-source.repository.js", () => ({
   discoveredCompanySourceRepository: {
     listDiscoveredCompanySourcesByCompanyId: vi.fn(),
+    listActionableDiscoveredCompanySources: vi.fn(),
+    findDiscoveredCompanySourcesByIds: vi.fn(),
     findDiscoveredCompanySourceByIdAndCompanyId: vi.fn(),
+    findDiscoveredCompanySourceById: vi.fn(),
     updateDiscoveredCompanySource: vi.fn(),
   },
 }));
@@ -391,5 +394,213 @@ describe("sourceDiscoveryReviewService error types", () => {
 
     expect(error).toBeInstanceOf(SourceDiscoveryReviewError);
     expect(error.code).toBe("DISCOVERY_NOT_FOUND");
+  });
+});
+
+describe("sourceDiscoveryReviewService.listActionableDiscoveries", () => {
+  beforeEach(() => {
+    vi.mocked(discoveredCompanySourceRepository.listActionableDiscoveredCompanySources).mockReset();
+  });
+
+  it("returns pending and failed discoveries across companies", async () => {
+    vi.mocked(
+      discoveredCompanySourceRepository.listActionableDiscoveredCompanySources,
+    ).mockResolvedValue([pendingDiscovery]);
+
+    const result = await sourceDiscoveryReviewService.listActionableDiscoveries();
+
+    expect(result.discoveries).toHaveLength(1);
+    expect(
+      discoveredCompanySourceRepository.listActionableDiscoveredCompanySources,
+    ).toHaveBeenCalledWith({ limit: 500 });
+  });
+});
+
+describe("sourceDiscoveryReviewService.bulkConvertDiscoveries", () => {
+  beforeEach(() => {
+    vi.mocked(discoveredCompanySourceRepository.findDiscoveredCompanySourcesByIds).mockReset();
+    vi.mocked(discoveredCompanySourceRepository.findDiscoveredCompanySourceByIdAndCompanyId).mockReset();
+    vi.mocked(discoveredCompanySourceRepository.findDiscoveredCompanySourceById).mockReset();
+    vi.mocked(discoveredCompanySourceRepository.updateDiscoveredCompanySource).mockReset();
+    vi.mocked(companySourceRepository.getCompanySourceByIdAndCompanyId).mockReset();
+    vi.mocked(companySourceRegistrationService.registerCompanySource).mockReset();
+  });
+
+  it("returns invalid for an empty discoveryIds array", async () => {
+    const result = await sourceDiscoveryReviewService.bulkConvertDiscoveries([]);
+
+    expect(result).toBe("invalid");
+  });
+
+  it("returns too_many when discoveryIds exceed the max", async () => {
+    const ids = Array.from({ length: 101 }, (_, index) => `disc_${index}`);
+
+    const result = await sourceDiscoveryReviewService.bulkConvertDiscoveries(ids);
+
+    expect(result).toBe("too_many");
+  });
+
+  it("converts multiple discoveries with per-item results", async () => {
+    const discoveryTwo = {
+      ...pendingDiscovery,
+      id: "disc_2",
+      companyId: "company_other",
+      externalId: "other",
+      sourceUrl: "https://boards.greenhouse.io/other",
+    };
+
+    vi.mocked(discoveredCompanySourceRepository.findDiscoveredCompanySourcesByIds).mockResolvedValue(
+      [pendingDiscovery, discoveryTwo],
+    );
+    vi.mocked(companySourceRegistrationService.registerCompanySource)
+      .mockResolvedValueOnce({
+        id: companySource.id,
+        companyId,
+        provider: "greenhouse",
+        externalId: "acme",
+        displayName: companySource.displayName,
+        enabled: true,
+        outcome: "created",
+      })
+      .mockResolvedValueOnce({
+        id: "src_2",
+        companyId: "company_other",
+        provider: "greenhouse",
+        externalId: "other",
+        displayName: "Other Greenhouse board",
+        enabled: true,
+        outcome: "created",
+      });
+    vi.mocked(discoveredCompanySourceRepository.updateDiscoveredCompanySource)
+      .mockResolvedValueOnce({
+        ...pendingDiscovery,
+        status: "converted",
+        convertedCompanySourceId: companySource.id,
+      })
+      .mockResolvedValueOnce({
+        ...discoveryTwo,
+        status: "converted",
+        convertedCompanySourceId: "src_2",
+      });
+
+    const result = await sourceDiscoveryReviewService.bulkConvertDiscoveries([
+      discoveryId,
+      "disc_2",
+    ]);
+
+    expect(result).toMatchObject({
+      summary: {
+        total: 2,
+        succeeded: 2,
+        failed: 0,
+        created: 2,
+        reused: 0,
+      },
+    });
+    expect(companySourceRegistrationService.registerCompanySource).toHaveBeenCalledTimes(2);
+  });
+
+  it("returns failed items without aborting the rest", async () => {
+    vi.mocked(discoveredCompanySourceRepository.findDiscoveredCompanySourcesByIds).mockResolvedValue(
+      [pendingDiscovery],
+    );
+    vi.mocked(companySourceRegistrationService.registerCompanySource).mockRejectedValue(
+      new CompanySourceRegistrationError(
+        "SOURCE_VERIFICATION_FAILED",
+        GREENHOUSE_SOURCE_VERIFICATION_ERROR_MESSAGE,
+      ),
+    );
+    vi.mocked(discoveredCompanySourceRepository.updateDiscoveredCompanySource).mockResolvedValue({
+      ...pendingDiscovery,
+      status: "pending",
+      errorMessage: GREENHOUSE_SOURCE_VERIFICATION_ERROR_MESSAGE,
+    });
+    vi.mocked(discoveredCompanySourceRepository.findDiscoveredCompanySourceById).mockResolvedValue({
+      ...pendingDiscovery,
+      status: "pending",
+      errorMessage: GREENHOUSE_SOURCE_VERIFICATION_ERROR_MESSAGE,
+    });
+
+    const result = await sourceDiscoveryReviewService.bulkConvertDiscoveries([discoveryId]);
+
+    expect(result).toMatchObject({
+      summary: { total: 1, succeeded: 0, failed: 1, created: 0, reused: 0 },
+    });
+    if (result === "invalid" || result === "too_many") {
+      throw new Error("expected bulk convert result");
+    }
+    expect(result.results[0]).toMatchObject({
+      discoveryId,
+      status: "failed",
+      code: "SOURCE_VERIFICATION_FAILED",
+    });
+  });
+
+  it("returns failed for rejected discoveries submitted manually", async () => {
+    vi.mocked(discoveredCompanySourceRepository.findDiscoveredCompanySourcesByIds).mockResolvedValue([
+      { ...pendingDiscovery, status: "rejected" },
+    ]);
+
+    const result = await sourceDiscoveryReviewService.bulkConvertDiscoveries([discoveryId]);
+
+    expect(result).toMatchObject({
+      summary: { total: 1, succeeded: 0, failed: 1 },
+    });
+    if (result === "invalid" || result === "too_many") {
+      throw new Error("expected bulk convert result");
+    }
+    expect(result.results[0]).toMatchObject({
+      status: "failed",
+      code: "DISCOVERY_NOT_ACTIONABLE",
+    });
+    expect(companySourceRegistrationService.registerCompanySource).not.toHaveBeenCalled();
+  });
+
+  it("returns succeeded/reused for already-converted discoveries", async () => {
+    vi.mocked(discoveredCompanySourceRepository.findDiscoveredCompanySourcesByIds).mockResolvedValue([
+      {
+        ...pendingDiscovery,
+        status: "converted",
+        convertedCompanySourceId: companySource.id,
+      },
+    ]);
+    vi.mocked(companySourceRepository.getCompanySourceByIdAndCompanyId).mockResolvedValue(
+      companySource,
+    );
+
+    const result = await sourceDiscoveryReviewService.bulkConvertDiscoveries([discoveryId]);
+
+    expect(result).toMatchObject({
+      summary: { total: 1, succeeded: 1, failed: 0, reused: 1, created: 0 },
+    });
+    expect(companySourceRegistrationService.registerCompanySource).not.toHaveBeenCalled();
+  });
+
+  it("deduplicates discovery IDs before processing", async () => {
+    vi.mocked(discoveredCompanySourceRepository.findDiscoveredCompanySourcesByIds).mockResolvedValue(
+      [pendingDiscovery],
+    );
+    vi.mocked(companySourceRegistrationService.registerCompanySource).mockResolvedValue({
+      id: companySource.id,
+      companyId,
+      provider: "greenhouse",
+      externalId: "acme",
+      displayName: companySource.displayName,
+      enabled: true,
+      outcome: "created",
+    });
+    vi.mocked(discoveredCompanySourceRepository.updateDiscoveredCompanySource).mockResolvedValue({
+      ...pendingDiscovery,
+      status: "converted",
+      convertedCompanySourceId: companySource.id,
+    });
+
+    const result = await sourceDiscoveryReviewService.bulkConvertDiscoveries([
+      discoveryId,
+      discoveryId,
+    ]);
+
+    expect(result).toMatchObject({ summary: { total: 1, succeeded: 1 } });
+    expect(companySourceRegistrationService.registerCompanySource).toHaveBeenCalledTimes(1);
   });
 });

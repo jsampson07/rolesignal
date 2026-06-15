@@ -6,7 +6,9 @@ import {
   SourceDiscoveryBatchError,
   SourceDiscoveryBatchEnqueueUnavailableError,
 } from "../services/source-discovery-batch.errors.js";
+import { sourceDiscoveryReviewService } from "../services/source-discovery-review.service.js";
 import type { SourceDiscoveryBatchScope } from "../types/source-discovery-batch.types.js";
+import { BULK_CONVERT_MAX_DISCOVERIES } from "../types/source-discovery-bulk-convert.types.js";
 
 function parseScope(body: unknown): SourceDiscoveryBatchScope | undefined {
   if (body === null || typeof body !== "object") {
@@ -49,6 +51,14 @@ function parseListLimit(query: unknown): number | undefined {
   }
 
   return parsed;
+}
+
+function parseBulkConvertDiscoveryIds(body: unknown): unknown {
+  if (body === null || typeof body !== "object") {
+    return undefined;
+  }
+
+  return (body as { discoveryIds?: unknown }).discoveryIds;
 }
 
 function respondToSourceDiscoveryBatchError(
@@ -98,6 +108,46 @@ function respondToSourceDiscoveryBatchError(
 const sourceDiscoveriesBatchRouter = Router();
 
 sourceDiscoveriesBatchRouter.use(requireAdmin);
+
+sourceDiscoveriesBatchRouter.get("/actionable", async (req, res) => {
+  try {
+    const result = await sourceDiscoveryReviewService.listActionableDiscoveries({
+      limit: parseListLimit(req.query),
+    });
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("GET /source-discoveries/actionable failed:", error);
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
+sourceDiscoveriesBatchRouter.post("/bulk-convert", async (req, res) => {
+  try {
+    const result = await sourceDiscoveryReviewService.bulkConvertDiscoveries(
+      parseBulkConvertDiscoveryIds(req.body),
+    );
+
+    if (result === "invalid") {
+      res.status(400).json({
+        error:
+          'Request body must include a non-empty "discoveryIds" array of non-empty strings',
+      });
+      return;
+    }
+
+    if (result === "too_many") {
+      res.status(400).json({
+        error: `Bulk conversion supports at most ${BULK_CONVERT_MAX_DISCOVERIES} discoveries per request`,
+      });
+      return;
+    }
+
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("POST /source-discoveries/bulk-convert failed:", error);
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
 
 sourceDiscoveriesBatchRouter.post("/batch-runs", async (req, res) => {
   try {

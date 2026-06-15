@@ -5,7 +5,10 @@ import type {
   CreateDiscoveredCompanySourceInput,
   UpdateDiscoveredCompanySourceInput,
 } from "../types/discovered-company-source.types.js";
-import { DISCOVERED_SOURCE_STATUS_PENDING } from "../types/discovered-company-source-status.js";
+import {
+  DISCOVERED_SOURCE_STATUS_FAILED,
+  DISCOVERED_SOURCE_STATUS_PENDING,
+} from "../types/discovered-company-source-status.js";
 
 export const discoveredCompanySourceRepository = {
   createDiscoveredCompanySource(data: CreateDiscoveredCompanySourceInput) {
@@ -60,6 +63,29 @@ export const discoveredCompanySourceRepository = {
     return prisma.discoveredCompanySource.findMany({
       where: { status },
       orderBy: { createdAt: "desc" },
+    });
+  },
+
+  listActionableDiscoveredCompanySources(options?: { limit?: number }) {
+    return prisma.discoveredCompanySource.findMany({
+      where: {
+        status: {
+          in: [DISCOVERED_SOURCE_STATUS_PENDING, DISCOVERED_SOURCE_STATUS_FAILED],
+        },
+        companyId: { not: null },
+      },
+      orderBy: { createdAt: "desc" },
+      ...(options?.limit !== undefined ? { take: options.limit } : {}),
+    });
+  },
+
+  findDiscoveredCompanySourcesByIds(ids: string[]) {
+    if (ids.length === 0) {
+      return Promise.resolve([]);
+    }
+
+    return prisma.discoveredCompanySource.findMany({
+      where: { id: { in: ids } },
     });
   },
 

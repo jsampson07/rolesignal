@@ -15,6 +15,13 @@ vi.mock("../../services/source-discovery-batch.service.js", () => ({
   },
 }));
 
+vi.mock("../../services/source-discovery-review.service.js", () => ({
+  sourceDiscoveryReviewService: {
+    listActionableDiscoveries: vi.fn(),
+    bulkConvertDiscoveries: vi.fn(),
+  },
+}));
+
 import type { SourceDiscoveryRunResponse } from "../../types/source-discovery-batch.types.js";
 import {
   SOURCE_DISCOVERY_RUN_STATUS_QUEUED,
@@ -24,6 +31,7 @@ import { createApp } from "../../app.js";
 import { SourceDiscoveryBatchEnqueueUnavailableError } from "../../services/source-discovery-batch.errors.js";
 import { SourceDiscoveryBatchError } from "../../services/source-discovery-batch.errors.js";
 import { sourceDiscoveryBatchService } from "../../services/source-discovery-batch.service.js";
+import { sourceDiscoveryReviewService } from "../../services/source-discovery-review.service.js";
 import {
   adminRequest,
   authCookie,
@@ -195,5 +203,97 @@ describe("GET /source-discoveries/batch-runs", () => {
     expect(response.status).toBe(200);
     expect(response.body.runs).toHaveLength(1);
     expect(sourceDiscoveryBatchService.listBatchRuns).toHaveBeenCalledWith(undefined);
+  });
+});
+
+describe("GET /source-discoveries/actionable", () => {
+  beforeEach(() => {
+    vi.mocked(sourceDiscoveryReviewService.listActionableDiscoveries).mockReset();
+  });
+
+  it("returns actionable discoveries", async () => {
+    vi.mocked(sourceDiscoveryReviewService.listActionableDiscoveries).mockResolvedValue({
+      discoveries: [],
+    });
+
+    const response = await adminRequest(app).get("/source-discoveries/actionable");
+
+    expect(response.status).toBe(200);
+    expect(response.body.discoveries).toEqual([]);
+    expect(sourceDiscoveryReviewService.listActionableDiscoveries).toHaveBeenCalledWith({
+      limit: undefined,
+    });
+  });
+
+  it("returns 401 for unauthenticated requests", async () => {
+    const response = await request(app).get("/source-discoveries/actionable");
+
+    expect(response.status).toBe(401);
+    expect(sourceDiscoveryReviewService.listActionableDiscoveries).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /source-discoveries/bulk-convert", () => {
+  beforeEach(() => {
+    vi.mocked(sourceDiscoveryReviewService.bulkConvertDiscoveries).mockReset();
+  });
+
+  it("returns 200 with per-item results", async () => {
+    vi.mocked(sourceDiscoveryReviewService.bulkConvertDiscoveries).mockResolvedValue({
+      summary: { total: 1, succeeded: 1, failed: 0, created: 1, reused: 0 },
+      results: [
+        {
+          discoveryId: "disc_1",
+          status: "succeeded",
+          outcome: "created",
+          discovery: {
+            id: "disc_1",
+            status: "converted",
+          },
+          companySource: {
+            id: "src_1",
+            outcome: "created",
+          },
+        },
+      ],
+    } as never);
+
+    const response = await adminRequest(app)
+      .post("/source-discoveries/bulk-convert")
+      .send({ discoveryIds: ["disc_1"] });
+
+    expect(response.status).toBe(200);
+    expect(response.body.summary.succeeded).toBe(1);
+    expect(sourceDiscoveryReviewService.bulkConvertDiscoveries).toHaveBeenCalledWith(["disc_1"]);
+  });
+
+  it("returns 400 for invalid body", async () => {
+    vi.mocked(sourceDiscoveryReviewService.bulkConvertDiscoveries).mockResolvedValue("invalid");
+
+    const response = await adminRequest(app)
+      .post("/source-discoveries/bulk-convert")
+      .send({ discoveryIds: [] });
+
+    expect(response.status).toBe(400);
+  });
+
+  it("returns 400 when too many discoveries are requested", async () => {
+    vi.mocked(sourceDiscoveryReviewService.bulkConvertDiscoveries).mockResolvedValue("too_many");
+
+    const response = await adminRequest(app)
+      .post("/source-discoveries/bulk-convert")
+      .send({ discoveryIds: ["disc_1"] });
+
+    expect(response.status).toBe(400);
+    expect(response.body.error).toContain("100");
+  });
+
+  it("returns 401 for unauthenticated requests", async () => {
+    const response = await request(app)
+      .post("/source-discoveries/bulk-convert")
+      .send({ discoveryIds: ["disc_1"] });
+
+    expect(response.status).toBe(401);
+    expect(sourceDiscoveryReviewService.bulkConvertDiscoveries).not.toHaveBeenCalled();
   });
 });

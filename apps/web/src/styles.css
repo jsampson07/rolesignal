@@ -1914,6 +1914,64 @@ a:focus-visible {
   min-width: 0;
 }
 
+.admin-bulk-convert-results {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border: 1px solid var(--rs-border);
+  border-radius: var(--rs-radius-md);
+  background: var(--rs-surface-muted);
+}
+
+.admin-bulk-convert-results--failed {
+  background: var(--rs-surface);
+}
+
+.admin-bulk-convert-results__header {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.admin-bulk-convert-results__title {
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.admin-bulk-convert-results__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.admin-bulk-convert-results__item {
+  display: grid;
+  gap: 0.125rem;
+  padding: 0.5rem 0.625rem;
+  border: 1px solid var(--rs-border);
+  border-radius: var(--rs-radius-sm);
+  background: var(--rs-surface);
+}
+
+.admin-bulk-convert-results__receipt {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.admin-bulk-convert-results__reference {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--rs-text-muted);
+  word-break: break-word;
+}
+
+.admin-bulk-convert-results__reference a {
+  color: inherit;
+}
+
 .admin-source-list {
   list-style: none;
   margin: 0;
