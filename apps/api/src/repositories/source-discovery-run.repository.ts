@@ -14,6 +14,7 @@ import {
 export type CreateSourceDiscoveryRunInput = {
   scope: SourceDiscoveryBatchScope;
   triggeredBy: string;
+  companyIds?: string[] | null;
 };
 
 export type SourceDiscoveryRunCounters = {
@@ -53,6 +54,10 @@ export const sourceDiscoveryRunRepository = {
         status: SOURCE_DISCOVERY_RUN_STATUS_QUEUED,
         scope: input.scope,
         triggeredBy: input.triggeredBy,
+        companyIds:
+          input.companyIds === undefined || input.companyIds === null
+            ? undefined
+            : (input.companyIds as Prisma.InputJsonValue),
       },
     });
   },

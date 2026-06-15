@@ -47,6 +47,7 @@ import { CompanySourceRegisterForm } from "../components/admin/CompanySourceRegi
 import { IngestionRunDetailDrawer } from "../components/admin/IngestionRunDetailDrawer.js";
 import { IngestionRunsTable } from "../components/admin/IngestionRunsTable.js";
 import { SourceDiscoveryBatchPanel } from "../components/admin/SourceDiscoveryBatchPanel.js";
+import type { SourceDiscoveryBatchRunMode } from "../components/admin/SourceDiscoveryBatchPanel.js";
 import { SourceDiscoveryReviewPanel } from "../components/admin/SourceDiscoveryReviewPanel.js";
 import type {
   BulkImportCompaniesResponse,
@@ -69,6 +70,7 @@ import {
   findActiveSourceDiscoveryBatchRun,
   isActiveSourceDiscoveryBatchRunStatus,
   isTerminalSourceDiscoveryBatchRunStatus,
+  shouldRefreshDiscoveriesAfterBatchRun,
 } from "../utils/sourceDiscoveryBatchRunDisplay.js";
 
 const RUNS_POLL_INTERVAL_MS = 2000;
@@ -186,6 +188,9 @@ export function IngestionAdminPage() {
   >(null);
 
   const [batchDiscoveryRun, setBatchDiscoveryRun] = useState<SourceDiscoveryBatchRun | null>(null);
+  const [batchDiscoveryRunMode, setBatchDiscoveryRunMode] =
+    useState<SourceDiscoveryBatchRunMode>("all");
+  const [batchSelectedCompanyIds, setBatchSelectedCompanyIds] = useState<string[]>([]);
   const [isStartingBatchDiscovery, setIsStartingBatchDiscovery] = useState(false);
   const [isPollingBatchDiscovery, setIsPollingBatchDiscovery] = useState(false);
   const [batchDiscoveryErrorMessage, setBatchDiscoveryErrorMessage] = useState<string | null>(
@@ -588,8 +593,8 @@ export function IngestionAdminPage() {
 
         if (isTerminalSourceDiscoveryBatchRunStatus(updatedRun.status)) {
           setIsPollingBatchDiscovery(false);
-          if (selectedCompanyId !== null) {
-            void loadDiscoveries(selectedCompanyId, { refreshing: true });
+          if (shouldRefreshDiscoveriesAfterBatchRun(updatedRun, selectedCompanyId)) {
+            void loadDiscoveries(selectedCompanyId!, { refreshing: true });
           }
         }
       } finally {
@@ -854,7 +859,13 @@ export function IngestionAdminPage() {
     setDismissedBatchRunId(null);
 
     try {
-      const response = await createSourceDiscoveryBatchRun();
+      const response =
+        batchDiscoveryRunMode === "selected"
+          ? await createSourceDiscoveryBatchRun({
+              scope: "selected_companies",
+              companyIds: batchSelectedCompanyIds,
+            })
+          : await createSourceDiscoveryBatchRun();
       setBatchDiscoveryRun(response.run);
     } catch (error) {
       if (error instanceof SourceDiscoveryBatchRequestError) {
@@ -868,6 +879,36 @@ export function IngestionAdminPage() {
     } finally {
       setIsStartingBatchDiscovery(false);
     }
+  };
+
+  const handleBatchDiscoveryRunModeChange = (mode: SourceDiscoveryBatchRunMode) => {
+    setBatchDiscoveryRunMode(mode);
+    setBatchDiscoveryErrorMessage(null);
+  };
+
+  const handleBatchDiscoveryToggleCompany = (companyId: string) => {
+    setBatchSelectedCompanyIds((current) =>
+      current.includes(companyId)
+        ? current.filter((id) => id !== companyId)
+        : [...current, companyId],
+    );
+    setBatchDiscoveryErrorMessage(null);
+  };
+
+  const handleBatchDiscoverySelectAllEligible = () => {
+    setBatchSelectedCompanyIds(
+      companies
+        .filter(
+          (company) => company.careersUrl !== null && company.careersUrl.trim().length > 0,
+        )
+        .map((company) => company.id),
+    );
+    setBatchDiscoveryErrorMessage(null);
+  };
+
+  const handleBatchDiscoveryClearSelection = () => {
+    setBatchSelectedCompanyIds([]);
+    setBatchDiscoveryErrorMessage(null);
   };
 
   const handleDismissBatchDiscovery = () => {
@@ -1049,12 +1090,19 @@ export function IngestionAdminPage() {
       </div>
 
       <SourceDiscoveryBatchPanel
+        companies={companies}
         eligibleCompanyCount={eligibleBatchDiscoveryCompanyCount}
+        runMode={batchDiscoveryRunMode}
+        selectedCompanyIds={batchSelectedCompanyIds}
         isStarting={isStartingBatchDiscovery}
         isPolling={isPollingBatchDiscovery}
         requestErrorMessage={batchDiscoveryErrorMessage}
         activeRun={activeBatchDiscoveryRun}
         latestCompletedRun={latestCompletedBatchDiscoveryRun}
+        onRunModeChange={handleBatchDiscoveryRunModeChange}
+        onToggleCompany={handleBatchDiscoveryToggleCompany}
+        onSelectAllEligible={handleBatchDiscoverySelectAllEligible}
+        onClearSelection={handleBatchDiscoveryClearSelection}
         onStart={() => void handleStartBatchDiscovery()}
         onDismissLatest={handleDismissBatchDiscovery}
       />

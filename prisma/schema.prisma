@@ -71,6 +71,7 @@ model SourceDiscoveryRun {
   errorMessage        String?   @db.Text
   failures            Json?
   queueJobId          String?
+  companyIds          Json?
 
   @@index([status])
   @@index([createdAt])

@@ -6,7 +6,6 @@ import {
   SourceDiscoveryBatchError,
   SourceDiscoveryBatchEnqueueUnavailableError,
 } from "../services/source-discovery-batch.errors.js";
-import { SOURCE_DISCOVERY_BATCH_SCOPE_ALL_WITH_CAREERS_URL } from "../types/source-discovery-batch.types.js";
 import type { SourceDiscoveryBatchScope } from "../types/source-discovery-batch.types.js";
 
 function parseScope(body: unknown): SourceDiscoveryBatchScope | undefined {
@@ -19,11 +18,19 @@ function parseScope(body: unknown): SourceDiscoveryBatchScope | undefined {
     return undefined;
   }
 
-  if (scope === SOURCE_DISCOVERY_BATCH_SCOPE_ALL_WITH_CAREERS_URL) {
-    return scope;
+  if (typeof scope !== "string") {
+    return scope as SourceDiscoveryBatchScope;
   }
 
   return scope as SourceDiscoveryBatchScope;
+}
+
+function parseCompanyIds(body: unknown): unknown {
+  if (body === null || typeof body !== "object") {
+    return undefined;
+  }
+
+  return (body as { companyIds?: unknown }).companyIds;
 }
 
 function parseListLimit(query: unknown): number | undefined {
@@ -60,6 +67,16 @@ function respondToSourceDiscoveryBatchError(
       return;
     }
 
+    if (
+      error.code === "INVALID_REQUEST" ||
+      error.code === "INVALID_COMPANY_IDS" ||
+      error.code === "UNKNOWN_COMPANY_IDS" ||
+      error.code === "INELIGIBLE_COMPANY_IDS"
+    ) {
+      res.status(400).json({ error: error.message });
+      return;
+    }
+
     if (error.code === "BATCH_ALREADY_RUNNING") {
       res.status(409).json({
         error: error.message,
@@ -86,6 +103,7 @@ sourceDiscoveriesBatchRouter.post("/batch-runs", async (req, res) => {
   try {
     const result = await sourceDiscoveryBatchService.createBatchRun({
       scope: parseScope(req.body),
+      companyIds: parseCompanyIds(req.body),
     });
     res.status(202).json(result);
   } catch (error) {

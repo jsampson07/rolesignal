@@ -3,6 +3,12 @@ export const SOURCE_DISCOVERY_RUN_STATUS_RUNNING = "running";
 export const SOURCE_DISCOVERY_RUN_STATUS_COMPLETED = "completed";
 export const SOURCE_DISCOVERY_RUN_STATUS_FAILED = "failed";
 
+export const SOURCE_DISCOVERY_BATCH_SCOPE_ALL_WITH_CAREERS_URL =
+  "all_with_careers_url";
+
+export const SOURCE_DISCOVERY_BATCH_SCOPE_SELECTED_COMPANIES =
+  "selected_companies";
+
 export type SourceDiscoveryRunStatus =
   | typeof SOURCE_DISCOVERY_RUN_STATUS_QUEUED
   | typeof SOURCE_DISCOVERY_RUN_STATUS_RUNNING
@@ -19,7 +25,8 @@ export type SourceDiscoveryRunFailureEntry = {
 export type SourceDiscoveryBatchRun = {
   id: string;
   status: SourceDiscoveryRunStatus;
-  scope: "all_with_careers_url";
+  scope: "all_with_careers_url" | "selected_companies";
+  companyIds: string[] | null;
   triggeredBy: string;
   createdAt: string;
   updatedAt: string;

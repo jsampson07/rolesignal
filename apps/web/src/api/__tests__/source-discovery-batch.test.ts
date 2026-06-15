@@ -30,6 +30,32 @@ describe("source-discovery-batch API helpers", () => {
     expect(result.run.id).toBe("run_1");
   });
 
+  it("creates a selected batch run", async () => {
+    const fetchMock = vi.mocked(fetch);
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        run: { id: "run_2", status: "queued", scope: "selected_companies" },
+      }),
+    } as Response);
+
+    const result = await createSourceDiscoveryBatchRun({
+      scope: "selected_companies",
+      companyIds: ["company_a", "company_b"],
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith("/source-discoveries/batch-runs", {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        scope: "selected_companies",
+        companyIds: ["company_a", "company_b"],
+      }),
+    });
+    expect(result.run.id).toBe("run_2");
+  });
+
   it("surfaces active run details from a 409 response", async () => {
     const fetchMock = vi.mocked(fetch);
     fetchMock.mockResolvedValue({

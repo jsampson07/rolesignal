@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../../repositories/company.repository.js", () => ({
   companyRepository: {
     findAllWithCareersUrl: vi.fn(),
+    findByIds: vi.fn(),
   },
 }));
 
@@ -82,6 +83,7 @@ function mockRun(overrides?: Record<string, unknown>) {
     errorMessage: null,
     failures: null,
     queueJobId: null,
+    companyIds: null,
     ...overrides,
   };
 }
@@ -115,6 +117,7 @@ describe("sourceDiscoveryBatchService.createBatchRun", () => {
     expect(sourceDiscoveryRunRepository.createQueuedRun).toHaveBeenCalledWith({
       scope: "all_with_careers_url",
       triggeredBy: "admin",
+      companyIds: null,
     });
     expect(sourceDiscoveryBatchEnqueueService.enqueueBatchRun).toHaveBeenCalledWith("run_1", {
       triggeredBy: "admin",
@@ -152,6 +155,75 @@ describe("sourceDiscoveryBatchService.createBatchRun", () => {
       expect.any(Date),
     );
   });
+
+  it("creates a selected batch run with deduped company IDs", async () => {
+    vi.mocked(companyRepository.findByIds).mockResolvedValue([companyA, companyB]);
+    vi.mocked(sourceDiscoveryRunRepository.setQueueJobId).mockResolvedValue(
+      mockRun({
+        scope: "selected_companies",
+        companyIds: [companyA.id, companyB.id],
+        queueJobId: "job_1",
+      }),
+    );
+
+    const result = await sourceDiscoveryBatchService.createBatchRun({
+      scope: "selected_companies",
+      companyIds: [companyA.id, companyA.id, companyB.id],
+    });
+
+    expect(companyRepository.findByIds).toHaveBeenCalledWith([companyA.id, companyB.id]);
+    expect(sourceDiscoveryRunRepository.createQueuedRun).toHaveBeenCalledWith({
+      scope: "selected_companies",
+      triggeredBy: "admin",
+      companyIds: [companyA.id, companyB.id],
+    });
+    expect(result.run.scope).toBe("selected_companies");
+    expect(result.run.companyIds).toEqual([companyA.id, companyB.id]);
+  });
+
+  it("rejects selected batch runs without companyIds", async () => {
+    await expect(
+      sourceDiscoveryBatchService.createBatchRun({ scope: "selected_companies" }),
+    ).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+    expect(sourceDiscoveryRunRepository.createQueuedRun).not.toHaveBeenCalled();
+  });
+
+  it("rejects unknown selected company IDs", async () => {
+    vi.mocked(companyRepository.findByIds).mockResolvedValue([companyA]);
+
+    await expect(
+      sourceDiscoveryBatchService.createBatchRun({
+        scope: "selected_companies",
+        companyIds: [companyA.id, "missing_id"],
+      }),
+    ).rejects.toMatchObject({ code: "UNKNOWN_COMPANY_IDS" });
+    expect(sourceDiscoveryRunRepository.createQueuedRun).not.toHaveBeenCalled();
+  });
+
+  it("rejects ineligible selected company IDs", async () => {
+    vi.mocked(companyRepository.findByIds).mockResolvedValue([
+      companyA,
+      { ...companyB, careersUrl: null },
+    ]);
+
+    await expect(
+      sourceDiscoveryBatchService.createBatchRun({
+        scope: "selected_companies",
+        companyIds: [companyA.id, companyB.id],
+      }),
+    ).rejects.toMatchObject({ code: "INELIGIBLE_COMPANY_IDS" });
+    expect(sourceDiscoveryRunRepository.createQueuedRun).not.toHaveBeenCalled();
+  });
+
+  it("rejects companyIds on all-scope batch runs", async () => {
+    await expect(
+      sourceDiscoveryBatchService.createBatchRun({
+        scope: "all_with_careers_url",
+        companyIds: [companyA.id],
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+    expect(sourceDiscoveryRunRepository.createQueuedRun).not.toHaveBeenCalled();
+  });
 });
 
 describe("sourceDiscoveryBatchService.executeBatchRun", () => {
@@ -161,6 +233,7 @@ describe("sourceDiscoveryBatchService.executeBatchRun", () => {
     vi.mocked(sourceDiscoveryRunRepository.updateProgress).mockReset();
     vi.mocked(sourceDiscoveryRunRepository.markCompleted).mockReset();
     vi.mocked(companyRepository.findAllWithCareersUrl).mockReset();
+    vi.mocked(companyRepository.findByIds).mockReset();
     vi.mocked(sourceDiscoveryService.runDiscoveryForCompany).mockReset();
 
     vi.mocked(sourceDiscoveryRunRepository.findById).mockResolvedValue(mockRun());
@@ -283,5 +356,51 @@ describe("sourceDiscoveryBatchService.executeBatchRun", () => {
 
     expect(sourceDiscoveryService.runDiscoveryForCompany).toHaveBeenCalledTimes(1);
     expect(result.companiesConsidered).toBe(1);
+  });
+
+  it("scans only selected companies for selected batch runs", async () => {
+    vi.mocked(sourceDiscoveryRunRepository.findById).mockResolvedValue(
+      mockRun({
+        scope: "selected_companies",
+        companyIds: [companyA.id],
+      }),
+    );
+    vi.mocked(companyRepository.findByIds).mockResolvedValue([companyA]);
+    vi.mocked(sourceDiscoveryService.runDiscoveryForCompany).mockResolvedValue({
+      companyId: companyA.id,
+      careersUrl: companyA.careersUrl!,
+      scannedAt: now.toISOString(),
+      candidates: [],
+      skipped: [],
+    });
+    vi.mocked(sourceDiscoveryRunRepository.markCompleted).mockImplementation(
+      ((_id, input) =>
+        Promise.resolve(
+          mockRun({
+            status: "completed",
+            finishedAt: now,
+            startedAt: now,
+            scope: "selected_companies",
+            companyIds: [companyA.id],
+            companiesConsidered: input.companiesConsidered,
+            companiesScanned: input.companiesScanned,
+            companiesFailed: input.companiesFailed,
+            companiesSkipped: input.companiesSkipped,
+            candidatesCreated: input.candidatesCreated,
+            candidatesUpdated: input.candidatesUpdated,
+            candidatesSkipped: input.candidatesSkipped,
+            failures: input.failures,
+          }),
+        )) as typeof sourceDiscoveryRunRepository.markCompleted,
+    );
+
+    const result = await sourceDiscoveryBatchService.executeBatchRun("run_1");
+
+    expect(companyRepository.findAllWithCareersUrl).not.toHaveBeenCalled();
+    expect(companyRepository.findByIds).toHaveBeenCalledWith([companyA.id]);
+    expect(sourceDiscoveryService.runDiscoveryForCompany).toHaveBeenCalledTimes(1);
+    expect(sourceDiscoveryService.runDiscoveryForCompany).toHaveBeenCalledWith(companyA.id);
+    expect(result.companiesConsidered).toBe(1);
+    expect(result.companyIds).toEqual([companyA.id]);
   });
 });
