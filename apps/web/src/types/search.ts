@@ -103,6 +103,16 @@ export type CreateCompanyResponse = {
   company: CompanyResponse;
 };
 
+export type UpdateCompanyRequest = {
+  name?: string;
+  websiteUrl?: string | null;
+  careersUrl?: string | null;
+};
+
+export type UpdateCompanyResponse = {
+  company: CompanyResponse;
+};
+
 export type ApiErrorResponse = {
   error: string;
 };

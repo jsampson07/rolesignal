@@ -101,7 +101,7 @@ export function SourceDiscoveryReviewPanel({
           </p>
           {!careersUrlReady ? (
             <p className="admin-panel__hint">
-              Add a careers URL when creating the company to enable source discovery.
+              Add or update a careers URL in the company editor above to enable source discovery.
             </p>
           ) : null}
         </div>

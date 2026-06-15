@@ -15,7 +15,11 @@ import type {
   BulkImportCompanyRow,
   BulkImportRowResult,
 } from "../types/company-bulk-import.types.js";
-import type { CompanyResponse, CreateCompanyInput } from "../types/company.types.js";
+import type {
+  CompanyResponse,
+  CreateCompanyInput,
+  UpdateCompanyInput,
+} from "../types/company.types.js";
 import { CompanyError } from "./company.errors.js";
 
 export type PreparedCompanyCreateData = {
@@ -78,6 +82,42 @@ export function prepareCompanyCreateData(input: CreateCompanyInput): PreparedCom
   });
 
   return { name, slug, websiteUrl, careersUrl };
+}
+
+export function prepareCompanyUpdateData(
+  existing: {
+    name: string;
+    websiteUrl: string | null;
+    careersUrl: string | null;
+  },
+  input: UpdateCompanyInput,
+): {
+  name: string;
+  websiteUrl: string | null;
+  careersUrl: string | null;
+} {
+  let name = existing.name;
+  let websiteUrl = existing.websiteUrl;
+  let careersUrl = existing.careersUrl;
+
+  if (input.name !== undefined) {
+    name = input.name.trim();
+    if (name.length === 0) {
+      throw new CompanyError("INVALID_INPUT", "Company name is required");
+    }
+  }
+
+  if (input.websiteUrl !== undefined) {
+    websiteUrl = resolveWebsiteUrl(input.websiteUrl);
+  }
+
+  if (input.careersUrl !== undefined) {
+    careersUrl = resolveOptionalHttpUrl(input.careersUrl, "Careers URL", {
+      validate: true,
+    });
+  }
+
+  return { name, websiteUrl, careersUrl };
 }
 
 function isUniqueConstraintError(error: unknown): boolean {
@@ -203,5 +243,22 @@ export const companyService = {
     };
 
     return { summary, results };
+  },
+
+  async updateCompany(
+    companyId: string,
+    input: UpdateCompanyInput,
+  ): Promise<CompanyResponse> {
+    const existing = await companyRepository.findById(companyId);
+    if (existing === null) {
+      throw new CompanyError(
+        "NOT_FOUND",
+        `Company "${companyId}" was not found`,
+      );
+    }
+
+    const data = prepareCompanyUpdateData(existing, input);
+    const updated = await companyRepository.update(companyId, data);
+    return toCompanyResponse(updated);
   },
 };

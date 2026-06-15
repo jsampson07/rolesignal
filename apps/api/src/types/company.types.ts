@@ -21,3 +21,9 @@ export type CreateCompanyInput = {
   websiteUrl?: string | null;
   careersUrl?: string | null;
 };
+
+export type UpdateCompanyInput = {
+  name?: string;
+  websiteUrl?: string | null;
+  careersUrl?: string | null;
+};

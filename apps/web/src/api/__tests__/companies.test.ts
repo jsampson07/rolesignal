@@ -5,6 +5,7 @@ import {
   CompaniesRequestError,
   fetchAdminCompanies,
   fetchCompanies,
+  updateCompany,
 } from "../companies.js";
 
 afterEach(() => {
@@ -83,6 +84,53 @@ describe("companies API helpers", () => {
       await expect(
         bulkImportCompanies({ rows: [{ name: "Acme Corp" }] }),
       ).rejects.toThrow("Bulk import supports at most 500 rows per request");
+    });
+  });
+
+  describe("updateCompany", () => {
+    it("patches the company endpoint with credentials", async () => {
+      const fetchMock = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          company: { id: "company_1", name: "Acme Corp" },
+        }),
+      });
+      vi.stubGlobal("fetch", fetchMock);
+
+      await updateCompany("company_1", {
+        name: "Acme Corp",
+        careersUrl: "https://acme.example/careers",
+      });
+
+      expect(fetchMock).toHaveBeenCalledWith("/companies/company_1", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          name: "Acme Corp",
+          careersUrl: "https://acme.example/careers",
+        }),
+      });
+    });
+
+    it("throws CompaniesRequestError with API error message", async () => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue({
+          ok: false,
+          status: 400,
+          json: async () => ({
+            error: "Careers URL must be a valid http:// or https:// URL",
+          }),
+        }),
+      );
+
+      await expect(
+        updateCompany("company_1", { careersUrl: "not-a-url" }),
+      ).rejects.toThrow(CompaniesRequestError);
+      await expect(
+        updateCompany("company_1", { careersUrl: "not-a-url" }),
+      ).rejects.toThrow("Careers URL must be a valid http:// or https:// URL");
     });
   });
 });

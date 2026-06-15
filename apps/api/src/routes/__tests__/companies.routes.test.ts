@@ -12,6 +12,7 @@ vi.mock("../../services/company.service.js", () => ({
     listCompanies: vi.fn(),
     createCompany: vi.fn(),
     bulkImportCompanies: vi.fn(),
+    updateCompany: vi.fn(),
   },
 }));
 
@@ -321,5 +322,117 @@ describe("POST /companies admin authorization", () => {
 
     expect(response.status).toBe(201);
     expect(companyService.createCompany).toHaveBeenCalled();
+  });
+});
+
+describe("PATCH /companies/:companyId", () => {
+  beforeEach(() => {
+    vi.mocked(companyService.updateCompany).mockReset();
+  });
+
+  it("returns 200 with the updated company on success", async () => {
+    const company = mockCompanyResponse({
+      name: "Acme Corporation",
+      careersUrl: "https://acme.example/jobs",
+    });
+    vi.mocked(companyService.updateCompany).mockResolvedValue(company);
+
+    const response = await adminRequest(app)
+      .patch("/companies/company_new")
+      .send({ name: "Acme Corporation", careersUrl: "https://acme.example/jobs" });
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({
+      company: {
+        ...company,
+        createdAt: now.toISOString(),
+        updatedAt: now.toISOString(),
+      },
+    });
+    expect(companyService.updateCompany).toHaveBeenCalledWith("company_new", {
+      name: "Acme Corporation",
+      careersUrl: "https://acme.example/jobs",
+    });
+  });
+
+  it("forwards partial updates with null URL clears", async () => {
+    const company = mockCompanyResponse({ careersUrl: null });
+    vi.mocked(companyService.updateCompany).mockResolvedValue(company);
+
+    const response = await adminRequest(app)
+      .patch("/companies/company_new")
+      .send({ careersUrl: null });
+
+    expect(response.status).toBe(200);
+    expect(companyService.updateCompany).toHaveBeenCalledWith("company_new", {
+      careersUrl: null,
+    });
+  });
+
+  it("returns 400 when the request body is invalid", async () => {
+    const response = await adminRequest(app)
+      .patch("/companies/company_new")
+      .send({ name: 123 });
+
+    expect(response.status).toBe(400);
+    expect(companyService.updateCompany).not.toHaveBeenCalled();
+  });
+
+  it("returns 400 when no editable fields are included", async () => {
+    const response = await adminRequest(app).patch("/companies/company_new").send({});
+
+    expect(response.status).toBe(400);
+    expect(response.body).toEqual({
+      error:
+        'Request body must include at least one of "name", "websiteUrl", or "careersUrl"',
+    });
+    expect(companyService.updateCompany).not.toHaveBeenCalled();
+  });
+
+  it("returns 400 when the service rejects invalid input", async () => {
+    vi.mocked(companyService.updateCompany).mockRejectedValue(
+      new CompanyError("INVALID_INPUT", "Careers URL must be a valid http:// or https:// URL"),
+    );
+
+    const response = await adminRequest(app)
+      .patch("/companies/company_new")
+      .send({ careersUrl: "not-a-url" });
+
+    expect(response.status).toBe(400);
+    expect(response.body).toEqual({
+      error: "Careers URL must be a valid http:// or https:// URL",
+    });
+  });
+
+  it("returns 404 when the company is not found", async () => {
+    vi.mocked(companyService.updateCompany).mockRejectedValue(
+      new CompanyError("NOT_FOUND", 'Company "company_new" was not found'),
+    );
+
+    const response = await adminRequest(app)
+      .patch("/companies/company_new")
+      .send({ name: "Acme Corp" });
+
+    expect(response.status).toBe(404);
+    expect(response.body).toEqual({ error: 'Company "company_new" was not found' });
+  });
+
+  it("returns 401 for unauthenticated update requests", async () => {
+    const response = await request(app)
+      .patch("/companies/company_new")
+      .send({ name: "Acme Corp" });
+
+    expect(response.status).toBe(401);
+    expect(companyService.updateCompany).not.toHaveBeenCalled();
+  });
+
+  it("returns 403 for authenticated non-admin update requests", async () => {
+    const response = await request(app)
+      .patch("/companies/company_new")
+      .set("Cookie", authCookie(nonAdminUserId))
+      .send({ name: "Acme Corp" });
+
+    expect(response.status).toBe(403);
+    expect(companyService.updateCompany).not.toHaveBeenCalled();
   });
 });

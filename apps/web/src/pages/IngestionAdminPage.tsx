@@ -11,6 +11,7 @@ import {
   bulkImportCompanies,
   createCompany,
   fetchAdminCompanies,
+  updateCompany,
 } from "../api/companies.js";
 import {
   enqueueIngestion,
@@ -35,6 +36,10 @@ import {
   type CompanyCreateFormValues,
 } from "../components/admin/CompanyCreateForm.js";
 import { CompanyBulkImportPanel } from "../components/admin/CompanyBulkImportPanel.js";
+import {
+  CompanyEditPanel,
+  type CompanyEditFormValues,
+} from "../components/admin/CompanyEditPanel.js";
 import { CompanyPicker } from "../components/admin/CompanyPicker.js";
 import { CompanySourceList } from "../components/admin/CompanySourceList.js";
 import { CompanySourcePanel } from "../components/admin/CompanySourcePanel.js";
@@ -148,6 +153,14 @@ export function IngestionAdminPage() {
     string | null
   >(null);
   const [companyFormResetKey, setCompanyFormResetKey] = useState(0);
+
+  const [isUpdatingCompany, setIsUpdatingCompany] = useState(false);
+  const [updateCompanyErrorMessage, setUpdateCompanyErrorMessage] = useState<string | null>(
+    null,
+  );
+  const [updateCompanySuccessMessage, setUpdateCompanySuccessMessage] = useState<
+    string | null
+  >(null);
 
   const [isBulkImporting, setIsBulkImporting] = useState(false);
   const [bulkImportRequestErrorMessage, setBulkImportRequestErrorMessage] = useState<
@@ -625,6 +638,8 @@ export function IngestionAdminPage() {
     setEnqueueErrorMessage(null);
     setRegisterErrorMessage(null);
     setRegisterSuccessMessage(null);
+    setUpdateCompanyErrorMessage(null);
+    setUpdateCompanySuccessMessage(null);
     setRunDiscoveryMessage(null);
     setRunDiscoveryErrorMessage(null);
     setDiscoveryActionErrorMessage(null);
@@ -657,6 +672,34 @@ export function IngestionAdminPage() {
       }
     } finally {
       setIsCreatingCompany(false);
+    }
+  };
+
+  const handleUpdateCompany = async (values: CompanyEditFormValues) => {
+    if (selectedCompanyId === null) {
+      return;
+    }
+
+    setIsUpdatingCompany(true);
+    setUpdateCompanyErrorMessage(null);
+    setUpdateCompanySuccessMessage(null);
+
+    try {
+      const result = await updateCompany(selectedCompanyId, {
+        name: values.name,
+        websiteUrl: values.websiteUrl,
+        careersUrl: values.careersUrl,
+      });
+      setUpdateCompanySuccessMessage(`Company updated (${result.company.name}).`);
+      await loadCompanies();
+    } catch (error) {
+      if (error instanceof CompaniesRequestError) {
+        setUpdateCompanyErrorMessage(error.message);
+      } else {
+        setUpdateCompanyErrorMessage("Something went wrong while updating the company.");
+      }
+    } finally {
+      setIsUpdatingCompany(false);
     }
   };
 
@@ -958,6 +1001,14 @@ export function IngestionAdminPage() {
             isLoading={isLoadingCompanies}
             errorMessage={companiesErrorMessage}
             onSelect={handleCompanySelect}
+          />
+
+          <CompanyEditPanel
+            company={selectedCompany}
+            isUpdating={isUpdatingCompany}
+            errorMessage={updateCompanyErrorMessage}
+            successMessage={updateCompanySuccessMessage}
+            onSave={(values) => void handleUpdateCompany(values)}
           />
         </div>
 

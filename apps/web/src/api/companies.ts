@@ -3,6 +3,8 @@ import type {
   CompaniesResponse,
   CreateCompanyRequest,
   CreateCompanyResponse,
+  UpdateCompanyRequest,
+  UpdateCompanyResponse,
 } from "../types/search.js";
 import type {
   BulkImportCompaniesRequest,
@@ -91,6 +93,35 @@ export async function createCompany(
   }
 
   return (await response.json()) as CreateCompanyResponse;
+}
+
+export async function updateCompany(
+  companyId: string,
+  body: UpdateCompanyRequest,
+): Promise<UpdateCompanyResponse> {
+  const url = `${apiBaseUrl}/companies/${companyId}`;
+  let response: Response;
+
+  try {
+    response = await fetch(url, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify(body),
+    });
+  } catch {
+    throw new CompaniesRequestError("Could not reach the API. Is the backend running?");
+  }
+
+  if (!response.ok) {
+    const message = await readErrorMessage(
+      response,
+      `Failed to update company (${response.status}).`,
+    );
+    throw new CompaniesRequestError(message);
+  }
+
+  return (await response.json()) as UpdateCompanyResponse;
 }
 
 export async function bulkImportCompanies(

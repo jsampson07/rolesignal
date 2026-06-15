@@ -8,7 +8,7 @@ import {
   BULK_IMPORT_MAX_ROWS,
   type BulkImportCompanyRow,
 } from "../types/company-bulk-import.types.js";
-import type { CreateCompanyInput } from "../types/company.types.js";
+import type { CreateCompanyInput, UpdateCompanyInput } from "../types/company.types.js";
 import { companySourcesRouter } from "./company-sources.routes.js";
 import { sourceDiscoveriesRouter } from "./source-discoveries.routes.js";
 
@@ -68,6 +68,54 @@ function parseCreateCompanyBody(body: unknown): CreateCompanyInput | null {
     } else {
       return null;
     }
+  }
+
+  return parsed;
+}
+
+function parseUpdateCompanyBody(body: unknown): UpdateCompanyInput | null | "empty" {
+  if (body === null || typeof body !== "object") {
+    return null;
+  }
+
+  const record = body as {
+    name?: unknown;
+    websiteUrl?: unknown;
+    careersUrl?: unknown;
+  };
+
+  const parsed: UpdateCompanyInput = {};
+  let hasField = false;
+
+  if (record.name !== undefined) {
+    if (typeof record.name !== "string") {
+      return null;
+    }
+
+    parsed.name = record.name;
+    hasField = true;
+  }
+
+  const websiteUrl = parseOptionalUrlField(record.websiteUrl);
+  if (websiteUrl === "invalid") {
+    return null;
+  }
+  if (websiteUrl !== undefined) {
+    parsed.websiteUrl = websiteUrl;
+    hasField = true;
+  }
+
+  const careersUrl = parseOptionalUrlField(record.careersUrl);
+  if (careersUrl === "invalid") {
+    return null;
+  }
+  if (careersUrl !== undefined) {
+    parsed.careersUrl = careersUrl;
+    hasField = true;
+  }
+
+  if (!hasField) {
+    return "empty";
   }
 
   return parsed;
@@ -159,10 +207,19 @@ function parseBulkImportBody(body: unknown): BulkImportCompanyRow[] | "invalid" 
   return rows;
 }
 
-function respondToCompanyError(error: unknown, res: import("express").Response): void {
+function respondToCompanyError(
+  error: unknown,
+  res: import("express").Response,
+  routeLabel: string,
+): void {
   if (error instanceof CompanyError) {
     if (error.code === "INVALID_INPUT") {
       res.status(400).json({ error: error.message });
+      return;
+    }
+
+    if (error.code === "NOT_FOUND") {
+      res.status(404).json({ error: error.message });
       return;
     }
 
@@ -172,7 +229,7 @@ function respondToCompanyError(error: unknown, res: import("express").Response):
     }
   }
 
-  console.error("POST /companies failed:", error);
+  console.error(`${routeLabel} failed:`, error);
   res.status(500).json({ error: "Internal server error" });
 }
 
@@ -271,7 +328,35 @@ companiesRouter.post("/", requireAdmin, async (req, res) => {
     const company = await companyService.createCompany(body);
     res.status(201).json({ company });
   } catch (error) {
-    respondToCompanyError(error, res);
+    respondToCompanyError(error, res, "POST /companies");
+  }
+});
+
+companiesRouter.patch("/:companyId", requireAdmin, async (req, res) => {
+  const { companyId } = req.params;
+  const body = parseUpdateCompanyBody(req.body);
+
+  if (body === null) {
+    res.status(400).json({
+      error:
+        'Request body must include at least one of "name" (string), "websiteUrl" (string or null), or "careersUrl" (string or null)',
+    });
+    return;
+  }
+
+  if (body === "empty") {
+    res.status(400).json({
+      error:
+        'Request body must include at least one of "name", "websiteUrl", or "careersUrl"',
+    });
+    return;
+  }
+
+  try {
+    const company = await companyService.updateCompany(companyId, body);
+    res.status(200).json({ company });
+  } catch (error) {
+    respondToCompanyError(error, res, `PATCH /companies/${companyId}`);
   }
 });
 

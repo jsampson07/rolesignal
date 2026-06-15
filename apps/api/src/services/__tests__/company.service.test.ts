@@ -5,7 +5,9 @@ vi.mock("../../repositories/company.repository.js", () => ({
     findAll: vi.fn(),
     findSearchable: vi.fn(),
     findBySlug: vi.fn(),
+    findById: vi.fn(),
     create: vi.fn(),
+    update: vi.fn(),
   },
 }));
 
@@ -309,5 +311,116 @@ describe("companyService.bulkImportCompanies", () => {
       status: "failed",
       error: "Company name is required",
     });
+  });
+});
+
+describe("companyService.updateCompany", () => {
+  const existingCompany = {
+    id: "company_existing",
+    name: "Acme Corp",
+    slug: "acme-corp",
+    websiteUrl: "https://acme.example",
+    careersUrl: "https://acme.example/careers",
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  beforeEach(() => {
+    vi.mocked(companyRepository.findById).mockReset();
+    vi.mocked(companyRepository.update).mockReset();
+  });
+
+  it("updates included fields and preserves slug", async () => {
+    vi.mocked(companyRepository.findById).mockResolvedValue(existingCompany);
+    vi.mocked(companyRepository.update).mockResolvedValue({
+      ...existingCompany,
+      name: "Acme Corporation",
+      websiteUrl: null,
+      updatedAt: new Date("2026-06-04T12:00:00.000Z"),
+    });
+
+    const result = await companyService.updateCompany("company_existing", {
+      name: "Acme Corporation",
+      websiteUrl: null,
+    });
+
+    expect(companyRepository.update).toHaveBeenCalledWith("company_existing", {
+      name: "Acme Corporation",
+      websiteUrl: null,
+      careersUrl: "https://acme.example/careers",
+    });
+    expect(result.slug).toBe("acme-corp");
+    expect(result.name).toBe("Acme Corporation");
+    expect(result.websiteUrl).toBeNull();
+  });
+
+  it("clears careersUrl when blank is provided", async () => {
+    vi.mocked(companyRepository.findById).mockResolvedValue(existingCompany);
+    vi.mocked(companyRepository.update).mockResolvedValue({
+      ...existingCompany,
+      careersUrl: null,
+    });
+
+    await companyService.updateCompany("company_existing", { careersUrl: "   " });
+
+    expect(companyRepository.update).toHaveBeenCalledWith("company_existing", {
+      name: "Acme Corp",
+      websiteUrl: "https://acme.example",
+      careersUrl: null,
+    });
+  });
+
+  it("updates only careersUrl when that is the sole field provided", async () => {
+    vi.mocked(companyRepository.findById).mockResolvedValue(existingCompany);
+    vi.mocked(companyRepository.update).mockResolvedValue({
+      ...existingCompany,
+      careersUrl: "https://jobs.acme.example",
+    });
+
+    await companyService.updateCompany("company_existing", {
+      careersUrl: "https://jobs.acme.example",
+    });
+
+    expect(companyRepository.update).toHaveBeenCalledWith("company_existing", {
+      name: "Acme Corp",
+      websiteUrl: "https://acme.example",
+      careersUrl: "https://jobs.acme.example",
+    });
+  });
+
+  it("rejects invalid careers URLs", async () => {
+    vi.mocked(companyRepository.findById).mockResolvedValue(existingCompany);
+
+    await expect(
+      companyService.updateCompany("company_existing", { careersUrl: "not-a-url" }),
+    ).rejects.toMatchObject({
+      code: "INVALID_INPUT",
+    });
+
+    expect(companyRepository.update).not.toHaveBeenCalled();
+  });
+
+  it("rejects empty names when name is included", async () => {
+    vi.mocked(companyRepository.findById).mockResolvedValue(existingCompany);
+
+    await expect(
+      companyService.updateCompany("company_existing", { name: "   " }),
+    ).rejects.toMatchObject({
+      code: "INVALID_INPUT",
+    });
+
+    expect(companyRepository.update).not.toHaveBeenCalled();
+  });
+
+  it("throws when the company does not exist", async () => {
+    vi.mocked(companyRepository.findById).mockResolvedValue(null);
+
+    await expect(
+      companyService.updateCompany("missing", { name: "Acme Corp" }),
+    ).rejects.toSatisfy(
+      (error: unknown) => error instanceof CompanyError && error.code === "NOT_FOUND",
+    );
+
+    expect(companyRepository.update).not.toHaveBeenCalled();
   });
 });
