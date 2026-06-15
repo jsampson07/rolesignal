@@ -1,5 +1,7 @@
 import type { SourceDiscoveryBatchRun } from "../types/source-discovery-batch.js";
 import {
+  SOURCE_DISCOVERY_BATCH_SCOPE_ALL_WITH_CAREERS_URL,
+  SOURCE_DISCOVERY_BATCH_SCOPE_SELECTED_COMPANIES,
   SOURCE_DISCOVERY_RUN_STATUS_COMPLETED,
   SOURCE_DISCOVERY_RUN_STATUS_FAILED,
   SOURCE_DISCOVERY_RUN_STATUS_QUEUED,
@@ -53,8 +55,32 @@ export function findActiveSourceDiscoveryBatchRun(
   return runs.find((run) => isActiveSourceDiscoveryBatchRunStatus(run.status)) ?? null;
 }
 
+export function shouldRefreshDiscoveriesAfterBatchRun(
+  run: SourceDiscoveryBatchRun,
+  selectedCompanyId: string | null,
+): boolean {
+  if (selectedCompanyId === null) {
+    return false;
+  }
+
+  if (run.scope === SOURCE_DISCOVERY_BATCH_SCOPE_ALL_WITH_CAREERS_URL) {
+    return true;
+  }
+
+  return run.companyIds?.includes(selectedCompanyId) ?? false;
+}
+
+export function formatBatchDiscoveryRunScopeLabel(run: SourceDiscoveryBatchRun): string {
+  if (run.scope === SOURCE_DISCOVERY_BATCH_SCOPE_SELECTED_COMPANIES) {
+    const count = run.companyIds?.length ?? 0;
+    return `Selected companies (${count})`;
+  }
+
+  return "All eligible companies";
+}
+
 export function formatBatchDiscoveryRunSummary(run: SourceDiscoveryBatchRun): string {
-  const parts: string[] = [];
+  const parts: string[] = [formatBatchDiscoveryRunScopeLabel(run)];
 
   if (run.status === SOURCE_DISCOVERY_RUN_STATUS_COMPLETED) {
     parts.push("Batch complete");

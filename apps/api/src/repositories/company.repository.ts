@@ -42,6 +42,19 @@ export const companyRepository = {
     });
   },
 
+  findByIds(ids: string[]) {
+    if (ids.length === 0) {
+      return Promise.resolve([]);
+    }
+
+    return prisma.company.findMany({
+      where: {
+        id: { in: ids },
+      },
+      orderBy: { name: "asc" },
+    });
+  },
+
   create(data: {
     name: string;
     slug: string;

@@ -1,4 +1,4 @@
-import type { SourceDiscoveryRun } from "@prisma/client";
+import type { Company, SourceDiscoveryRun } from "@prisma/client";
 
 import { companyRepository } from "../repositories/company.repository.js";
 import { sourceDiscoveryRunRepository } from "../repositories/source-discovery-run.repository.js";
@@ -10,7 +10,10 @@ import type {
   SourceDiscoveryRunFailureEntry,
   SourceDiscoveryRunResponse,
 } from "../types/source-discovery-batch.types.js";
-import { SOURCE_DISCOVERY_BATCH_SCOPE_ALL_WITH_CAREERS_URL } from "../types/source-discovery-batch.types.js";
+import {
+  SOURCE_DISCOVERY_BATCH_SCOPE_ALL_WITH_CAREERS_URL,
+  SOURCE_DISCOVERY_BATCH_SCOPE_SELECTED_COMPANIES,
+} from "../types/source-discovery-batch.types.js";
 import type { RunSourceDiscoveryResult } from "../types/source-discovery.types.js";
 import { sourceDiscoveryBatchEnqueueService } from "./source-discovery-batch-enqueue.service.js";
 import {
@@ -49,6 +52,7 @@ function toRunResponse(run: SourceDiscoveryRun): SourceDiscoveryRunResponse {
     id: run.id,
     status: run.status as SourceDiscoveryRunResponse["status"],
     scope: run.scope as SourceDiscoveryBatchScope,
+    companyIds: parseStoredCompanyIds(run.companyIds),
     triggeredBy: run.triggeredBy,
     createdAt: run.createdAt.toISOString(),
     updatedAt: run.updatedAt.toISOString(),
@@ -138,15 +142,107 @@ function appendFailure(
   });
 }
 
+function parseStoredCompanyIds(value: unknown): string[] | null {
+  if (value === null || value === undefined) {
+    return null;
+  }
+
+  if (!Array.isArray(value)) {
+    return null;
+  }
+
+  const ids: string[] = [];
+  for (const item of value) {
+    if (typeof item === "string" && item.length > 0) {
+      ids.push(item);
+    }
+  }
+
+  return ids.length > 0 ? ids : null;
+}
+
+function hasNonEmptyCareersUrl(company: Pick<Company, "careersUrl">): boolean {
+  return company.careersUrl !== null && company.careersUrl.trim().length > 0;
+}
+
+function dedupeCompanyIds(companyIds: string[]): string[] {
+  const seen = new Set<string>();
+  const deduped: string[] = [];
+
+  for (const id of companyIds) {
+    if (seen.has(id)) {
+      continue;
+    }
+
+    seen.add(id);
+    deduped.push(id);
+  }
+
+  return deduped;
+}
+
 function resolveScope(scope?: SourceDiscoveryBatchScope): SourceDiscoveryBatchScope {
   if (scope === undefined || scope === SOURCE_DISCOVERY_BATCH_SCOPE_ALL_WITH_CAREERS_URL) {
     return SOURCE_DISCOVERY_BATCH_SCOPE_ALL_WITH_CAREERS_URL;
+  }
+
+  if (scope === SOURCE_DISCOVERY_BATCH_SCOPE_SELECTED_COMPANIES) {
+    return SOURCE_DISCOVERY_BATCH_SCOPE_SELECTED_COMPANIES;
   }
 
   throw new SourceDiscoveryBatchError(
     "INVALID_SCOPE",
     `Unsupported batch scope "${scope}"`,
   );
+}
+
+async function validateSelectedCompanyIds(
+  companyIds: unknown,
+): Promise<string[]> {
+  if (!Array.isArray(companyIds) || companyIds.length === 0) {
+    throw new SourceDiscoveryBatchError(
+      "INVALID_COMPANY_IDS",
+      "Selected batch runs require a non-empty companyIds array",
+    );
+  }
+
+  const rawIds: string[] = [];
+  for (const item of companyIds) {
+    if (typeof item !== "string" || item.trim().length === 0) {
+      throw new SourceDiscoveryBatchError(
+        "INVALID_COMPANY_IDS",
+        "companyIds must be an array of non-empty strings",
+      );
+    }
+
+    rawIds.push(item.trim());
+  }
+
+  const dedupedIds = dedupeCompanyIds(rawIds);
+  const companies = await companyRepository.findByIds(dedupedIds);
+  const companiesById = new Map(companies.map((company) => [company.id, company]));
+
+  const unknownIds = dedupedIds.filter((id) => !companiesById.has(id));
+  if (unknownIds.length > 0) {
+    throw new SourceDiscoveryBatchError(
+      "UNKNOWN_COMPANY_IDS",
+      `Unknown company IDs: ${unknownIds.join(", ")}`,
+    );
+  }
+
+  const ineligibleCompanies = dedupedIds
+    .map((id) => companiesById.get(id)!)
+    .filter((company) => !hasNonEmptyCareersUrl(company));
+
+  if (ineligibleCompanies.length > 0) {
+    const labels = ineligibleCompanies.map((company) => `${company.name} (${company.id})`);
+    throw new SourceDiscoveryBatchError(
+      "INELIGIBLE_COMPANY_IDS",
+      `Selected companies must have a careers URL: ${labels.join(", ")}`,
+    );
+  }
+
+  return dedupedIds;
 }
 
 async function loadEligibleCompanies() {
@@ -157,15 +253,67 @@ async function loadEligibleCompanies() {
   );
 }
 
+async function loadCompaniesForRun(run: SourceDiscoveryRun): Promise<Company[]> {
+  if (run.scope === SOURCE_DISCOVERY_BATCH_SCOPE_ALL_WITH_CAREERS_URL) {
+    return loadEligibleCompanies();
+  }
+
+  if (run.scope === SOURCE_DISCOVERY_BATCH_SCOPE_SELECTED_COMPANIES) {
+    const companyIds = parseStoredCompanyIds(run.companyIds);
+    if (companyIds === null || companyIds.length === 0) {
+      throw new SourceDiscoveryBatchError(
+        "INVALID_REQUEST",
+        "Selected batch run is missing companyIds",
+      );
+    }
+
+    const companies = await companyRepository.findByIds(companyIds);
+    const companiesById = new Map(companies.map((company) => [company.id, company]));
+
+    return companyIds
+      .map((id) => companiesById.get(id))
+      .filter((company): company is Company => company !== undefined)
+      .filter(hasNonEmptyCareersUrl);
+  }
+
+  throw new SourceDiscoveryBatchError(
+    "INVALID_SCOPE",
+    `Unsupported batch scope "${run.scope}"`,
+  );
+}
+
 export const sourceDiscoveryBatchService = {
   toRunResponse,
 
   async createBatchRun(options?: {
     scope?: SourceDiscoveryBatchScope;
+    companyIds?: unknown;
     triggeredBy?: string;
   }): Promise<CreateSourceDiscoveryBatchRunResponse> {
     const scope = resolveScope(options?.scope);
     const triggeredBy = options?.triggeredBy?.trim() || "admin";
+
+    if (
+      scope === SOURCE_DISCOVERY_BATCH_SCOPE_ALL_WITH_CAREERS_URL &&
+      options?.companyIds !== undefined
+    ) {
+      throw new SourceDiscoveryBatchError(
+        "INVALID_REQUEST",
+        "companyIds cannot be provided for all-scope batch runs",
+      );
+    }
+
+    let validatedCompanyIds: string[] | null = null;
+    if (scope === SOURCE_DISCOVERY_BATCH_SCOPE_SELECTED_COMPANIES) {
+      if (options?.companyIds === undefined) {
+        throw new SourceDiscoveryBatchError(
+          "INVALID_REQUEST",
+          "Selected batch runs require companyIds",
+        );
+      }
+
+      validatedCompanyIds = await validateSelectedCompanyIds(options.companyIds);
+    }
 
     const activeRun = await sourceDiscoveryRunRepository.findActiveRun();
     if (activeRun !== null) {
@@ -179,6 +327,7 @@ export const sourceDiscoveryBatchService = {
     const run = await sourceDiscoveryRunRepository.createQueuedRun({
       scope,
       triggeredBy,
+      companyIds: validatedCompanyIds,
     });
 
     try {
@@ -250,7 +399,7 @@ export const sourceDiscoveryBatchService = {
     const failures: SourceDiscoveryRunFailureEntry[] = [];
 
     try {
-      const companies = await loadEligibleCompanies();
+      const companies = await loadCompaniesForRun(run);
       counters.companiesConsidered = companies.length;
 
       for (const company of companies) {

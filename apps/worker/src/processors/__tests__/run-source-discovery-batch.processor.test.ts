@@ -48,6 +48,7 @@ describe("processRunSourceDiscoveryBatchJob", () => {
       errorMessage: null,
       failures: [],
       queueJobId: "job_1",
+      companyIds: null,
     });
 
     await processRunSourceDiscoveryBatchJob({ runId: "run_1", triggeredBy: "admin-batch" });

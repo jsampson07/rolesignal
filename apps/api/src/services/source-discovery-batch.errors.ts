@@ -3,7 +3,11 @@ import type { SourceDiscoveryRunResponse } from "../types/source-discovery-batch
 export type SourceDiscoveryBatchErrorCode =
   | "RUN_NOT_FOUND"
   | "BATCH_ALREADY_RUNNING"
-  | "INVALID_SCOPE";
+  | "INVALID_SCOPE"
+  | "INVALID_REQUEST"
+  | "INVALID_COMPANY_IDS"
+  | "UNKNOWN_COMPANY_IDS"
+  | "INELIGIBLE_COMPANY_IDS";
 
 export class SourceDiscoveryBatchError extends Error {
   readonly code: SourceDiscoveryBatchErrorCode;

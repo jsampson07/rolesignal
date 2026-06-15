@@ -39,6 +39,7 @@ function mockRunResponse(overrides?: Partial<SourceDiscoveryRunResponse>): Sourc
     id: "run_1",
     status: SOURCE_DISCOVERY_RUN_STATUS_QUEUED,
     scope: "all_with_careers_url",
+    companyIds: null,
     triggeredBy: "admin",
     createdAt: now.toISOString(),
     updatedAt: now.toISOString(),
@@ -78,7 +79,41 @@ describe("POST /source-discoveries/batch-runs", () => {
     expect(response.body.run.id).toBe("run_1");
     expect(sourceDiscoveryBatchService.createBatchRun).toHaveBeenCalledWith({
       scope: "all_with_careers_url",
+      companyIds: undefined,
     });
+  });
+
+  it("returns 202 for a selected batch run", async () => {
+    vi.mocked(sourceDiscoveryBatchService.createBatchRun).mockResolvedValue({
+      run: mockRunResponse({
+        scope: "selected_companies",
+        companyIds: ["company_a", "company_b"],
+      }),
+    });
+
+    const response = await adminRequest(app)
+      .post("/source-discoveries/batch-runs")
+      .send({ scope: "selected_companies", companyIds: ["company_a", "company_b"] });
+
+    expect(response.status).toBe(202);
+    expect(response.body.run.scope).toBe("selected_companies");
+    expect(sourceDiscoveryBatchService.createBatchRun).toHaveBeenCalledWith({
+      scope: "selected_companies",
+      companyIds: ["company_a", "company_b"],
+    });
+  });
+
+  it("returns 400 for invalid selected company IDs", async () => {
+    vi.mocked(sourceDiscoveryBatchService.createBatchRun).mockRejectedValue(
+      new SourceDiscoveryBatchError("UNKNOWN_COMPANY_IDS", "Unknown company IDs: missing"),
+    );
+
+    const response = await adminRequest(app)
+      .post("/source-discoveries/batch-runs")
+      .send({ scope: "selected_companies", companyIds: ["missing"] });
+
+    expect(response.status).toBe(400);
+    expect(response.body.error).toContain("Unknown company IDs");
   });
 
   it("returns 409 when a batch is already active", async () => {

@@ -38,16 +38,27 @@ async function readErrorBody(
   }
 }
 
-export async function createSourceDiscoveryBatchRun(): Promise<CreateSourceDiscoveryBatchRunResponse> {
+export type CreateSourceDiscoveryBatchRunInput =
+  | { scope?: "all_with_careers_url" }
+  | { scope: "selected_companies"; companyIds: string[] };
+
+export async function createSourceDiscoveryBatchRun(
+  input?: CreateSourceDiscoveryBatchRunInput,
+): Promise<CreateSourceDiscoveryBatchRunResponse> {
   const url = `${apiBaseUrl}/source-discoveries/batch-runs`;
   let response: Response;
+
+  const body =
+    input?.scope === "selected_companies"
+      ? { scope: "selected_companies", companyIds: input.companyIds }
+      : { scope: "all_with_careers_url" };
 
   try {
     response = await fetch(url, {
       method: "POST",
       credentials,
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ scope: "all_with_careers_url" }),
+      body: JSON.stringify(body),
     });
   } catch {
     throw new SourceDiscoveryBatchRequestError(
