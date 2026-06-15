@@ -2,6 +2,11 @@ import { companyRepository } from "../repositories/company.repository.js";
 import { companySourceRepository } from "../repositories/company-source.repository.js";
 import { ingestionRunRepository } from "../repositories/ingestion-run.repository.js";
 import type { CompanySourceResponse } from "../types/company-source.types.js";
+import type {
+  IngestionSourceListItem,
+  ListIngestionSourcesResult,
+} from "../types/ingestion-batch.types.js";
+import { INGESTION_SOURCES_DEFAULT_LIMIT } from "../types/ingestion-batch.types.js";
 import type { SourceHealthSummary } from "../types/source-health.types.js";
 import { CompanySourceManagementError } from "./company-source-management.errors.js";
 import {
@@ -28,6 +33,14 @@ type CompanySourceRecord = {
   updatedAt: Date;
 };
 
+type CompanySourceRecordWithCompany = CompanySourceRecord & {
+  company: {
+    id: string;
+    name: string;
+    slug: string;
+  };
+};
+
 function toCompanySourceResponse(
   source: CompanySourceRecord,
   health: SourceHealthSummary,
@@ -51,6 +64,28 @@ function toCompanySourceResponse(
     isStale: health.isStale,
     staleAfter: health.staleAfter,
   };
+}
+
+function toIngestionSourceListItem(
+  source: CompanySourceResponse,
+  company: CompanySourceRecordWithCompany["company"],
+): IngestionSourceListItem {
+  return {
+    ...source,
+    company: {
+      id: company.id,
+      name: company.name,
+      slug: company.slug,
+    },
+  };
+}
+
+function parseIngestionSourcesListLimit(limit: number | undefined): number {
+  if (limit === undefined || !Number.isFinite(limit) || limit <= 0) {
+    return INGESTION_SOURCES_DEFAULT_LIMIT;
+  }
+
+  return Math.min(Math.floor(limit), INGESTION_SOURCES_DEFAULT_LIMIT);
 }
 
 async function buildCompanySourceResponses(
@@ -166,6 +201,21 @@ export function parseUpdateCompanySourceBody(
 }
 
 export const companySourceManagementService = {
+  async listAllCompanySourcesForIngestion(
+    options?: { limit?: number },
+  ): Promise<ListIngestionSourcesResult> {
+    const limit = parseIngestionSourcesListLimit(options?.limit);
+    const records = await companySourceRepository.listAllCompanySources();
+    const limitedRecords = records.slice(0, limit);
+    const responses = await buildCompanySourceResponses(limitedRecords);
+
+    const sources = limitedRecords.map((record, index) =>
+      toIngestionSourceListItem(responses[index]!, record.company),
+    );
+
+    return { sources };
+  },
+
   async listCompanySources(companyId: string): Promise<CompanySourceResponse[]> {
     await assertCompanyExists(companyId);
 

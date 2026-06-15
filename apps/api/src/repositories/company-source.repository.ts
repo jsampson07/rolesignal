@@ -11,6 +11,24 @@ export const companySourceRepository = {
     });
   },
 
+  listAllCompanySources() {
+    return prisma.companySource.findMany({
+      include: companyInclude,
+      orderBy: [{ company: { name: "asc" } }, { provider: "asc" }, { externalId: "asc" }],
+    });
+  },
+
+  findCompanySourcesByIds(ids: string[]) {
+    if (ids.length === 0) {
+      return Promise.resolve([]);
+    }
+
+    return prisma.companySource.findMany({
+      where: { id: { in: ids } },
+      include: companyInclude,
+    });
+  },
+
   getCompanySourceById(id: string) {
     return prisma.companySource.findUnique({
       where: { id },

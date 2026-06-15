@@ -14,8 +14,10 @@ import {
   updateCompany,
 } from "../api/companies.js";
 import {
+  batchEnqueueIngestion,
   enqueueIngestion,
   fetchIngestionRuns,
+  fetchIngestionSources,
   IngestionRequestError,
 } from "../api/ingestion.js";
 import {
@@ -51,6 +53,7 @@ import { IngestionRunsTable } from "../components/admin/IngestionRunsTable.js";
 import { SourceDiscoveryBatchPanel } from "../components/admin/SourceDiscoveryBatchPanel.js";
 import type { SourceDiscoveryBatchRunMode } from "../components/admin/SourceDiscoveryBatchPanel.js";
 import { SourceDiscoveryBulkConvertPanel } from "../components/admin/SourceDiscoveryBulkConvertPanel.js";
+import { SourceIngestionBatchPanel } from "../components/admin/SourceIngestionBatchPanel.js";
 import { SourceDiscoveryReviewPanel } from "../components/admin/SourceDiscoveryReviewPanel.js";
 import type {
   BulkImportCompaniesResponse,
@@ -61,6 +64,12 @@ import type {
   RegisterCompanySourceResponse,
 } from "../types/company-source.js";
 import type { IngestionRunListItem } from "../types/ingestion.js";
+import type {
+  BatchIngestionRowResult,
+  BatchIngestionSummary,
+  IngestionSourceListItem,
+  RecentBatchIngestionFeedback,
+} from "../types/ingestion.js";
 import type { CompanyResponse } from "../types/search.js";
 import type {
   BulkConvertDiscoveryRowResult,
@@ -83,6 +92,7 @@ import {
   runCompanyDiscoveriesLoad,
 } from "../admin/discoveryListLoad.js";
 import { buildRecentBulkConvertFeedback } from "../admin/bulkConvertAdminState.js";
+import { buildRecentBatchIngestionFeedback } from "../admin/batchIngestionAdminState.js";
 
 const RUNS_POLL_INTERVAL_MS = 2000;
 const RUNS_POLL_MAX_DURATION_MS = 60_000;
@@ -220,6 +230,27 @@ export function IngestionAdminPage() {
   const [recentBulkConvertFeedback, setRecentBulkConvertFeedback] =
     useState<RecentBulkConvertFeedback | null>(null);
 
+  const [batchIngestionSources, setBatchIngestionSources] = useState<IngestionSourceListItem[]>([]);
+  const [selectedBatchIngestionSourceIds, setSelectedBatchIngestionSourceIds] = useState<string[]>(
+    [],
+  );
+  const [batchIngestionRowResults, setBatchIngestionRowResults] = useState<
+    Record<string, BatchIngestionRowResult>
+  >({});
+  const [batchIngestionSummary, setBatchIngestionSummary] =
+    useState<BatchIngestionSummary | null>(null);
+  const [isLoadingBatchIngestionSources, setIsLoadingBatchIngestionSources] = useState(false);
+  const [isRefreshingBatchIngestionSources, setIsRefreshingBatchIngestionSources] = useState(false);
+  const [batchIngestionSourcesErrorMessage, setBatchIngestionSourcesErrorMessage] = useState<
+    string | null
+  >(null);
+  const [isBatchEnqueueing, setIsBatchEnqueueing] = useState(false);
+  const [batchIngestionRequestErrorMessage, setBatchIngestionRequestErrorMessage] = useState<
+    string | null
+  >(null);
+  const [recentBatchIngestionFeedback, setRecentBatchIngestionFeedback] =
+    useState<RecentBatchIngestionFeedback | null>(null);
+
   const [batchDiscoveryRun, setBatchDiscoveryRun] = useState<SourceDiscoveryBatchRun | null>(null);
   const [batchDiscoveryRunMode, setBatchDiscoveryRunMode] =
     useState<SourceDiscoveryBatchRunMode>("all");
@@ -241,6 +272,13 @@ export function IngestionAdminPage() {
     setBulkConvertRowResults({});
     setBulkConvertRequestErrorMessage(null);
     setRecentBulkConvertFeedback(null);
+  }, []);
+
+  const clearBatchIngestionFeedback = useCallback(() => {
+    setBatchIngestionSummary(null);
+    setBatchIngestionRowResults({});
+    setBatchIngestionRequestErrorMessage(null);
+    setRecentBatchIngestionFeedback(null);
   }, []);
 
   const loadCompanies = useCallback(async (options?: { isMounted?: () => boolean }) => {
@@ -378,6 +416,56 @@ export function IngestionAdminPage() {
     [],
   );
 
+  const loadBatchIngestionSources = useCallback(
+    async (options?: { refreshing?: boolean; isMounted?: () => boolean }) => {
+      const refreshing = options?.refreshing ?? false;
+      const isMounted = options?.isMounted ?? (() => true);
+
+      if (refreshing) {
+        setIsRefreshingBatchIngestionSources(true);
+      } else {
+        setIsLoadingBatchIngestionSources(true);
+      }
+
+      setBatchIngestionSourcesErrorMessage(null);
+
+      try {
+        const response = await fetchIngestionSources();
+        if (isMounted()) {
+          setBatchIngestionSources(response.sources);
+          setSelectedBatchIngestionSourceIds((currentSelected) =>
+            currentSelected.filter((id) => response.sources.some((source) => source.id === id)),
+          );
+          setBatchIngestionRowResults((currentRowResults) =>
+            Object.fromEntries(
+              Object.entries(currentRowResults).filter(([id]) =>
+                response.sources.some((source) => source.id === id),
+              ),
+            ),
+          );
+        }
+      } catch (error) {
+        if (isMounted()) {
+          setBatchIngestionSources([]);
+          if (error instanceof IngestionRequestError) {
+            setBatchIngestionSourcesErrorMessage(error.message);
+          } else {
+            setBatchIngestionSourcesErrorMessage(
+              "Something went wrong while loading verified sources.",
+            );
+          }
+        }
+      } finally {
+        if (refreshing) {
+          setIsRefreshingBatchIngestionSources(false);
+        } else {
+          setIsLoadingBatchIngestionSources(false);
+        }
+      }
+    },
+    [],
+  );
+
   const loadBatchDiscoveryRuns = useCallback(async (options?: { isMounted?: () => boolean }) => {
     const isMounted = options?.isMounted ?? (() => true);
 
@@ -463,6 +551,16 @@ export function IngestionAdminPage() {
       isMounted = false;
     };
   }, [loadActionableDiscoveries]);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    void loadBatchIngestionSources({ isMounted: () => isMounted });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [loadBatchIngestionSources]);
 
   useEffect(() => {
     if (selectedCompanyId === null) {
@@ -1170,6 +1268,93 @@ export function IngestionAdminPage() {
     }
   };
 
+  const handleRefreshBatchIngestionSources = () => {
+    clearBatchIngestionFeedback();
+    void loadBatchIngestionSources({ refreshing: true });
+  };
+
+  const handleToggleBatchIngestionSource = (companySourceId: string) => {
+    setSelectedBatchIngestionSourceIds((current) =>
+      current.includes(companySourceId)
+        ? current.filter((id) => id !== companySourceId)
+        : [...current, companySourceId],
+    );
+    setBatchIngestionRequestErrorMessage(null);
+  };
+
+  const handleSelectAllEnabledBatchIngestionSources = () => {
+    setSelectedBatchIngestionSourceIds(
+      batchIngestionSources.filter((source) => source.enabled).map((source) => source.id),
+    );
+    setBatchIngestionRequestErrorMessage(null);
+  };
+
+  const handleClearBatchIngestionSelection = () => {
+    setSelectedBatchIngestionSourceIds([]);
+    setBatchIngestionRequestErrorMessage(null);
+  };
+
+  const handleBatchEnqueueIngestion = async () => {
+    if (selectedBatchIngestionSourceIds.length === 0) {
+      return;
+    }
+
+    setIsBatchEnqueueing(true);
+    setBatchIngestionRequestErrorMessage(null);
+    setBatchIngestionSummary(null);
+    setBatchIngestionRowResults({});
+
+    const baselineTopRunId = runs[0]?.id ?? null;
+    const selectedSourceWasIncluded =
+      selectedSourceId !== null && selectedBatchIngestionSourceIds.includes(selectedSourceId);
+
+    try {
+      const result = await batchEnqueueIngestion(selectedBatchIngestionSourceIds);
+      const nextRowResults: Record<string, BatchIngestionRowResult> = {};
+      const affectedCompanyIds = new Set<string>();
+
+      for (const rowResult of result.results) {
+        nextRowResults[rowResult.companySourceId] = rowResult;
+        if (rowResult.status === "queued") {
+          affectedCompanyIds.add(rowResult.companyId);
+        } else if (rowResult.companyId !== undefined) {
+          affectedCompanyIds.add(rowResult.companyId);
+        }
+      }
+
+      setBatchIngestionRowResults(nextRowResults);
+      setBatchIngestionSummary(result.summary);
+      setRecentBatchIngestionFeedback(buildRecentBatchIngestionFeedback(result.results));
+      setSelectedBatchIngestionSourceIds((current) =>
+        current.filter((id) => {
+          const rowResult = nextRowResults[id];
+          return rowResult?.status !== "queued";
+        }),
+      );
+
+      await loadBatchIngestionSources({ refreshing: true });
+
+      if (selectedCompanyId !== null && affectedCompanyIds.has(selectedCompanyId)) {
+        await loadSources(selectedCompanyId, { clearSelection: false });
+      }
+
+      if (selectedSourceWasIncluded && selectedSourceId !== null) {
+        await loadRuns(selectedSourceId, { refreshing: true });
+        setRunsPollingTarget({ sourceId: selectedSourceId, baselineTopRunId });
+      }
+    } catch (error) {
+      if (error instanceof IngestionRequestError) {
+        setBatchIngestionRequestErrorMessage(error.message);
+      } else {
+        setBatchIngestionRequestErrorMessage(
+          "Something went wrong while batch enqueueing ingestion.",
+        );
+      }
+    } finally {
+      setIsBatchEnqueueing(false);
+    }
+  };
+
   return (
     <main className="app app--admin">
       <header className="app__header">
@@ -1285,6 +1470,24 @@ export function IngestionAdminPage() {
         onSelectAll={handleSelectAllActionableDiscoveries}
         onClearSelection={handleClearBulkDiscoverySelection}
         onConvertSelected={() => void handleBulkConvertDiscoveries()}
+      />
+
+      <SourceIngestionBatchPanel
+        sources={batchIngestionSources}
+        selectedSourceIds={selectedBatchIngestionSourceIds}
+        rowResults={batchIngestionRowResults}
+        batchSummary={batchIngestionSummary}
+        recentBatchIngestionFeedback={recentBatchIngestionFeedback}
+        isLoading={isLoadingBatchIngestionSources}
+        isRefreshing={isRefreshingBatchIngestionSources}
+        isEnqueueing={isBatchEnqueueing}
+        errorMessage={batchIngestionSourcesErrorMessage}
+        enqueueRequestErrorMessage={batchIngestionRequestErrorMessage}
+        onRefresh={handleRefreshBatchIngestionSources}
+        onToggleSource={handleToggleBatchIngestionSource}
+        onSelectAllEnabled={handleSelectAllEnabledBatchIngestionSources}
+        onClearSelection={handleClearBatchIngestionSelection}
+        onEnqueueSelected={() => void handleBatchEnqueueIngestion()}
       />
 
       <SourceDiscoveryReviewPanel

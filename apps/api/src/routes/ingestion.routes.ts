@@ -1,15 +1,44 @@
 import { Router } from "express";
 
 import { requireAdmin } from "../middleware/admin.middleware.js";
+import { companySourceManagementService } from "../services/company-source-management.service.js";
 import {
   IngestionEnqueueUnavailableError,
   ingestionEnqueueService,
 } from "../services/ingestion-enqueue.service.js";
+import { ingestionBatchEnqueueService } from "../services/ingestion-batch-enqueue.service.js";
 import {
   IngestionFailedError,
   IngestionServiceError,
 } from "../services/ingestion.errors.js";
 import { ingestionService } from "../services/ingestion.service.js";
+import { BATCH_INGESTION_MAX_SOURCES } from "../types/ingestion-batch.types.js";
+
+function parseListLimit(query: unknown): number | undefined {
+  if (typeof query !== "object" || query === null) {
+    return undefined;
+  }
+
+  const raw = (query as { limit?: unknown }).limit;
+  if (typeof raw !== "string") {
+    return undefined;
+  }
+
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed)) {
+    return undefined;
+  }
+
+  return parsed;
+}
+
+function parseBatchIngestionCompanySourceIds(body: unknown): unknown {
+  if (body === null || typeof body !== "object") {
+    return undefined;
+  }
+
+  return (body as { companySourceIds?: unknown }).companySourceIds;
+}
 
 function parseTriggeredBy(body: unknown): string | undefined {
   if (body === null || typeof body !== "object") {
@@ -28,6 +57,49 @@ function parseTriggeredBy(body: unknown): string | undefined {
 const ingestionRouter = Router();
 
 ingestionRouter.use(requireAdmin);
+
+ingestionRouter.get("/sources", async (req, res) => {
+  try {
+    const result = await companySourceManagementService.listAllCompanySourcesForIngestion({
+      limit: parseListLimit(req.query),
+    });
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("GET /ingestion/sources failed:", error);
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
+ingestionRouter.post("/sources/batch-runs", async (req, res) => {
+  const triggeredBy = parseTriggeredBy(req.body);
+
+  try {
+    const result = await ingestionBatchEnqueueService.batchEnqueueCompanySourceIngestion(
+      parseBatchIngestionCompanySourceIds(req.body),
+      triggeredBy !== undefined ? { triggeredBy } : undefined,
+    );
+
+    if (result === "invalid") {
+      res.status(400).json({
+        error:
+          'Request body must include a non-empty "companySourceIds" array of non-empty strings',
+      });
+      return;
+    }
+
+    if (result === "too_many") {
+      res.status(400).json({
+        error: `Batch ingestion supports at most ${BATCH_INGESTION_MAX_SOURCES} sources per request`,
+      });
+      return;
+    }
+
+    res.status(202).json(result);
+  } catch (error) {
+    console.error("POST /ingestion/sources/batch-runs failed:", error);
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
 
 ingestionRouter.get("/sources/:companySourceId/runs", async (req, res) => {
   const { companySourceId } = req.params;
