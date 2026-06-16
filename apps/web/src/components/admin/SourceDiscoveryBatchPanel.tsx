@@ -6,6 +6,7 @@ import {
   isActiveSourceDiscoveryBatchRunStatus,
   sourceDiscoveryBatchRunStatusClassName,
 } from "../../utils/sourceDiscoveryBatchRunDisplay.js";
+import { adminStatusBannerClassName } from "../../utils/adminStatusBanner.js";
 
 export type SourceDiscoveryBatchRunMode = "all" | "selected";
 
@@ -188,7 +189,9 @@ export function SourceDiscoveryBatchPanel({
       )}
 
       {requestErrorMessage !== null ? (
-        <p className="admin-panel__message admin-panel__message--error">{requestErrorMessage}</p>
+        <p className={adminStatusBannerClassName("error")} role="alert">
+          {requestErrorMessage}
+        </p>
       ) : null}
 
       {activeRun !== null ? (
@@ -199,11 +202,13 @@ export function SourceDiscoveryBatchPanel({
             >
               {formatSourceDiscoveryBatchRunStatusLabel(activeRun.status)}
             </span>
-            {isPolling ? <span className="admin-panel__message">Updating…</span> : null}
+            {isPolling ? (
+              <span className={adminStatusBannerClassName("info", { inline: true })}>Updating…</span>
+            ) : null}
           </div>
-          <p className="admin-panel__message">{formatBatchDiscoveryRunSummary(activeRun)}</p>
+          <p className={adminStatusBannerClassName("info")}>{formatBatchDiscoveryRunSummary(activeRun)}</p>
           {activeRun.status === "failed" && activeRun.errorMessage !== null ? (
-            <p className="admin-panel__message admin-panel__message--error">
+            <p className={adminStatusBannerClassName("error")} role="alert">
               {activeRun.errorMessage}
             </p>
           ) : null}
@@ -241,7 +246,12 @@ export function SourceDiscoveryBatchPanel({
       {latestCompletedRun !== null && activeRun === null ? (
         <div className="admin-bulk-import-results">
           <div className="admin-bulk-import-results__header">
-            <p className="admin-panel__message admin-panel__message--success">
+            <p
+              className={adminStatusBannerClassName(
+                latestCompletedRun.status === "failed" ? "error" : "success",
+              )}
+              role="status"
+            >
               {formatBatchDiscoveryRunSummary(latestCompletedRun)}
             </p>
             <button

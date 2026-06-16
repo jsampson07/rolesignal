@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   buildRecentBulkConvertFeedback,
   createEmptyBulkConvertFeedback,
+  extractRecentlyConvertedSourceIds,
+  extractRecentlyConvertedSourceIdsFromFeedback,
 } from "../bulkConvertAdminState.js";
 import type {
   BulkConvertDiscoveryRowResult,
@@ -149,6 +151,62 @@ describe("buildRecentBulkConvertFeedback", () => {
     ]);
 
     expect(feedback.succeeded[0]?.companyName).toBe("Acme Corp Greenhouse board");
+  });
+});
+
+describe("extractRecentlyConvertedSourceIds", () => {
+  it("returns company source IDs from succeeded bulk convert rows only", () => {
+    expect(
+      extractRecentlyConvertedSourceIds([
+        {
+          discoveryId: "disc_1",
+          status: "succeeded",
+          outcome: "created",
+          discovery,
+          companySource: {
+            id: "src_1",
+            companyId: "company_1",
+            provider: "ashby",
+            externalId: "orb",
+            displayName: null,
+            enabled: true,
+            outcome: "created",
+          },
+        },
+        {
+          discoveryId: "disc_2",
+          status: "failed",
+          code: "SOURCE_VERIFICATION_FAILED",
+          error: "Unable to verify source.",
+          discovery,
+        },
+      ]),
+    ).toEqual(["src_1"]);
+  });
+});
+
+describe("extractRecentlyConvertedSourceIdsFromFeedback", () => {
+  it("returns company source IDs from recent bulk convert feedback", () => {
+    const feedback = buildRecentBulkConvertFeedback([
+      {
+        discoveryId: "disc_1",
+        status: "succeeded",
+        outcome: "created",
+        discovery,
+        companySource: {
+          id: "src_1",
+          companyId: "company_1",
+          provider: "ashby",
+          externalId: "orb",
+          displayName: null,
+          enabled: true,
+          outcome: "created",
+        },
+      },
+    ]);
+
+    expect(extractRecentlyConvertedSourceIdsFromFeedback(feedback)).toEqual(["src_1"]);
+    expect(extractRecentlyConvertedSourceIdsFromFeedback(null)).toEqual([]);
   });
 });
 

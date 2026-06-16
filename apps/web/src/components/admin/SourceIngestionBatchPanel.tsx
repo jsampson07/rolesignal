@@ -14,6 +14,10 @@ import {
 } from "../../utils/batchIngestionRecentFeedbackDisplay.js";
 import { formatDateTime } from "../../utils/formatDateTime.js";
 import {
+  adminStatusBannerClassName,
+  resolveOutcomeBannerVariant,
+} from "../../utils/adminStatusBanner.js";
+import {
   formatSourceHealthStatusLabel,
   sourceHealthListBadgeClassName,
 } from "../../utils/sourceHealthDisplay.js";
@@ -25,9 +29,13 @@ type SourceIngestionBatchPanelProps = {
   rowResults: Record<string, BatchIngestionRowResult>;
   batchSummary: BatchIngestionSummary | null;
   recentBatchIngestionFeedback: RecentBatchIngestionFeedback | null;
+  recentlyConvertedSourceIds: readonly string[];
   isLoading: boolean;
   isRefreshing: boolean;
   isEnqueueing: boolean;
+  isPollingQueuedSources: boolean;
+  pollingQueuedSourceCount: number;
+  pollTimedOut: boolean;
   errorMessage: string | null;
   enqueueRequestErrorMessage: string | null;
   onRefresh: () => void;
@@ -71,9 +79,13 @@ export function SourceIngestionBatchPanel({
   rowResults,
   batchSummary,
   recentBatchIngestionFeedback,
+  recentlyConvertedSourceIds,
   isLoading,
   isRefreshing,
   isEnqueueing,
+  isPollingQueuedSources,
+  pollingQueuedSourceCount,
+  pollTimedOut,
   errorMessage,
   enqueueRequestErrorMessage,
   onRefresh,
@@ -89,6 +101,7 @@ export function SourceIngestionBatchPanel({
   const isEnqueueDisabled = selectedCount === 0 || isBusy;
   const recentQueued = recentBatchIngestionFeedback?.queued ?? [];
   const recentFailed = recentBatchIngestionFeedback?.failed ?? [];
+  const recentlyConvertedSourceIdSet = new Set(recentlyConvertedSourceIds);
 
   return (
     <section className="admin-panel admin-panel--wide">
@@ -110,7 +123,7 @@ export function SourceIngestionBatchPanel({
         </button>
       </div>
 
-      <div className="admin-batch-discovery-selection__actions">
+      <div className="admin-batch-discovery-selection__actions admin-batch-ingestion-controls">
         <button
           type="button"
           className="admin-button admin-button--secondary"
@@ -138,22 +151,36 @@ export function SourceIngestionBatchPanel({
       </div>
 
       {enqueueRequestErrorMessage ? (
-        <p className="admin-panel__message admin-panel__message--error" role="alert">
+        <p
+          className={adminStatusBannerClassName("error")}
+          role="alert"
+        >
           {enqueueRequestErrorMessage}
         </p>
       ) : null}
 
       {batchSummary !== null ? (
         <p
-          className={`admin-panel__message ${
-            batchSummary.failed > 0
-              ? "admin-panel__message--error"
-              : "admin-panel__message--success"
-          }`}
+          className={adminStatusBannerClassName(
+            resolveOutcomeBannerVariant(batchSummary.queued, batchSummary.failed),
+          )}
           role="status"
         >
           Bulk enqueue complete: {formatBatchIngestionSummary(batchSummary)}. Ingestion runs will
           appear after the worker starts each queued source.
+        </p>
+      ) : null}
+
+      {isPollingQueuedSources ? (
+        <p className={adminStatusBannerClassName("info")} role="status">
+          Auto-refreshing {pollingQueuedSourceCount} queued source
+          {pollingQueuedSourceCount === 1 ? "" : "s"} until each ingestion run finishes.
+        </p>
+      ) : null}
+
+      {pollTimedOut ? (
+        <p className={adminStatusBannerClassName("warning")} role="status">
+          Still waiting for worker updates. You can refresh sources manually.
         </p>
       ) : null}
 
@@ -194,22 +221,22 @@ export function SourceIngestionBatchPanel({
       ) : null}
 
       {errorMessage ? (
-        <p className="admin-panel__message admin-panel__message--error" role="alert">
+        <p className={adminStatusBannerClassName("error")} role="alert">
           {errorMessage}
         </p>
       ) : null}
 
       {isLoading ? (
-        <p className="admin-panel__message">Loading verified sources…</p>
+        <p className={adminStatusBannerClassName("info")}>Loading verified sources…</p>
       ) : null}
 
       {!isLoading && !errorMessage && sources.length === 0 ? (
-        <p className="admin-panel__message">No verified company sources registered yet.</p>
+        <p className={adminStatusBannerClassName("info")}>No verified company sources registered yet.</p>
       ) : null}
 
       {!isLoading && !errorMessage && sources.length > 0 ? (
         <div className="admin-table-wrap">
-          <table className="admin-table">
+          <table className="admin-table admin-table--batch-ingestion">
             <thead>
               <tr>
                 <th scope="col">Select</th>
@@ -227,6 +254,7 @@ export function SourceIngestionBatchPanel({
               {sources.map((source) => {
                 const checked = selectedSourceIds.includes(source.id);
                 const rowResult = rowResults[source.id];
+                const isNewSource = recentlyConvertedSourceIdSet.has(source.id);
 
                 return (
                   <tr key={source.id}>
@@ -241,7 +269,12 @@ export function SourceIngestionBatchPanel({
                     </td>
                     <td>{source.company.name}</td>
                     <td>{source.provider}</td>
-                    <td>{sourceLabel(source)}</td>
+                    <td>
+                      {sourceLabel(source)}
+                      {isNewSource ? (
+                        <span className="admin-source-badge--new">New</span>
+                      ) : null}
+                    </td>
                     <td>{source.enabled ? "Yes" : "No"}</td>
                     <td>
                       <span
