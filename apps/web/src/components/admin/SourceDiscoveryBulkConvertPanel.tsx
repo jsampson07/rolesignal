@@ -17,6 +17,7 @@ import {
   adminStatusBannerClassName,
   resolveOutcomeBannerVariant,
 } from "../../utils/adminStatusBanner.js";
+import { formatNewDiscoveredSourcesReadyMessage } from "../../admin/bulkConvertAdminState.js";
 import {
   discoveryStatusClassName,
   formatDiscoveryStatusLabel,
@@ -28,6 +29,7 @@ type SourceDiscoveryBulkConvertPanelProps = {
   rowResults: Record<string, BulkConvertDiscoveryRowResult>;
   convertSummary: BulkConvertDiscoveriesSummary | null;
   recentBulkConvertFeedback: RecentBulkConvertFeedback | null;
+  newlySurfacedDiscoveryIds: readonly string[];
   isLoading: boolean;
   isRefreshing: boolean;
   isConverting: boolean;
@@ -85,6 +87,7 @@ export function SourceDiscoveryBulkConvertPanel({
   rowResults,
   convertSummary,
   recentBulkConvertFeedback,
+  newlySurfacedDiscoveryIds,
   isLoading,
   isRefreshing,
   isConverting,
@@ -102,6 +105,7 @@ export function SourceDiscoveryBulkConvertPanel({
   const isConvertDisabled = selectedCount === 0 || isBusy;
   const recentSucceeded = recentBulkConvertFeedback?.succeeded ?? [];
   const recentFailed = recentBulkConvertFeedback?.failed ?? [];
+  const newlySurfacedDiscoveryIdSet = new Set(newlySurfacedDiscoveryIds);
 
   return (
     <section className="admin-panel admin-panel--wide">
@@ -149,6 +153,12 @@ export function SourceDiscoveryBulkConvertPanel({
           {isConverting ? "Converting…" : `Convert selected (${selectedCount})`}
         </button>
       </div>
+
+      {newlySurfacedDiscoveryIds.length > 0 ? (
+        <p className={adminStatusBannerClassName("info")} role="status">
+          {formatNewDiscoveredSourcesReadyMessage(newlySurfacedDiscoveryIds.length)}
+        </p>
+      ) : null}
 
       {convertRequestErrorMessage ? (
         <p className={adminStatusBannerClassName("error")} role="alert">
@@ -246,6 +256,7 @@ export function SourceDiscoveryBulkConvertPanel({
               {discoveries.map((discovery) => {
                 const checked = selectedDiscoveryIds.includes(discovery.id);
                 const rowResult = rowResults[discovery.id];
+                const isNewDiscovery = newlySurfacedDiscoveryIdSet.has(discovery.id);
 
                 return (
                   <tr key={discovery.id}>
@@ -258,7 +269,12 @@ export function SourceDiscoveryBulkConvertPanel({
                         onChange={() => onToggleDiscovery(discovery.id)}
                       />
                     </td>
-                    <td>{discovery.companyName ?? "—"}</td>
+                    <td>
+                      {discovery.companyName ?? "—"}
+                      {isNewDiscovery ? (
+                        <span className="admin-source-badge--new">New</span>
+                      ) : null}
+                    </td>
                     <td>{discovery.provider}</td>
                     <td>{discovery.externalId}</td>
                     <td>

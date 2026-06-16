@@ -3,8 +3,11 @@ import { describe, expect, it } from "vitest";
 import {
   buildRecentBulkConvertFeedback,
   createEmptyBulkConvertFeedback,
+  deriveNewlySurfacedDiscoveryIds,
   extractRecentlyConvertedSourceIds,
   extractRecentlyConvertedSourceIdsFromFeedback,
+  formatNewDiscoveredSourcesReadyMessage,
+  reconcileNewlySurfacedDiscoveryIds,
 } from "../bulkConvertAdminState.js";
 import type {
   BulkConvertDiscoveryRowResult,
@@ -151,6 +154,34 @@ describe("buildRecentBulkConvertFeedback", () => {
     ]);
 
     expect(feedback.succeeded[0]?.companyName).toBe("Acme Corp Greenhouse board");
+  });
+});
+
+describe("deriveNewlySurfacedDiscoveryIds", () => {
+  it("returns only actionable discovery IDs that were not present before batch discovery", () => {
+    expect(deriveNewlySurfacedDiscoveryIds(["disc_1", "disc_2"], ["disc_1", "disc_2", "disc_3"])).toEqual(
+      ["disc_3"],
+    );
+    expect(deriveNewlySurfacedDiscoveryIds(["disc_1"], ["disc_1"])).toEqual([]);
+  });
+});
+
+describe("reconcileNewlySurfacedDiscoveryIds", () => {
+  it("keeps only newly surfaced IDs that remain in the actionable list", () => {
+    expect(
+      reconcileNewlySurfacedDiscoveryIds(["disc_1", "disc_2", "disc_3"], ["disc_2", "disc_4"]),
+    ).toEqual(["disc_2"]);
+  });
+});
+
+describe("formatNewDiscoveredSourcesReadyMessage", () => {
+  it("uses singular and plural copy for the section-level indicator", () => {
+    expect(formatNewDiscoveredSourcesReadyMessage(1)).toBe(
+      "1 new discovered source is ready to convert.",
+    );
+    expect(formatNewDiscoveredSourcesReadyMessage(3)).toBe(
+      "3 new discovered sources are ready to convert.",
+    );
   });
 });
 
