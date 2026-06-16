@@ -27,6 +27,18 @@ vi.mock("../../services/ingestion-enqueue.service.js", () => ({
   },
 }));
 
+vi.mock("../../services/ingestion-batch-enqueue.service.js", () => ({
+  ingestionBatchEnqueueService: {
+    batchEnqueueCompanySourceIngestion: vi.fn(),
+  },
+}));
+
+vi.mock("../../services/company-source-management.service.js", () => ({
+  companySourceManagementService: {
+    listAllCompanySourcesForIngestion: vi.fn(),
+  },
+}));
+
 import { createApp } from "../../app.js";
 import {
   adminRequest,
@@ -43,6 +55,8 @@ import {
   ingestionEnqueueService,
 } from "../../services/ingestion-enqueue.service.js";
 import type { EnqueueIngestionResult } from "../../services/ingestion-enqueue.service.js";
+import { ingestionBatchEnqueueService } from "../../services/ingestion-batch-enqueue.service.js";
+import { companySourceManagementService } from "../../services/company-source-management.service.js";
 import { ingestionService } from "../../services/ingestion.service.js";
 import type {
   IngestCompanySourceResult,
@@ -542,9 +556,150 @@ describe("POST /ingestion/sources/:companySourceId/enqueue", () => {
   });
 });
 
+describe("GET /ingestion/sources", () => {
+  beforeEach(() => {
+    vi.mocked(companySourceManagementService.listAllCompanySourcesForIngestion).mockReset();
+  });
+
+  it("returns 200 with cross-company sources", async () => {
+    const payload = {
+      sources: [
+        {
+          id: companySourceId,
+          companyId: "company_1",
+          company: { id: "company_1", name: "Orb", slug: "orb" },
+          provider: "ashby",
+          externalId: "orb",
+          displayName: null,
+          enabled: true,
+          lastSuccessfulRunAt: now,
+          createdAt: now,
+          updatedAt: now,
+          healthStatus: "healthy" as const,
+          healthLabel: "Healthy",
+          lastRunAt: now,
+          lastRunStatus: "success",
+          lastFailureAt: null,
+          lastFailureMessage: null,
+          isStale: false,
+          staleAfter: now,
+        },
+      ],
+    };
+    vi.mocked(companySourceManagementService.listAllCompanySourcesForIngestion).mockResolvedValue(
+      payload,
+    );
+
+    const response = await adminRequest(app).get("/ingestion/sources");
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({
+      sources: [
+        {
+          ...payload.sources[0],
+          createdAt: now.toISOString(),
+          updatedAt: now.toISOString(),
+          lastSuccessfulRunAt: now.toISOString(),
+          lastRunAt: now.toISOString(),
+          staleAfter: now.toISOString(),
+        },
+      ],
+    });
+    expect(companySourceManagementService.listAllCompanySourcesForIngestion).toHaveBeenCalledWith({
+      limit: undefined,
+    });
+  });
+});
+
+describe("POST /ingestion/sources/batch-runs", () => {
+  beforeEach(() => {
+    vi.mocked(ingestionBatchEnqueueService.batchEnqueueCompanySourceIngestion).mockReset();
+    vi.mocked(ingestionEnqueueService.enqueueCompanySourceIngestion).mockReset();
+  });
+
+  it("returns 202 with per-source results on success", async () => {
+    const payload = {
+      summary: { total: 1, queued: 1, failed: 0 },
+      results: [
+        {
+          companySourceId,
+          status: "queued" as const,
+          companyId: "company_1",
+          companyName: "Orb",
+          provider: "ashby",
+          externalId: "orb",
+          displayName: null,
+          jobId: "job_1",
+          queueName: "ingestion",
+          jobName: "ingest-company-source",
+          triggeredBy: "admin-ui",
+          ingestionRunId: null,
+        },
+      ],
+    };
+    vi.mocked(ingestionBatchEnqueueService.batchEnqueueCompanySourceIngestion).mockResolvedValue(
+      payload,
+    );
+
+    const response = await adminRequest(app)
+      .post("/ingestion/sources/batch-runs")
+      .send({ companySourceIds: [companySourceId], triggeredBy: "admin-ui" });
+
+    expect(response.status).toBe(202);
+    expect(response.body).toEqual(payload);
+    expect(ingestionBatchEnqueueService.batchEnqueueCompanySourceIngestion).toHaveBeenCalledWith(
+      [companySourceId],
+      { triggeredBy: "admin-ui" },
+    );
+  });
+
+  it("returns 400 for invalid request bodies", async () => {
+    vi.mocked(ingestionBatchEnqueueService.batchEnqueueCompanySourceIngestion).mockResolvedValue(
+      "invalid",
+    );
+
+    const response = await adminRequest(app)
+      .post("/ingestion/sources/batch-runs")
+      .send({ companySourceIds: [] });
+
+    expect(response.status).toBe(400);
+    expect(response.body.error).toContain("companySourceIds");
+  });
+
+  it("returns 400 when too many source ids are submitted", async () => {
+    vi.mocked(ingestionBatchEnqueueService.batchEnqueueCompanySourceIngestion).mockResolvedValue(
+      "too_many",
+    );
+
+    const response = await adminRequest(app)
+      .post("/ingestion/sources/batch-runs")
+      .send({ companySourceIds: ["src_1"] });
+
+    expect(response.status).toBe(400);
+    expect(response.body.error).toContain("at most");
+  });
+
+  it("routes batch-runs before the parameterized enqueue route", async () => {
+    vi.mocked(ingestionBatchEnqueueService.batchEnqueueCompanySourceIngestion).mockResolvedValue({
+      summary: { total: 0, queued: 0, failed: 0 },
+      results: [],
+    });
+
+    const response = await adminRequest(app).post("/ingestion/sources/batch-runs").send({
+      companySourceIds: ["src_1"],
+    });
+
+    expect(response.status).toBe(202);
+    expect(ingestionBatchEnqueueService.batchEnqueueCompanySourceIngestion).toHaveBeenCalled();
+    expect(ingestionEnqueueService.enqueueCompanySourceIngestion).not.toHaveBeenCalled();
+  });
+});
+
 describe("ingestion admin authorization", () => {
   beforeEach(() => {
     vi.mocked(ingestionService.listIngestionRunsForCompanySource).mockReset();
+    vi.mocked(companySourceManagementService.listAllCompanySourcesForIngestion).mockReset();
+    vi.mocked(ingestionBatchEnqueueService.batchEnqueueCompanySourceIngestion).mockReset();
   });
 
   it("returns 401 for unauthenticated requests", async () => {
@@ -579,5 +734,22 @@ describe("ingestion admin authorization", () => {
 
     expect(response.status).toBe(200);
     expect(ingestionService.listIngestionRunsForCompanySource).toHaveBeenCalled();
+  });
+
+  it("returns 401 for unauthenticated batch list requests", async () => {
+    const response = await request(app).get("/ingestion/sources");
+
+    expect(response.status).toBe(401);
+    expect(companySourceManagementService.listAllCompanySourcesForIngestion).not.toHaveBeenCalled();
+  });
+
+  it("returns 403 for authenticated non-admin batch enqueue requests", async () => {
+    const response = await request(app)
+      .post("/ingestion/sources/batch-runs")
+      .set("Cookie", authCookie(nonAdminUserId))
+      .send({ companySourceIds: [companySourceId] });
+
+    expect(response.status).toBe(403);
+    expect(ingestionBatchEnqueueService.batchEnqueueCompanySourceIngestion).not.toHaveBeenCalled();
   });
 });

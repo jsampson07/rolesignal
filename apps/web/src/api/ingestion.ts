@@ -1,8 +1,10 @@
 import type { ApiErrorResponse } from "../types/company-source.js";
 import type {
+  BatchEnqueueIngestionResponse,
   EnqueueIngestionResponse,
   IngestionRunDetail,
   IngestionRunsResponse,
+  ListIngestionSourcesResponse,
 } from "../types/ingestion.js";
 
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL ?? "";
@@ -101,4 +103,57 @@ export async function enqueueIngestion(
   }
 
   return (await response.json()) as EnqueueIngestionResponse;
+}
+
+export async function fetchIngestionSources(
+  limit = 500,
+): Promise<ListIngestionSourcesResponse> {
+  const params = new URLSearchParams({ limit: String(limit) });
+  const url = `${apiBaseUrl}/ingestion/sources?${params.toString()}`;
+  let response: Response;
+
+  try {
+    response = await fetch(url, { credentials });
+  } catch {
+    throw new IngestionRequestError("Could not reach the API. Is the backend running?");
+  }
+
+  if (!response.ok) {
+    const message = await readErrorMessage(
+      response,
+      `Failed to load ingestion sources (${response.status}).`,
+    );
+    throw new IngestionRequestError(message);
+  }
+
+  return (await response.json()) as ListIngestionSourcesResponse;
+}
+
+export async function batchEnqueueIngestion(
+  companySourceIds: string[],
+  triggeredBy = "admin-ui",
+): Promise<BatchEnqueueIngestionResponse> {
+  const url = `${apiBaseUrl}/ingestion/sources/batch-runs`;
+  let response: Response;
+
+  try {
+    response = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials,
+      body: JSON.stringify({ companySourceIds, triggeredBy }),
+    });
+  } catch {
+    throw new IngestionRequestError("Could not reach the API. Is the backend running?");
+  }
+
+  if (!response.ok) {
+    const message = await readErrorMessage(
+      response,
+      `Failed to batch enqueue ingestion (${response.status}).`,
+    );
+    throw new IngestionRequestError(message);
+  }
+
+  return (await response.json()) as BatchEnqueueIngestionResponse;
 }

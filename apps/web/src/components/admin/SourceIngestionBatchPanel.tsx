@@ -1,0 +1,274 @@
+import type {
+  BatchIngestionRowResult,
+  BatchIngestionSummary,
+  IngestionSourceListItem,
+  RecentBatchIngestionFeedback,
+} from "../../types/ingestion.js";
+import {
+  FAILED_INGESTION_HEADING,
+  formatBatchIngestionSummary,
+  formatRecentFailedIngestionReceipt,
+  formatRecentQueuedIngestionReceipt,
+  QUEUED_INGESTION_HEADING,
+  QUEUED_INGESTION_HELPER,
+} from "../../utils/batchIngestionRecentFeedbackDisplay.js";
+import { formatDateTime } from "../../utils/formatDateTime.js";
+import {
+  formatSourceHealthStatusLabel,
+  sourceHealthListBadgeClassName,
+} from "../../utils/sourceHealthDisplay.js";
+import { ingestionRunStatusClassName } from "../../utils/ingestionRunStatus.js";
+
+type SourceIngestionBatchPanelProps = {
+  sources: IngestionSourceListItem[];
+  selectedSourceIds: string[];
+  rowResults: Record<string, BatchIngestionRowResult>;
+  batchSummary: BatchIngestionSummary | null;
+  recentBatchIngestionFeedback: RecentBatchIngestionFeedback | null;
+  isLoading: boolean;
+  isRefreshing: boolean;
+  isEnqueueing: boolean;
+  errorMessage: string | null;
+  enqueueRequestErrorMessage: string | null;
+  onRefresh: () => void;
+  onToggleSource: (companySourceId: string) => void;
+  onSelectAllEnabled: () => void;
+  onClearSelection: () => void;
+  onEnqueueSelected: () => void;
+};
+
+function sourceLabel(source: IngestionSourceListItem): string {
+  return source.displayName ?? source.externalId;
+}
+
+function formatRowResult(result: BatchIngestionRowResult | undefined): string {
+  if (result === undefined) {
+    return "—";
+  }
+
+  if (result.status === "queued") {
+    return `Queued (job ${result.jobId})`;
+  }
+
+  return result.error;
+}
+
+function rowResultClassName(result: BatchIngestionRowResult | undefined): string {
+  if (result === undefined) {
+    return "admin-discovery-no-actions";
+  }
+
+  if (result.status === "queued") {
+    return "admin-panel__message--success";
+  }
+
+  return "admin-panel__message--error";
+}
+
+export function SourceIngestionBatchPanel({
+  sources,
+  selectedSourceIds,
+  rowResults,
+  batchSummary,
+  recentBatchIngestionFeedback,
+  isLoading,
+  isRefreshing,
+  isEnqueueing,
+  errorMessage,
+  enqueueRequestErrorMessage,
+  onRefresh,
+  onToggleSource,
+  onSelectAllEnabled,
+  onClearSelection,
+  onEnqueueSelected,
+}: SourceIngestionBatchPanelProps) {
+  const selectedCount = selectedSourceIds.length;
+  const enabledSources = sources.filter((source) => source.enabled);
+  const isBusy = isEnqueueing;
+  const isRefreshDisabled = isLoading || isRefreshing || isBusy;
+  const isEnqueueDisabled = selectedCount === 0 || isBusy;
+  const recentQueued = recentBatchIngestionFeedback?.queued ?? [];
+  const recentFailed = recentBatchIngestionFeedback?.failed ?? [];
+
+  return (
+    <section className="admin-panel admin-panel--wide">
+      <div className="admin-panel__header-row">
+        <div>
+          <h2 className="admin-panel__title">Bulk enqueue ingestion</h2>
+          <p className="admin-discovery-readiness">
+            Queue worker jobs for verified company sources across all companies. Ingestion runs
+            appear only after the worker starts processing each source.
+          </p>
+        </div>
+        <button
+          type="button"
+          className="admin-button admin-button--secondary"
+          disabled={isRefreshDisabled}
+          onClick={onRefresh}
+        >
+          {isRefreshing ? "Refreshing…" : "Refresh sources"}
+        </button>
+      </div>
+
+      <div className="admin-batch-discovery-selection__actions">
+        <button
+          type="button"
+          className="admin-button admin-button--secondary"
+          disabled={isBusy || enabledSources.length === 0}
+          onClick={onSelectAllEnabled}
+        >
+          Select all enabled
+        </button>
+        <button
+          type="button"
+          className="admin-button admin-button--secondary"
+          disabled={isBusy || selectedCount === 0}
+          onClick={onClearSelection}
+        >
+          Clear selection
+        </button>
+        <button
+          type="button"
+          className="admin-button"
+          disabled={isEnqueueDisabled}
+          onClick={onEnqueueSelected}
+        >
+          {isEnqueueing ? "Enqueueing…" : `Run ingestion for selected (${selectedCount})`}
+        </button>
+      </div>
+
+      {enqueueRequestErrorMessage ? (
+        <p className="admin-panel__message admin-panel__message--error" role="alert">
+          {enqueueRequestErrorMessage}
+        </p>
+      ) : null}
+
+      {batchSummary !== null ? (
+        <p
+          className={`admin-panel__message ${
+            batchSummary.failed > 0
+              ? "admin-panel__message--error"
+              : "admin-panel__message--success"
+          }`}
+          role="status"
+        >
+          Bulk enqueue complete: {formatBatchIngestionSummary(batchSummary)}. Ingestion runs will
+          appear after the worker starts each queued source.
+        </p>
+      ) : null}
+
+      {recentQueued.length > 0 ? (
+        <div className="admin-bulk-convert-results">
+          <div className="admin-bulk-convert-results__header">
+            <h3 className="admin-bulk-convert-results__title">{QUEUED_INGESTION_HEADING}</h3>
+            <p className="admin-panel__hint">{QUEUED_INGESTION_HELPER}</p>
+          </div>
+          <ul className="admin-bulk-convert-results__list">
+            {recentQueued.map((source) => (
+              <li key={source.companySourceId} className="admin-bulk-convert-results__item">
+                <p className="admin-bulk-convert-results__receipt">
+                  {formatRecentQueuedIngestionReceipt(source)}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      {recentFailed.length > 0 ? (
+        <div className="admin-bulk-convert-results admin-bulk-convert-results--failed">
+          <h3 className="admin-bulk-convert-results__title">{FAILED_INGESTION_HEADING}</h3>
+          <ul className="admin-bulk-convert-results__list">
+            {recentFailed.map((failure) => (
+              <li key={failure.companySourceId} className="admin-bulk-convert-results__item">
+                <p className="admin-bulk-convert-results__receipt">
+                  {formatRecentFailedIngestionReceipt(failure)}
+                </p>
+                <p className="admin-bulk-convert-results__reference admin-panel__message--error">
+                  {failure.error}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      {errorMessage ? (
+        <p className="admin-panel__message admin-panel__message--error" role="alert">
+          {errorMessage}
+        </p>
+      ) : null}
+
+      {isLoading ? (
+        <p className="admin-panel__message">Loading verified sources…</p>
+      ) : null}
+
+      {!isLoading && !errorMessage && sources.length === 0 ? (
+        <p className="admin-panel__message">No verified company sources registered yet.</p>
+      ) : null}
+
+      {!isLoading && !errorMessage && sources.length > 0 ? (
+        <div className="admin-table-wrap">
+          <table className="admin-table">
+            <thead>
+              <tr>
+                <th scope="col">Select</th>
+                <th scope="col">Company</th>
+                <th scope="col">Provider</th>
+                <th scope="col">Source</th>
+                <th scope="col">Enabled</th>
+                <th scope="col">Health</th>
+                <th scope="col">Last success</th>
+                <th scope="col">Latest run</th>
+                <th scope="col">Result</th>
+              </tr>
+            </thead>
+            <tbody>
+              {sources.map((source) => {
+                const checked = selectedSourceIds.includes(source.id);
+                const rowResult = rowResults[source.id];
+
+                return (
+                  <tr key={source.id}>
+                    <td>
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        disabled={!source.enabled || isBusy}
+                        aria-label={`Select ${source.company.name} ${sourceLabel(source)}`}
+                        onChange={() => onToggleSource(source.id)}
+                      />
+                    </td>
+                    <td>{source.company.name}</td>
+                    <td>{source.provider}</td>
+                    <td>{sourceLabel(source)}</td>
+                    <td>{source.enabled ? "Yes" : "No"}</td>
+                    <td>
+                      <span
+                        className={sourceHealthListBadgeClassName(source.healthStatus)}
+                        title={source.healthLabel}
+                      >
+                        {formatSourceHealthStatusLabel(source.healthStatus)}
+                      </span>
+                    </td>
+                    <td>{formatDateTime(source.lastSuccessfulRunAt)}</td>
+                    <td>
+                      {source.lastRunStatus ? (
+                        <span className={ingestionRunStatusClassName(source.lastRunStatus)}>
+                          {source.lastRunStatus}
+                        </span>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
+                    <td className={rowResultClassName(rowResult)}>{formatRowResult(rowResult)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+    </section>
+  );
+}
