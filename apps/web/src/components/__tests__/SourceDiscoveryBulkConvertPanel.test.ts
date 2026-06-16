@@ -33,6 +33,7 @@ const baseProps = {
     reused: 0,
   },
   recentBulkConvertFeedback: null,
+  newlySurfacedDiscoveryIds: [],
   isLoading: false,
   isRefreshing: false,
   isConverting: false,
@@ -65,6 +66,50 @@ describe("SourceDiscoveryBulkConvertPanel", () => {
     );
 
     expect(html).not.toContain("Converted sources");
+  });
+
+  it("renders the section-level new discovered sources indicator and row badge", () => {
+    const html = renderToStaticMarkup(
+      createElement(SourceDiscoveryBulkConvertPanel, {
+        ...baseProps,
+        discoveries: [
+          {
+            id: "disc_new",
+            companyId: "company_1",
+            companyName: "Orb",
+            websiteUrl: null,
+            careersUrl: "https://orb.example/careers",
+            provider: "ashby",
+            externalId: "orb",
+            sourceUrl: "https://jobs.ashbyhq.com/orb",
+            status: "pending",
+            confidence: 0.9,
+            evidence: null,
+            errorMessage: null,
+            convertedCompanySourceId: null,
+            createdAt: "2026-06-15T12:00:00.000Z",
+            updatedAt: "2026-06-15T12:00:00.000Z",
+          },
+        ],
+        newlySurfacedDiscoveryIds: ["disc_new"],
+      }),
+    );
+
+    expect(html).toContain("1 new discovered source is ready to convert.");
+    expect(html).toContain("admin-status-banner--info");
+    expect(html).toContain("admin-source-badge--new");
+    expect(html).toContain("New");
+  });
+
+  it("hides the new discovered sources indicator when no discoveries were newly surfaced", () => {
+    const html = renderToStaticMarkup(
+      createElement(SourceDiscoveryBulkConvertPanel, {
+        ...baseProps,
+        newlySurfacedDiscoveryIds: [],
+      }),
+    );
+
+    expect(html).not.toContain("new discovered source");
   });
 
   it("renders a compact failed conversions section when failures are present", () => {

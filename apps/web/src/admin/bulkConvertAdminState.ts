@@ -99,6 +99,30 @@ export function extractRecentlyConvertedSourceIdsFromFeedback(
   return feedback.succeeded.map((source) => source.companySourceId);
 }
 
+export function deriveNewlySurfacedDiscoveryIds(
+  beforeDiscoveryIds: readonly string[],
+  afterDiscoveryIds: readonly string[],
+): string[] {
+  const beforeIdSet = new Set(beforeDiscoveryIds);
+  return afterDiscoveryIds.filter((discoveryId) => !beforeIdSet.has(discoveryId));
+}
+
+export function reconcileNewlySurfacedDiscoveryIds(
+  newlySurfacedDiscoveryIds: readonly string[],
+  actionableDiscoveryIds: readonly string[],
+): string[] {
+  const actionableIdSet = new Set(actionableDiscoveryIds);
+  return newlySurfacedDiscoveryIds.filter((discoveryId) => actionableIdSet.has(discoveryId));
+}
+
+export function formatNewDiscoveredSourcesReadyMessage(newDiscoveryCount: number): string {
+  if (newDiscoveryCount === 1) {
+    return "1 new discovered source is ready to convert.";
+  }
+
+  return `${newDiscoveryCount} new discovered sources are ready to convert.`;
+}
+
 export function reconcileBulkConvertState(
   selectedDiscoveryIds: string[],
   rowResults: Record<string, BulkConvertDiscoveryRowResult>,

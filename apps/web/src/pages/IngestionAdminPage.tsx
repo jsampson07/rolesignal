@@ -79,10 +79,15 @@ import type {
   RecentBulkConvertFeedback,
 } from "../types/source-discovery.js";
 import type { SourceDiscoveryBatchRun } from "../types/source-discovery-batch.js";
+import { SOURCE_DISCOVERY_RUN_STATUS_COMPLETED } from "../types/source-discovery-batch.js";
 import { formatRunDiscoverySuccessMessage } from "../utils/formatRunDiscoverySuccessMessage.js";
 import { isTerminalIngestionRunStatus } from "../utils/ingestionRunStatus.js";
 import {
-  findActiveSourceDiscoveryBatchRun,
+  pickBatchDiscoveryRunOnMount,
+  resolveLatestCompletedBatchDiscoveryRun,
+  shouldClearTransientBatchDiscoveryCompletion,
+} from "../admin/batchDiscoveryAdminState.js";
+import {
   isActiveSourceDiscoveryBatchRunStatus,
   isTerminalSourceDiscoveryBatchRunStatus,
   shouldRefreshDiscoveriesAfterBatchRun,
@@ -93,7 +98,9 @@ import {
 } from "../admin/discoveryListLoad.js";
 import {
   buildRecentBulkConvertFeedback,
+  deriveNewlySurfacedDiscoveryIds,
   extractRecentlyConvertedSourceIds,
+  reconcileNewlySurfacedDiscoveryIds,
 } from "../admin/bulkConvertAdminState.js";
 import { buildRecentBatchIngestionFeedback } from "../admin/batchIngestionAdminState.js";
 import {
@@ -240,6 +247,7 @@ export function IngestionAdminPage() {
   >(null);
   const [recentBulkConvertFeedback, setRecentBulkConvertFeedback] =
     useState<RecentBulkConvertFeedback | null>(null);
+  const [newlySurfacedDiscoveryIds, setNewlySurfacedDiscoveryIds] = useState<string[]>([]);
 
   const [batchIngestionSources, setBatchIngestionSources] = useState<IngestionSourceListItem[]>([]);
   const [selectedBatchIngestionSourceIds, setSelectedBatchIngestionSourceIds] = useState<string[]>(
@@ -279,6 +287,7 @@ export function IngestionAdminPage() {
   );
   const batchDiscoveryPollInFlightRef = useRef(false);
   const batchIngestionPollInFlightRef = useRef(false);
+  const actionableDiscoveryIdsBeforeBatchRef = useRef<string[]>([]);
   const [dismissedBatchRunId, setDismissedBatchRunId] = useState<string | null>(null);
 
   const [runsPollingTarget, setRunsPollingTarget] = useState<RunsPollingTarget | null>(null);
@@ -290,6 +299,19 @@ export function IngestionAdminPage() {
     setBulkConvertRowResults({});
     setBulkConvertRequestErrorMessage(null);
     setRecentBulkConvertFeedback(null);
+  }, []);
+
+  const clearTransientBatchDiscoveryCompletion = useCallback(() => {
+    setBatchDiscoveryRun((current) => {
+      if (shouldClearTransientBatchDiscoveryCompletion(current)) {
+        if (current !== null) {
+          setDismissedBatchRunId(current.id);
+        }
+        return null;
+      }
+
+      return current;
+    });
   }, []);
 
   const clearBatchIngestionFeedback = useCallback(() => {
@@ -418,6 +440,12 @@ export function IngestionAdminPage() {
               ),
             ),
           );
+          setNewlySurfacedDiscoveryIds((current) =>
+            reconcileNewlySurfacedDiscoveryIds(
+              current,
+              discoveries.map((discovery) => discovery.id),
+            ),
+          );
         },
         applyError: (error) => {
           setActionableDiscoveries([]);
@@ -430,6 +458,63 @@ export function IngestionAdminPage() {
           }
         },
       });
+    },
+    [],
+  );
+
+  const refreshActionableDiscoveriesAfterBatchCompletion = useCallback(
+    async (
+      beforeDiscoveryIds: readonly string[],
+      options?: { isMounted?: () => boolean },
+    ) => {
+      const isMounted = options?.isMounted ?? (() => true);
+
+      setIsRefreshingActionableDiscoveries(true);
+      setActionableDiscoveriesErrorMessage(null);
+
+      try {
+        const response = await fetchActionableSourceDiscoveries();
+        if (!isMounted()) {
+          return;
+        }
+
+        setActionableDiscoveries(response.discoveries);
+        setSelectedBulkDiscoveryIds((currentSelected) =>
+          currentSelected.filter((id) =>
+            response.discoveries.some((discovery) => discovery.id === id),
+          ),
+        );
+        setBulkConvertRowResults((currentRowResults) =>
+          Object.fromEntries(
+            Object.entries(currentRowResults).filter(([id]) =>
+              response.discoveries.some((discovery) => discovery.id === id),
+            ),
+          ),
+        );
+        setNewlySurfacedDiscoveryIds(
+          deriveNewlySurfacedDiscoveryIds(
+            beforeDiscoveryIds,
+            response.discoveries.map((discovery) => discovery.id),
+          ),
+        );
+      } catch (error) {
+        if (!isMounted()) {
+          return;
+        }
+
+        setActionableDiscoveries([]);
+        if (error instanceof SourceDiscoveriesRequestError) {
+          setActionableDiscoveriesErrorMessage(error.message);
+        } else {
+          setActionableDiscoveriesErrorMessage(
+            "Something went wrong while loading actionable discoveries.",
+          );
+        }
+      } finally {
+        if (isMounted()) {
+          setIsRefreshingActionableDiscoveries(false);
+        }
+      }
     },
     [],
   );
@@ -493,19 +578,9 @@ export function IngestionAdminPage() {
         return;
       }
 
-      const activeRun = findActiveSourceDiscoveryBatchRun(response.runs);
-      if (activeRun !== null) {
-        setBatchDiscoveryRun(activeRun);
-        return;
-      }
-
-      const latestRun = response.runs[0] ?? null;
-      if (
-        latestRun !== null &&
-        isTerminalSourceDiscoveryBatchRunStatus(latestRun.status) &&
-        latestRun.id !== dismissedBatchRunId
-      ) {
-        setBatchDiscoveryRun(latestRun);
+      const runToRestore = pickBatchDiscoveryRunOnMount(response.runs);
+      if (runToRestore !== null) {
+        setBatchDiscoveryRun(runToRestore);
       }
     } catch (error) {
       if (!isMounted()) {
@@ -518,7 +593,7 @@ export function IngestionAdminPage() {
         setBatchDiscoveryErrorMessage("Something went wrong while loading batch discovery runs.");
       }
     }
-  }, [dismissedBatchRunId]);
+  }, []);
 
   const refreshBatchDiscoveryRun = useCallback(
     async (runId: string, options?: { isMounted?: () => boolean }) => {
@@ -786,7 +861,14 @@ export function IngestionAdminPage() {
         if (isTerminalSourceDiscoveryBatchRunStatus(updatedRun.status)) {
           setIsPollingBatchDiscovery(false);
           clearBulkConvertFeedback();
-          void loadActionableDiscoveries({ refreshing: true, isMounted: () => isMounted });
+
+          if (updatedRun.status === SOURCE_DISCOVERY_RUN_STATUS_COMPLETED) {
+            await refreshActionableDiscoveriesAfterBatchCompletion(
+              actionableDiscoveryIdsBeforeBatchRef.current,
+              { isMounted: () => isMounted },
+            );
+          }
+
           if (shouldRefreshDiscoveriesAfterBatchRun(updatedRun, selectedCompanyId)) {
             void loadDiscoveries(selectedCompanyId!, { refreshing: true });
           }
@@ -807,7 +889,7 @@ export function IngestionAdminPage() {
       window.clearInterval(intervalId);
       setIsPollingBatchDiscovery(false);
     };
-  }, [batchDiscoveryRun, refreshBatchDiscoveryRun, selectedCompanyId, loadDiscoveries, loadActionableDiscoveries, clearBulkConvertFeedback]);
+  }, [batchDiscoveryRun, refreshBatchDiscoveryRun, selectedCompanyId, loadDiscoveries, clearBulkConvertFeedback, refreshActionableDiscoveriesAfterBatchCompletion]);
 
   useEffect(() => {
     if (batchIngestionPollTargets === null || batchIngestionPollTargets.length === 0) {
@@ -899,12 +981,10 @@ export function IngestionAdminPage() {
       ? batchDiscoveryRun
       : null;
 
-  const latestCompletedBatchDiscoveryRun =
-    batchDiscoveryRun !== null &&
-    isTerminalSourceDiscoveryBatchRunStatus(batchDiscoveryRun.status) &&
-    batchDiscoveryRun.id !== dismissedBatchRunId
-      ? batchDiscoveryRun
-      : null;
+  const latestCompletedBatchDiscoveryRun = resolveLatestCompletedBatchDiscoveryRun(
+    batchDiscoveryRun,
+    dismissedBatchRunId,
+  );
 
   const clearCompanyScopedMessages = () => {
     setUpdateErrorMessage(null);
@@ -1127,6 +1207,10 @@ export function IngestionAdminPage() {
     setBatchDiscoveryErrorMessage(null);
     setDismissedBatchRunId(null);
     clearBulkConvertFeedback();
+    actionableDiscoveryIdsBeforeBatchRef.current = actionableDiscoveries.map(
+      (discovery) => discovery.id,
+    );
+    setNewlySurfacedDiscoveryIds([]);
 
     try {
       const response =
@@ -1152,11 +1236,13 @@ export function IngestionAdminPage() {
   };
 
   const handleBatchDiscoveryRunModeChange = (mode: SourceDiscoveryBatchRunMode) => {
+    clearTransientBatchDiscoveryCompletion();
     setBatchDiscoveryRunMode(mode);
     setBatchDiscoveryErrorMessage(null);
   };
 
   const handleBatchDiscoveryToggleCompany = (companyId: string) => {
+    clearTransientBatchDiscoveryCompletion();
     setBatchSelectedCompanyIds((current) =>
       current.includes(companyId)
         ? current.filter((id) => id !== companyId)
@@ -1166,6 +1252,7 @@ export function IngestionAdminPage() {
   };
 
   const handleBatchDiscoverySelectAllEligible = () => {
+    clearTransientBatchDiscoveryCompletion();
     setBatchSelectedCompanyIds(
       companies
         .filter(
@@ -1177,6 +1264,7 @@ export function IngestionAdminPage() {
   };
 
   const handleBatchDiscoveryClearSelection = () => {
+    clearTransientBatchDiscoveryCompletion();
     setBatchSelectedCompanyIds([]);
     setBatchDiscoveryErrorMessage(null);
   };
@@ -1283,6 +1371,7 @@ export function IngestionAdminPage() {
 
   const handleRefreshActionableDiscoveries = () => {
     clearBulkConvertFeedback();
+    setNewlySurfacedDiscoveryIds([]);
     void loadActionableDiscoveries({ refreshing: true });
   };
 
@@ -1315,6 +1404,7 @@ export function IngestionAdminPage() {
     setBulkConvertSummary(null);
     setBulkConvertRowResults({});
     setRecentlyConvertedSourceIds([]);
+    setNewlySurfacedDiscoveryIds([]);
 
     try {
       const result = await bulkConvertSourceDiscoveries(selectedBulkDiscoveryIds);
@@ -1589,6 +1679,7 @@ export function IngestionAdminPage() {
         rowResults={bulkConvertRowResults}
         convertSummary={bulkConvertSummary}
         recentBulkConvertFeedback={recentBulkConvertFeedback}
+        newlySurfacedDiscoveryIds={newlySurfacedDiscoveryIds}
         isLoading={isLoadingActionableDiscoveries}
         isRefreshing={isRefreshingActionableDiscoveries}
         isConverting={isBulkConverting}
