@@ -23,6 +23,7 @@ describe("parseQueryIntent", () => {
       isTitleOrSeniorityOnlyQuery: false,
       explicitSeniorityTargets: ["entry"],
       requestedSkills: [],
+      requiresStrictSoftwareEngineeringAlignment: true,
     });
   });
 
@@ -211,6 +212,59 @@ describe("parseQueryIntent", () => {
       wantsBroadEngineering: false,
       wantsExplicitSoftwareEngineerTitle: true,
       wantsSoftwareEngineering: true,
+      requiresStrictSoftwareEngineeringAlignment: true,
     });
+  });
+
+  it("requires strict SWE alignment for compound software-specialized queries", () => {
+    expect(intentFor("software engineer").requiresStrictSoftwareEngineeringAlignment).toBe(
+      true,
+    );
+    expect(intentFor("backend engineer").requiresStrictSoftwareEngineeringAlignment).toBe(
+      true,
+    );
+    expect(intentFor("entry level software engineer").requiresStrictSoftwareEngineeringAlignment).toBe(
+      true,
+    );
+    expect(intentFor("new grad software engineer").requiresStrictSoftwareEngineeringAlignment).toBe(
+      true,
+    );
+    expect(intentFor("frontend engineer").requiresStrictSoftwareEngineeringAlignment).toBe(
+      true,
+    );
+  });
+
+  it("requires specialization alignment for backend, frontend, and fullstack queries", () => {
+    expect(intentFor("backend").requiresSpecializationAlignment).toBe(true);
+    expect(intentFor("backend").specializationAlignmentStrictness).toBe("relaxed");
+    expect(intentFor("entry level backend").requiresSpecializationAlignment).toBe(true);
+    expect(intentFor("entry level backend").specializationAlignmentStrictness).toBe("strict");
+    expect(intentFor("entry level backend").requiresStrictSoftwareEngineeringAlignment).toBe(true);
+    expect(intentFor("backend engineer").specializationAlignmentStrictness).toBe("strict");
+    expect(intentFor("entry level frontend").requiresSpecializationAlignment).toBe(true);
+    expect(intentFor("entry level frontend").specializationAlignmentStrictness).toBe("strict");
+    expect(intentFor("entry level frontend").isTitleOrSeniorityOnlyQuery).toBe(false);
+    expect(intentFor("fullstack").requiresSpecializationAlignment).toBe(true);
+    expect(intentFor("full stack engineer").specializationAlignmentStrictness).toBe("strict");
+  });
+
+  it("does not require strict SWE alignment for broad category queries", () => {
+    expect(intentFor("engineering").requiresStrictSoftwareEngineeringAlignment).toBe(false);
+    expect(intentFor("backend").requiresStrictSoftwareEngineeringAlignment).toBe(false);
+    expect(intentFor("frontend").requiresStrictSoftwareEngineeringAlignment).toBe(false);
+    expect(intentFor("entry level").requiresStrictSoftwareEngineeringAlignment).toBe(false);
+    expect(intentFor("sales engineer").requiresStrictSoftwareEngineeringAlignment).toBe(false);
+  });
+
+  it("requires strict SWE alignment for entry-level software specialization queries", () => {
+    expect(intentFor("entry level backend").requiresStrictSoftwareEngineeringAlignment).toBe(
+      true,
+    );
+    expect(intentFor("entry level frontend").requiresStrictSoftwareEngineeringAlignment).toBe(
+      true,
+    );
+    expect(intentFor("entry level fullstack").requiresStrictSoftwareEngineeringAlignment).toBe(
+      true,
+    );
   });
 });

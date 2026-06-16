@@ -1,5 +1,23 @@
 import { buildJobSearchText, normalizeText } from "./normalize.js";
 import { parseQueryIntent } from "./parseQueryIntent.js";
+import {
+  detectRoleFamilyConflict,
+  hasSoftwareEngineeringQueryAlignment,
+  hasSoftwareEngineeringTitleAlignment,
+  roleFamilyConflictPenaltyLabel,
+} from "./roleIntentAlignment.js";
+import {
+  classifySpecializationAlignment,
+  adjacentSpecializationSignalLabel,
+  detectSoftwareEngineeringSpecializationForBroadQuery,
+  genericSpecializationBelowThresholdPenaltyLabel,
+  genericSpecializationPenaltyLabel,
+  isSoftwareSpecializationIntent,
+  missingSpecializationPenaltyLabel,
+  specializationAlignmentSignalLabel,
+  specializationConflictPenaltyLabel,
+} from "./softwareSpecializationAlignment.js";
+import { MIN_RELEVANCE_SCORE } from "./relevance.js";
 import { applyExperienceAlignment } from "./scoreExperienceAlignment.js";
 import { applySkillAlignment } from "./scoreSkillAlignment.js";
 import type {
@@ -145,6 +163,39 @@ const ORDERED_TITLE_TOKEN_COVERAGE_MAX_POINTS = 20;
 const FULL_QUERY_ORDERED_COVERAGE_MAX_POINTS = 18;
 const CONTIGUOUS_TITLE_PHRASE_MATCH_POINTS = 8;
 const INTERPOSED_TITLE_WORD_PENALTY_POINTS = 5;
+const STRICT_ALIGNMENT_SCORE_CAP = MIN_RELEVANCE_SCORE - 1;
+const EXPLICIT_SPECIALIZATION_ALIGNMENT_POINTS = 18;
+const ADJACENT_SPECIALIZATION_ALIGNMENT_POINTS = 10;
+const GENERIC_SPECIALIZATION_PENALTY_POINTS = 12;
+
+type AlignmentGatedResult = JobScoreResult & {
+  scoreCap: number | null;
+};
+
+function finalizeAlignmentGatedResult(result: AlignmentGatedResult): JobScoreResult {
+  const score =
+    result.scoreCap !== null
+      ? clampScore(Math.min(result.score, result.scoreCap))
+      : clampScore(result.score);
+
+  return {
+    score,
+    matchedSignals: result.matchedSignals,
+    penalties: result.penalties,
+  };
+}
+
+function applyScoreCap(result: AlignmentGatedResult, cap: number): AlignmentGatedResult {
+  return {
+    ...result,
+    scoreCap: result.scoreCap === null ? cap : Math.min(result.scoreCap, cap),
+    score: Math.min(result.score, cap),
+  };
+}
+
+function isScoreCapActive(result: AlignmentGatedResult): boolean {
+  return result.scoreCap !== null;
+}
 
 function queryContains(normalizedQuery: string, term: string): boolean {
   return normalizedQuery.includes(term);
@@ -505,6 +556,236 @@ function qualifiesForExactTitleMaximumScore(
   return false;
 }
 
+function applyStrictSoftwareEngineeringAlignmentGate(
+  normalizedTitle: string,
+  job: JobForScoring,
+  intent: QueryIntentV2,
+  result: AlignmentGatedResult,
+): AlignmentGatedResult {
+  if (!intent.requiresStrictSoftwareEngineeringAlignment) {
+    return result;
+  }
+
+  let score = result.score;
+  const matchedSignals = [...result.matchedSignals];
+  const penalties = [...result.penalties];
+  const conflict = detectRoleFamilyConflict(normalizedTitle);
+  const allowAmbiguousCorroboration =
+    intent.wantsExplicitSoftwareEngineerTitle && !intent.requiresSpecializationAlignment;
+  const acceptSpecializationAsSwe =
+    intent.wantsExplicitSoftwareEngineerTitle && !intent.requiresSpecializationAlignment;
+  const hasAlignment = hasSoftwareEngineeringQueryAlignment(normalizedTitle, job, {
+    allowAmbiguousCorroboration,
+    acceptSpecializationAsSwe,
+  });
+
+  if (conflict) {
+    score = addPenalty(
+      penalties,
+      score,
+      0,
+      roleFamilyConflictPenaltyLabel(conflict),
+    );
+  } else if (!hasAlignment) {
+    score = addPenalty(
+      penalties,
+      score,
+      0,
+      "title lacks software engineering alignment for query intent",
+    );
+  }
+
+  if (conflict || !hasAlignment) {
+    return applyScoreCap(
+      {
+        ...result,
+        score: clampScore(score),
+        matchedSignals,
+        penalties,
+      },
+      STRICT_ALIGNMENT_SCORE_CAP,
+    );
+  }
+
+  return {
+    ...result,
+    score: clampScore(score),
+    matchedSignals,
+    penalties,
+  };
+}
+
+function applySpecializationAlignmentGate(
+  job: JobForScoring,
+  intent: QueryIntentV2,
+  result: AlignmentGatedResult,
+): AlignmentGatedResult {
+  if (
+    !intent.requiresSpecializationAlignment ||
+    !isSoftwareSpecializationIntent(intent.specializationIntent) ||
+    intent.specializationAlignmentStrictness === null
+  ) {
+    return result;
+  }
+
+  const specialization = intent.specializationIntent;
+  const strictness = intent.specializationAlignmentStrictness;
+  const normalizedTitle = normalizeText(job.title);
+  const alignment = classifySpecializationAlignment(
+    specialization,
+    job,
+    strictness,
+  );
+
+  let score = result.score;
+  const matchedSignals = [...result.matchedSignals];
+  const penalties = [...result.penalties];
+  const entryEvidenceBlocked =
+    intent.wantsEntryLevel &&
+    !intent.explicitlyWantsSeniorPlus &&
+    !hasEntryLevelQueryEvidence(normalizedTitle, job, intent);
+  const capped = isScoreCapActive(result) || entryEvidenceBlocked;
+
+  switch (alignment.tier) {
+    case "explicit":
+      if (!capped) {
+        score = addSignal(
+          matchedSignals,
+          score,
+          EXPLICIT_SPECIALIZATION_ALIGNMENT_POINTS,
+          specializationAlignmentSignalLabel(specialization),
+        );
+      }
+      break;
+    case "adjacent":
+      if (!capped) {
+        score = addSignal(
+          matchedSignals,
+          score,
+          ADJACENT_SPECIALIZATION_ALIGNMENT_POINTS,
+          adjacentSpecializationSignalLabel(specialization),
+        );
+      }
+      break;
+    case "generic_swe":
+      if (strictness === "relaxed") {
+        score = addPenalty(
+          penalties,
+          score,
+          GENERIC_SPECIALIZATION_PENALTY_POINTS,
+          genericSpecializationPenaltyLabel(specialization),
+        );
+      } else {
+        score = addPenalty(
+          penalties,
+          score,
+          0,
+          genericSpecializationBelowThresholdPenaltyLabel(specialization),
+        );
+        return applyScoreCap(
+          {
+            ...result,
+            score: clampScore(score),
+            matchedSignals,
+            penalties,
+          },
+          STRICT_ALIGNMENT_SCORE_CAP,
+        );
+      }
+      break;
+    case "conflict":
+      score = addPenalty(
+        penalties,
+        score,
+        0,
+        specializationConflictPenaltyLabel(alignment.conflictLabel!),
+      );
+      return applyScoreCap(
+        {
+          ...result,
+          score: clampScore(score),
+          matchedSignals,
+          penalties,
+        },
+        STRICT_ALIGNMENT_SCORE_CAP,
+      );
+    case "missing_specialization":
+      score = addPenalty(
+        penalties,
+        score,
+        0,
+        missingSpecializationPenaltyLabel(specialization),
+      );
+      return applyScoreCap(
+        {
+          ...result,
+          score: clampScore(score),
+          matchedSignals,
+          penalties,
+        },
+        STRICT_ALIGNMENT_SCORE_CAP,
+      );
+  }
+
+  return {
+    ...result,
+    score: clampScore(score),
+    matchedSignals,
+    penalties,
+  };
+}
+
+function applyBroadSoftwareSpecializationInclusionSignal(
+  job: JobForScoring,
+  intent: QueryIntentV2,
+  result: JobScoreResult,
+): JobScoreResult {
+  if (
+    intent.specializationIntent !== null ||
+    !intent.wantsSoftwareEngineering ||
+    intent.explicitlyWantsSales ||
+    !intent.wantsExplicitSoftwareEngineerTitle
+  ) {
+    return result;
+  }
+
+  const detected = detectSoftwareEngineeringSpecializationForBroadQuery(job);
+  if (!detected) {
+    return result;
+  }
+
+  if (result.matchedSignals.includes(detected.signalLabel)) {
+    return result;
+  }
+
+  return {
+    ...result,
+    matchedSignals: [...result.matchedSignals, detected.signalLabel],
+  };
+}
+
+function applyAlignmentGates(
+  job: JobForScoring,
+  intent: QueryIntentV2,
+  normalizedTitle: string,
+  result: JobScoreResult,
+): JobScoreResult {
+  const gated = applySpecializationAlignmentGate(
+    job,
+    intent,
+    applyStrictSoftwareEngineeringAlignmentGate(normalizedTitle, job, intent, {
+      ...result,
+      scoreCap: null,
+    }),
+  );
+
+  return applyBroadSoftwareSpecializationInclusionSignal(
+    job,
+    intent,
+    finalizeAlignmentGatedResult(gated),
+  );
+}
+
 function applyTitleClosenessToResult(
   job: JobForScoring,
   intent: QueryIntentV2,
@@ -588,18 +869,26 @@ function applyTitleClosenessToResult(
     finalScore = 100;
   }
 
-  return {
+  return applyAlignmentGates(job, intent, normalizedTitle, {
     ...result,
     score: finalScore,
-  };
+  });
 }
 
 function findEntryTitleSignal(
   normalizedTitle: string,
 ): EntryTitleSignalDefinition | null {
-  const matches = ENTRY_TITLE_SIGNALS.filter((signal) =>
-    titleContainsPhrase(normalizedTitle, signal.phrase),
-  );
+  const matches = ENTRY_TITLE_SIGNALS.filter((signal) => {
+    if (!titleContainsPhrase(normalizedTitle, signal.phrase)) {
+      return false;
+    }
+
+    if (signal.phrase === "associate" && !hasSoftwareEngineeringTitleAlignment(normalizedTitle)) {
+      return false;
+    }
+
+    return true;
+  });
 
   if (matches.length === 0) {
     return null;
@@ -648,6 +937,37 @@ function hasEntryLevelTitleSignal(normalizedTitle: string): boolean {
   }
 
   return /\bintern\b/.test(normalizedTitle);
+}
+
+function hasEntryLevelQueryEvidence(
+  normalizedTitle: string,
+  job: JobForScoring,
+  intent: QueryIntentV2,
+): boolean {
+  if (!intent.wantsEntryLevel || intent.explicitlyWantsSeniorPlus) {
+    return true;
+  }
+
+  if (job.seniority === "entry") {
+    return true;
+  }
+
+  if (hasEntryLevelTitleSignal(normalizedTitle)) {
+    return true;
+  }
+
+  if (
+    job.seniority === "mid" ||
+    job.seniority === "senior" ||
+    job.seniority === "staff" ||
+    job.seniority === "principal" ||
+    job.seniority === "manager" ||
+    job.seniority === "director"
+  ) {
+    return false;
+  }
+
+  return false;
 }
 
 function applyCompoundEntrySeniorityMismatchPenalties(
@@ -713,6 +1033,7 @@ function applyBackendEngineerRoleAlignmentSignal(
   entryTitleStrength: EntryTitleSignalStrength | null,
 ): number {
   if (
+    intent.requiresSpecializationAlignment ||
     !intent.wantsSoftwareEngineering ||
     !intent.wantsEntryLevel ||
     entryTitleStrength !== "inferred" ||
@@ -747,7 +1068,9 @@ function scoreTokenOverlap(
   score: number,
 ): number {
   const overlapText =
-    intent.wantsSeniorIc && intent.wantsSoftwareEngineering && !intent.wantsManagement
+    intent.requiresStrictSoftwareEngineeringAlignment ||
+    intent.requiresSpecializationAlignment ||
+    (intent.wantsSeniorIc && intent.wantsSoftwareEngineering && !intent.wantsManagement)
       ? buildTitleAndMetadataSearchText(job)
       : jobSearchText;
 

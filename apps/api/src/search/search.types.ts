@@ -60,6 +60,8 @@ export type SpecializationIntent =
   | "ai"
   | null;
 
+export type SpecializationAlignmentStrictness = "relaxed" | "standard" | "strict";
+
 /** Structured query intent with derived fields for scoring and tests. */
 export type QueryIntentV2 = QueryIntent & {
   normalizedQuery: string;
@@ -72,6 +74,16 @@ export type QueryIntentV2 = QueryIntent & {
   queryShape: QueryShape;
   roleFamilyIntent: RoleFamilyIntent;
   specializationIntent: SpecializationIntent;
+  /** True when query targets backend, frontend, or full-stack software specialization. */
+  requiresSpecializationAlignment: boolean;
+  /** How strictly specialization evidence is enforced; null when not a software specialization query. */
+  specializationAlignmentStrictness: SpecializationAlignmentStrictness | null;
+  /**
+   * Compound software-specialized queries require SWE title alignment and apply
+   * role-family conflict gating. False for broad category queries like "engineering"
+   * or bare "backend".
+   */
+  requiresStrictSoftwareEngineeringAlignment: boolean;
   disallowedSenioritySignals: readonly SeniorityTarget[];
 };
 
