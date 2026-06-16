@@ -1831,6 +1831,68 @@ a:focus-visible {
   font-weight: 600;
 }
 
+.admin-status-banner {
+  margin: 0;
+  padding: 0.75rem 0.875rem;
+  border: 1px solid var(--rs-border);
+  border-radius: var(--rs-radius-md);
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}
+
+.admin-status-banner--success {
+  border-color: rgba(112, 224, 0, 0.45);
+  background: var(--rs-success-bg);
+  color: var(--rs-success-text);
+}
+
+.admin-status-banner--error {
+  border-color: rgba(198, 40, 40, 0.35);
+  background: var(--rs-error-bg);
+  color: var(--rs-error);
+}
+
+.admin-status-banner--warning {
+  border-color: rgba(154, 91, 0, 0.35);
+  background: var(--rs-warning-bg);
+  color: var(--rs-warning);
+}
+
+.admin-status-banner--info {
+  border-color: rgba(78, 168, 222, 0.45);
+  background: rgba(78, 168, 222, 0.12);
+  color: var(--rs-brand-active);
+}
+
+.admin-status-banner--inline {
+  display: inline-block;
+  padding: 0.25rem 0.625rem;
+  font-size: 0.8125rem;
+}
+
+.admin-batch-ingestion-controls {
+  margin-bottom: 0.75rem;
+}
+
+.admin-table--batch-ingestion {
+  min-width: 56rem;
+}
+
+.admin-source-badge--new {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 0.375rem;
+  padding: 0.125rem 0.5rem;
+  border-radius: 999px;
+  background: rgba(78, 168, 222, 0.14);
+  color: var(--rs-brand-active);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  vertical-align: middle;
+}
+
 .admin-panel__hint {
   margin: 0.5rem 0 0;
   color: var(--rs-text-subtle);
@@ -1918,13 +1980,14 @@ a:focus-visible {
   display: grid;
   gap: 0.5rem;
   padding: 0.75rem;
-  border: 1px solid var(--rs-border);
+  border: 1px solid rgba(78, 168, 222, 0.35);
   border-radius: var(--rs-radius-md);
-  background: var(--rs-surface-muted);
+  background: rgba(78, 168, 222, 0.08);
 }
 
 .admin-bulk-convert-results--failed {
-  background: var(--rs-surface);
+  border-color: rgba(198, 40, 40, 0.35);
+  background: var(--rs-error-bg);
 }
 
 .admin-bulk-convert-results__header {

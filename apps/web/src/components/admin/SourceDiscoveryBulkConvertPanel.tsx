@@ -14,6 +14,10 @@ import {
 } from "../../utils/bulkConvertRecentFeedbackDisplay.js";
 import { formatDiscoveryConfidence } from "../../utils/formatDiscoveryConfidence.js";
 import {
+  adminStatusBannerClassName,
+  resolveOutcomeBannerVariant,
+} from "../../utils/adminStatusBanner.js";
+import {
   discoveryStatusClassName,
   formatDiscoveryStatusLabel,
 } from "../../utils/discoveryStatusDisplay.js";
@@ -147,18 +151,16 @@ export function SourceDiscoveryBulkConvertPanel({
       </div>
 
       {convertRequestErrorMessage ? (
-        <p className="admin-panel__message admin-panel__message--error" role="alert">
+        <p className={adminStatusBannerClassName("error")} role="alert">
           {convertRequestErrorMessage}
         </p>
       ) : null}
 
       {convertSummary !== null ? (
         <p
-          className={`admin-panel__message ${
-            convertSummary.failed > 0
-              ? "admin-panel__message--error"
-              : "admin-panel__message--success"
-          }`}
+          className={adminStatusBannerClassName(
+            resolveOutcomeBannerVariant(convertSummary.succeeded, convertSummary.failed),
+          )}
           role="status"
         >
           Bulk conversion complete: {formatConvertSummary(convertSummary)}.
@@ -211,17 +213,17 @@ export function SourceDiscoveryBulkConvertPanel({
       ) : null}
 
       {errorMessage ? (
-        <p className="admin-panel__message admin-panel__message--error" role="alert">
+        <p className={adminStatusBannerClassName("error")} role="alert">
           {errorMessage}
         </p>
       ) : null}
 
       {isLoading ? (
-        <p className="admin-panel__message">Loading actionable discoveries…</p>
+        <p className={adminStatusBannerClassName("info")}>Loading actionable discoveries…</p>
       ) : null}
 
       {!isLoading && !errorMessage && discoveries.length === 0 ? (
-        <p className="admin-panel__message">No pending or failed discoveries to convert.</p>
+        <p className={adminStatusBannerClassName("info")}>No pending or failed discoveries to convert.</p>
       ) : null}
 
       {!isLoading && !errorMessage && discoveries.length > 0 ? (

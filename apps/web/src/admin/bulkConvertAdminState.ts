@@ -75,6 +75,30 @@ export function buildRecentBulkConvertFeedback(
   return { succeeded, failed };
 }
 
+export function extractRecentlyConvertedSourceIds(
+  results: BulkConvertDiscoveryRowResult[],
+): string[] {
+  const sourceIds: string[] = [];
+
+  for (const result of results) {
+    if (result.status === "succeeded") {
+      sourceIds.push(result.companySource.id);
+    }
+  }
+
+  return sourceIds;
+}
+
+export function extractRecentlyConvertedSourceIdsFromFeedback(
+  feedback: RecentBulkConvertFeedback | null,
+): string[] {
+  if (feedback === null) {
+    return [];
+  }
+
+  return feedback.succeeded.map((source) => source.companySourceId);
+}
+
 export function reconcileBulkConvertState(
   selectedDiscoveryIds: string[],
   rowResults: Record<string, BulkConvertDiscoveryRowResult>,

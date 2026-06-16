@@ -5,6 +5,10 @@ import type {
   BulkImportCompanyRow,
 } from "../../types/company-bulk-import.js";
 import { parseCompanyBulkImportText } from "../../utils/parseCompanyBulkImportText.js";
+import {
+  adminStatusBannerClassName,
+  resolveOutcomeBannerVariant,
+} from "../../utils/adminStatusBanner.js";
 
 type CompanyBulkImportPanelProps = {
   isImporting: boolean;
@@ -128,20 +132,20 @@ export function CompanyBulkImportPanel({
         </details>
 
         {preview && preview.error === null && preview.rows.length > 0 ? (
-          <p className="admin-panel__hint" role="status">
+          <p className={adminStatusBannerClassName("info")} role="status">
             Ready to import {preview.rows.length} row{preview.rows.length === 1 ? "" : "s"}.
           </p>
         ) : null}
 
         {preview?.error ? (
-          <p className="admin-panel__message admin-panel__message--error" role="alert">
+          <p className={adminStatusBannerClassName("error")} role="alert">
             {preview.error}
             {preview.lineNumber !== undefined ? ` (line ${preview.lineNumber})` : ""}
           </p>
         ) : null}
 
         {parseErrorMessage ? (
-          <p className="admin-panel__message admin-panel__message--error" role="alert">
+          <p className={adminStatusBannerClassName("error")} role="alert">
             {parseErrorMessage}
           </p>
         ) : null}
@@ -151,7 +155,7 @@ export function CompanyBulkImportPanel({
         </button>
 
         {requestErrorMessage ? (
-          <p className="admin-panel__message admin-panel__message--error" role="alert">
+          <p className={adminStatusBannerClassName("error")} role="alert">
             {requestErrorMessage}
           </p>
         ) : null}
@@ -160,11 +164,12 @@ export function CompanyBulkImportPanel({
           <div className="admin-bulk-import-results">
             <div className="admin-bulk-import-results__header">
               <p
-                className={`admin-panel__message ${
-                  result.summary.failed > 0
-                    ? "admin-panel__message--error"
-                    : "admin-panel__message--success"
-                }`}
+                className={adminStatusBannerClassName(
+                  resolveOutcomeBannerVariant(
+                    result.summary.created + result.summary.reused,
+                    result.summary.failed,
+                  ),
+                )}
                 role="status"
               >
                 {formatSummaryMessage(result.summary)}
