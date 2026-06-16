@@ -7,8 +7,10 @@ import type {
   QueryShape,
   RoleFamilyIntent,
   SeniorityTarget,
+  SpecializationAlignmentStrictness,
   SpecializationIntent,
 } from "./search.types.js";
+import { isSoftwareSpecializationIntent } from "./softwareSpecializationAlignment.js";
 import { SENIORITY_TARGETS } from "./search.types.js";
 
 const STOPWORDS = new Set([
@@ -68,7 +70,16 @@ const SENIOR_PLUS_QUERY_TERMS = [
 
 const SALES_QUERY_TERMS = ["sales engineer", "solutions engineer", "pre sales", "presales"];
 
-const STRONG_SOFTWARE_QUERY_TERMS = ["software", "swe", "developer", "backend"];
+const STRONG_SOFTWARE_QUERY_TERMS = [
+  "software",
+  "swe",
+  "developer",
+  "backend",
+  "frontend",
+  "fullstack",
+  "full stack",
+  "full-stack",
+];
 
 const GENERIC_ENGINEERING_QUERY_TERMS = ["engineer", "engineering"];
 
@@ -80,6 +91,9 @@ const COMPOUND_ROLE_PHRASES = [
   "data engineer",
   "backend engineer",
   "frontend engineer",
+  "full stack engineer",
+  "fullstack engineer",
+  "full-stack engineer",
   "platform engineer",
   "site reliability engineer",
   "engineering manager",
@@ -107,7 +121,7 @@ const SPECIALIZATION_PHRASES: readonly {
   specialization: SpecializationIntent;
   phrases: readonly string[];
 }[] = [
-  { specialization: "fullstack", phrases: ["full stack software engineer", "full stack"] },
+  { specialization: "fullstack", phrases: ["full stack software engineer", "full stack engineer", "fullstack engineer", "full-stack engineer", "full stack", "fullstack", "full-stack"] },
   { specialization: "platform", phrases: ["site reliability engineer", "platform engineer"] },
   { specialization: "data", phrases: ["data engineer", "data analyst"] },
   { specialization: "backend", phrases: ["backend engineer", "backend"] },
@@ -291,6 +305,10 @@ function isTitleOrSeniorityOnlyQuery(
     return false;
   }
 
+  if (isSoftwareSpecializationIntent(deriveSpecializationIntent(normalizedQuery))) {
+    return false;
+  }
+
   return intent.wantsEntryLevel || intent.wantsManagement || intent.wantsSeniorIc;
 }
 
@@ -351,6 +369,65 @@ function deriveSpecializationIntent(normalizedQuery: string): SpecializationInte
 
   matches.sort((left, right) => right.phraseLength - left.phraseLength);
   return matches[0]!.specialization;
+}
+
+function requiresStrictSoftwareEngineeringAlignment(
+  intent: QueryIntent,
+  roleFamilyIntent: RoleFamilyIntent,
+  primaryRolePhrase: string | null,
+  queryShape: QueryShape,
+  specializationIntent: SpecializationIntent,
+): boolean {
+  if (intent.explicitlyWantsSales || intent.isTitleOrSeniorityOnlyQuery) {
+    return false;
+  }
+
+  if (intent.isBroadCategoryQuery && !intent.wantsExplicitSoftwareEngineerTitle) {
+    return false;
+  }
+
+  if (intent.wantsExplicitSoftwareEngineerTitle) {
+    return true;
+  }
+
+  if (
+    queryShape === "compound" &&
+    roleFamilyIntent === "software_engineering" &&
+    isSoftwareSpecializationIntent(specializationIntent)
+  ) {
+    return true;
+  }
+
+  return (
+    queryShape === "compound" &&
+    primaryRolePhrase !== null &&
+    roleFamilyIntent === "software_engineering"
+  );
+}
+
+function deriveSpecializationAlignmentStrictness(
+  queryShape: QueryShape,
+  primaryRolePhrase: string | null,
+  specializationIntent: SpecializationIntent,
+  wantsEntryLevel: boolean,
+): SpecializationAlignmentStrictness | null {
+  if (!isSoftwareSpecializationIntent(specializationIntent)) {
+    return null;
+  }
+
+  if (queryShape === "broad_category") {
+    return "relaxed";
+  }
+
+  if (primaryRolePhrase !== null && primaryRolePhrase.includes("engineer")) {
+    return "strict";
+  }
+
+  if (wantsEntryLevel) {
+    return "strict";
+  }
+
+  return "standard";
 }
 
 function deriveDisallowedSenioritySignals(intent: QueryIntent): SeniorityTarget[] {
@@ -437,6 +514,16 @@ export function parseQueryIntent(normalizedQuery: string): QueryIntentV2 {
   const titlePhraseQuery = buildTitlePhraseQuery(normalizedQuery, requestedSkills);
   const fullTitleQuery = buildFullTitleQuery(normalizedQuery, requestedSkills);
 
+  const queryShape = deriveQueryShape(coreIntent);
+  const roleFamilyIntent = deriveRoleFamilyIntent(normalizedQuery, coreIntent);
+  const specializationIntent = deriveSpecializationIntent(normalizedQuery);
+  const specializationAlignmentStrictness = deriveSpecializationAlignmentStrictness(
+    queryShape,
+    primaryRolePhrase,
+    specializationIntent,
+    coreIntent.wantsEntryLevel,
+  );
+
   return {
     ...coreIntent,
     normalizedQuery,
@@ -446,9 +533,18 @@ export function parseQueryIntent(normalizedQuery: string): QueryIntentV2 {
     fullTitleQuery,
     hasTitleSpecialization: fullTitleQuery !== titlePhraseQuery,
     meaningfulTokens: getMeaningfulQueryTokens(normalizedQuery),
-    queryShape: deriveQueryShape(coreIntent),
-    roleFamilyIntent: deriveRoleFamilyIntent(normalizedQuery, coreIntent),
-    specializationIntent: deriveSpecializationIntent(normalizedQuery),
+    queryShape,
+    roleFamilyIntent,
+    specializationIntent,
+    requiresSpecializationAlignment: isSoftwareSpecializationIntent(specializationIntent),
+    specializationAlignmentStrictness,
+    requiresStrictSoftwareEngineeringAlignment: requiresStrictSoftwareEngineeringAlignment(
+      coreIntent,
+      roleFamilyIntent,
+      primaryRolePhrase,
+      queryShape,
+      specializationIntent,
+    ),
     disallowedSenioritySignals: deriveDisallowedSenioritySignals(coreIntent),
   };
 }

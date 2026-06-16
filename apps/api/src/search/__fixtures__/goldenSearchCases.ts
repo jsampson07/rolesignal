@@ -4,6 +4,7 @@ export type GoldenSearchJobFixture = {
   seniority: string | null;
   description?: string | null;
   location?: string | null;
+  skills?: string[];
   experienceMinYears?: number | null;
   experienceMaxYears?: number | null;
   experienceRequirementText?: string | null;
@@ -30,6 +31,10 @@ export type GoldenSearchCase = {
     byTitle?: Readonly<Record<string, GoldenTitleExpectations>>;
   };
 };
+
+/** Description crafted to trigger token overlap without title alignment. */
+export const GOLDEN_NEAR_MISS_DESCRIPTION =
+  "Work with customers on technology solutions, support collaboration across teams, and help drive product adoption with software tools.";
 
 export const GOLDEN_SEARCH_CASES: readonly GoldenSearchCase[] = [
   {
@@ -88,6 +93,35 @@ export const GOLDEN_SEARCH_CASES: readonly GoldenSearchCase[] = [
         roleFamily: "software_engineering",
         seniority: "mid",
       },
+      {
+        title: "Customer Success Associate",
+        roleFamily: "product",
+        seniority: "entry",
+        description: GOLDEN_NEAR_MISS_DESCRIPTION,
+      },
+      {
+        title: "Customer Support Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+        description: GOLDEN_NEAR_MISS_DESCRIPTION,
+      },
+      {
+        title: "Solutions Engineer",
+        roleFamily: "sales",
+        seniority: "mid",
+        description: GOLDEN_NEAR_MISS_DESCRIPTION,
+      },
+      {
+        title: "Staff Software Engineer",
+        roleFamily: "software_engineering",
+        seniority: "staff",
+      },
+      {
+        title: "Mechanical Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+        description: GOLDEN_NEAR_MISS_DESCRIPTION,
+      },
     ],
     expectations: {
       mustInclude: [
@@ -100,9 +134,14 @@ export const GOLDEN_SEARCH_CASES: readonly GoldenSearchCase[] = [
       mustExclude: [
         "Senior Software Engineer",
         "Staff Engineer",
+        "Staff Software Engineer",
         "Engineering Manager",
         "Sales Engineer",
+        "Solutions Engineer",
         "Software Engineer IC-02",
+        "Customer Success Associate",
+        "Customer Support Engineer",
+        "Mechanical Engineer",
       ],
       orderBefore: [
         ["Entry Level Software Engineer", "New Grad Software Engineer"],
@@ -120,6 +159,119 @@ export const GOLDEN_SEARCH_CASES: readonly GoldenSearchCase[] = [
         },
         "Senior Software Engineer": {
           allPenalties: ["senior seniority"],
+        },
+        "Sales Engineer": {
+          allPenalties: ["sales role family"],
+        },
+        "Customer Success Associate": {
+          allPenalties: ["role family conflict: customer success"],
+        },
+        "Customer Support Engineer": {
+          allPenalties: ["role family conflict: support engineering"],
+        },
+        "Mechanical Engineer": {
+          allPenalties: ["role family conflict: non-software engineering discipline"],
+        },
+      },
+    },
+  },
+  {
+    id: "software-engineer",
+    query: "software engineer",
+    summary:
+      "Generic SWE intent should include software engineering titles at any seniority while excluding non-SWE engineer and customer-facing near-miss roles.",
+    jobs: [
+      {
+        title: "Software Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+      },
+      {
+        title: "Senior Software Engineer",
+        roleFamily: "software_engineering",
+        seniority: "senior",
+      },
+      {
+        title: "Staff Software Engineer",
+        roleFamily: "software_engineering",
+        seniority: "staff",
+      },
+      {
+        title: "Backend Engineer I",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+      },
+      {
+        title: "Mechanical Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+        description: GOLDEN_NEAR_MISS_DESCRIPTION,
+      },
+      {
+        title: "Electrical Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+        description: GOLDEN_NEAR_MISS_DESCRIPTION,
+      },
+      {
+        title: "Customer Support Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+        description: GOLDEN_NEAR_MISS_DESCRIPTION,
+      },
+      {
+        title: "Customer Success Associate",
+        roleFamily: "product",
+        seniority: "entry",
+        description: GOLDEN_NEAR_MISS_DESCRIPTION,
+      },
+      {
+        title: "Sales Engineer",
+        roleFamily: "sales",
+        seniority: "mid",
+      },
+      {
+        title: "Solutions Engineer",
+        roleFamily: "sales",
+        seniority: "mid",
+      },
+      {
+        title: "Engineering Manager",
+        roleFamily: "engineering_management",
+        seniority: "manager",
+      },
+    ],
+    expectations: {
+      mustInclude: [
+        "Software Engineer",
+        "Senior Software Engineer",
+        "Staff Software Engineer",
+      ],
+      mustExclude: [
+        "Mechanical Engineer",
+        "Electrical Engineer",
+        "Customer Support Engineer",
+        "Customer Success Associate",
+        "Sales Engineer",
+        "Solutions Engineer",
+        "Engineering Manager",
+      ],
+      orderBefore: [
+        ["Software Engineer", "Senior Software Engineer"],
+        ["Software Engineer", "Staff Software Engineer"],
+        ["Software Engineer", "Backend Engineer I"],
+        ["Senior Software Engineer", "Backend Engineer I"],
+      ],
+      topResult: "Software Engineer",
+      byTitle: {
+        "Software Engineer": {
+          anySignals: ["title contains software engineer"],
+        },
+        "Mechanical Engineer": {
+          allPenalties: ["role family conflict: non-software engineering discipline"],
+        },
+        "Customer Support Engineer": {
+          allPenalties: ["role family conflict: support engineering"],
         },
         "Sales Engineer": {
           allPenalties: ["sales role family"],
@@ -246,18 +398,35 @@ export const GOLDEN_SEARCH_CASES: readonly GoldenSearchCase[] = [
         roleFamily: "engineering_management",
         seniority: "manager",
       },
+      {
+        title: "Customer Support Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+        description: GOLDEN_NEAR_MISS_DESCRIPTION,
+      },
+      {
+        title: "Mechanical Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+        description: GOLDEN_NEAR_MISS_DESCRIPTION,
+      },
     ],
     expectations: {
       mustInclude: [
         "Backend Engineer I",
         "Senior Backend Engineer",
+      ],
+      mustExclude: [
+        "Sales Engineer",
+        "Data Analyst",
+        "Engineering Manager",
+        "Customer Support Engineer",
+        "Mechanical Engineer",
         "Software Engineer",
       ],
-      mustExclude: ["Sales Engineer", "Data Analyst", "Engineering Manager"],
       orderBefore: [
-        ["Backend Engineer I", "Software Engineer"],
         ["Backend Engineer I", "Senior Software Engineer"],
-        ["Senior Backend Engineer", "Software Engineer"],
+        ["Senior Backend Engineer", "Senior Software Engineer"],
       ],
       topResult: "Backend Engineer I",
       byTitle: {
@@ -308,6 +477,23 @@ export const GOLDEN_SEARCH_CASES: readonly GoldenSearchCase[] = [
         roleFamily: "sales",
         seniority: "mid",
       },
+      {
+        title: "Customer Support Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+        description: GOLDEN_NEAR_MISS_DESCRIPTION,
+      },
+      {
+        title: "Mechanical Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+        description: GOLDEN_NEAR_MISS_DESCRIPTION,
+      },
+      {
+        title: "Staff Software Engineer",
+        roleFamily: "software_engineering",
+        seniority: "staff",
+      },
     ],
     expectations: {
       mustInclude: ["Senior Software Engineer"],
@@ -315,6 +501,8 @@ export const GOLDEN_SEARCH_CASES: readonly GoldenSearchCase[] = [
         "New Grad Software Engineer",
         "Software Engineer I",
         "Sales Engineer",
+        "Customer Support Engineer",
+        "Mechanical Engineer",
       ],
       orderBefore: [
         ["Senior Software Engineer", "New Grad Software Engineer"],
@@ -562,6 +750,372 @@ export const GOLDEN_SEARCH_CASES: readonly GoldenSearchCase[] = [
         },
         "New Grad Software Engineer": {
           allPenalties: ["entry-level seniority mismatches senior query"],
+        },
+      },
+    },
+  },
+  {
+    id: "entry-level-backend",
+    query: "entry level backend",
+    summary:
+      "Entry-level backend intent should prefer backend-aligned roles and cap generic SWE without backend evidence.",
+    jobs: [
+      {
+        title: "Backend Engineer I",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+        description: "Build APIs, backend services, and distributed systems.",
+        skills: ["Python", "PostgreSQL"],
+      },
+      {
+        title: "Junior Backend Engineer",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+        description: "Develop server-side services and backend APIs.",
+        skills: ["Java", "MySQL"],
+      },
+      {
+        title: "Software Engineer Early Career",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+        description: "Early career software engineering across the product stack.",
+      },
+      {
+        title: "Avionics Electrical Engineering Intern",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+        description: "Electrical engineering internship supporting avionics systems.",
+      },
+      {
+        title: "Flight Software Engineer Intern",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+        description: "Build flight software systems and embedded avionics firmware.",
+      },
+      {
+        title: "Data Scientist, New Grad",
+        roleFamily: "data",
+        seniority: "entry",
+        description: "New grad data science role building ML models.",
+      },
+      {
+        title: "Frontend Engineer I",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+        description: "Build React UI and client-side web applications.",
+        skills: ["React", "TypeScript"],
+      },
+    ],
+    expectations: {
+      mustInclude: ["Backend Engineer I", "Junior Backend Engineer"],
+      mustExclude: [
+        "Software Engineer Early Career",
+        "Avionics Electrical Engineering Intern",
+        "Flight Software Engineer Intern",
+        "Data Scientist, New Grad",
+        "Frontend Engineer I",
+      ],
+      orderBefore: [["Backend Engineer I", "Frontend Engineer I"]],
+      topResult: "Junior Backend Engineer",
+      byTitle: {
+        "Backend Engineer I": {
+          anySignals: ["backend specialization alignment"],
+        },
+        "Software Engineer Early Career": {
+          allPenalties: [
+            "generic software engineering fallback below backend specialization threshold",
+          ],
+        },
+        "Avionics Electrical Engineering Intern": {
+          allPenalties: ["role specialization conflict: non-software engineering discipline"],
+        },
+        "Flight Software Engineer Intern": {
+          allPenalties: ["missing backend specialization alignment"],
+        },
+        "Data Scientist, New Grad": {
+          allPenalties: ["role specialization conflict: data science"],
+        },
+      },
+    },
+  },
+  {
+    id: "entry-level-backend-engineer",
+    query: "entry level backend engineer",
+    summary:
+      "Entry-level backend engineer should prefer backend-aligned roles and exclude generic SWE without backend evidence.",
+    jobs: [
+      {
+        title: "Backend Engineer I",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+      },
+      {
+        title: "Junior Backend Engineer",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+      },
+      {
+        title: "Software Engineer Early Career",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+      },
+      {
+        title: "Flight Software Engineer Intern",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+        description: "Build flight software systems and embedded avionics firmware.",
+      },
+      {
+        title: "Frontend Engineer I",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+        skills: ["React", "TypeScript"],
+      },
+    ],
+    expectations: {
+      mustInclude: ["Backend Engineer I", "Junior Backend Engineer"],
+      mustExclude: [
+        "Software Engineer Early Career",
+        "Flight Software Engineer Intern",
+        "Frontend Engineer I",
+      ],
+      orderBefore: [["Junior Backend Engineer", "Backend Engineer I"]],
+    },
+  },
+  {
+    id: "entry-level-frontend",
+    query: "entry level frontend",
+    summary:
+      "Entry-level frontend intent should prefer frontend roles and cap generic SWE without frontend evidence.",
+    jobs: [
+      {
+        title: "Frontend Engineer I",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+        skills: ["React", "TypeScript"],
+      },
+      {
+        title: "Junior Frontend Engineer",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+        skills: ["JavaScript", "CSS"],
+      },
+      {
+        title: "Data Scientist, New Grad",
+        roleFamily: "data",
+        seniority: "entry",
+        description: "New grad data science role building ML models.",
+      },
+      {
+        title: "Software Engineer Early Career",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+      },
+      {
+        title: "Backend Engineer I",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+        skills: ["Python", "PostgreSQL"],
+      },
+    ],
+    expectations: {
+      mustInclude: ["Frontend Engineer I", "Junior Frontend Engineer"],
+      mustExclude: [
+        "Software Engineer Early Career",
+        "Data Scientist, New Grad",
+        "Backend Engineer I",
+      ],
+      orderBefore: [["Junior Frontend Engineer", "Frontend Engineer I"]],
+      topResult: "Junior Frontend Engineer",
+      byTitle: {
+        "Software Engineer Early Career": {
+          allPenalties: [
+            "generic software engineering fallback below frontend specialization threshold",
+          ],
+        },
+        "Data Scientist, New Grad": {
+          allPenalties: ["role specialization conflict: data science"],
+        },
+        "Frontend Engineer I": {
+          anySignals: ["frontend specialization alignment"],
+        },
+      },
+    },
+  },
+  {
+    id: "entry-level-frontend-engineer",
+    query: "entry level frontend engineer",
+    summary:
+      "Entry-level frontend engineer should behave similarly to entry level frontend.",
+    jobs: [
+      {
+        title: "Frontend Engineer I",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+      },
+      {
+        title: "Junior Frontend Engineer",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+      },
+      {
+        title: "Data Scientist, New Grad",
+        roleFamily: "data",
+        seniority: "entry",
+      },
+      {
+        title: "Backend Engineer I",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+      },
+    ],
+    expectations: {
+      mustInclude: ["Frontend Engineer I", "Junior Frontend Engineer"],
+      mustExclude: ["Data Scientist, New Grad", "Backend Engineer I"],
+      orderBefore: [["Junior Frontend Engineer", "Frontend Engineer I"]],
+    },
+  },
+  {
+    id: "frontend-engineer",
+    query: "frontend engineer",
+    summary:
+      "Frontend engineer intent should rank explicit frontend roles above full-stack and generic SWE roles.",
+    jobs: [
+      {
+        title: "Frontend Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+      },
+      {
+        title: "Senior Frontend Engineer",
+        roleFamily: "software_engineering",
+        seniority: "senior",
+      },
+      {
+        title: "Full Stack Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+      },
+      {
+        title: "Full Stack Software Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+      },
+      {
+        title: "Software Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+      },
+    ],
+    expectations: {
+      mustInclude: [
+        "Frontend Engineer",
+        "Senior Frontend Engineer",
+        "Full Stack Engineer",
+      ],
+      mustExclude: [],
+      orderBefore: [
+        ["Frontend Engineer", "Full Stack Engineer"],
+        ["Frontend Engineer", "Software Engineer"],
+        ["Senior Frontend Engineer", "Full Stack Engineer"],
+        ["Full Stack Engineer", "Software Engineer"],
+      ],
+      topResult: "Frontend Engineer",
+      byTitle: {
+        "Frontend Engineer": {
+          anySignals: ["frontend specialization alignment"],
+        },
+      },
+    },
+  },
+  {
+    id: "fullstack",
+    query: "fullstack",
+    summary:
+      "Bare fullstack intent should prefer full-stack roles over frontend-only or backend-only matches.",
+    jobs: [
+      {
+        title: "Full Stack Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+      },
+      {
+        title: "Full Stack Software Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+      },
+      {
+        title: "Frontend Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+      },
+      {
+        title: "Backend Engineer I",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+      },
+      {
+        title: "Software Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+      },
+    ],
+    expectations: {
+      mustInclude: ["Full Stack Engineer", "Full Stack Software Engineer"],
+      mustExclude: [],
+      orderBefore: [
+        ["Full Stack Engineer", "Frontend Engineer"],
+        ["Full Stack Engineer", "Backend Engineer I"],
+        ["Full Stack Software Engineer", "Software Engineer"],
+      ],
+      topResult: "Full Stack Engineer",
+    },
+  },
+  {
+    id: "full-stack-engineer",
+    query: "full stack engineer",
+    summary:
+      "Full stack engineer intent should strongly prefer full-stack titles with frontend/backend as adjacent matches.",
+    jobs: [
+      {
+        title: "Full Stack Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+      },
+      {
+        title: "Full Stack Software Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+      },
+      {
+        title: "Frontend Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+      },
+      {
+        title: "Backend Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+      },
+      {
+        title: "Software Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+      },
+    ],
+    expectations: {
+      mustInclude: ["Full Stack Engineer", "Full Stack Software Engineer", "Frontend Engineer", "Backend Engineer"],
+      mustExclude: [],
+      orderBefore: [
+        ["Full Stack Engineer", "Frontend Engineer"],
+        ["Full Stack Engineer", "Backend Engineer"],
+        ["Full Stack Engineer", "Software Engineer"],
+        ["Full Stack Software Engineer", "Software Engineer"],
+      ],
+      topResult: "Full Stack Engineer",
+      byTitle: {
+        "Full Stack Engineer": {
+          anySignals: ["full-stack specialization alignment"],
         },
       },
     },
