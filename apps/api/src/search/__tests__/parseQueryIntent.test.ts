@@ -248,6 +248,17 @@ describe("parseQueryIntent", () => {
     expect(intentFor("full stack engineer").specializationAlignmentStrictness).toBe("strict");
   });
 
+  it("treats fullstack variants as compound specialization queries", () => {
+    for (const query of ["fullstack", "full-stack", "full stack"]) {
+      const intent = intentFor(query);
+      expect(intent.queryShape, query).toBe("compound");
+      expect(intent.specializationIntent, query).toBe("fullstack");
+      expect(intent.isBroadCategoryQuery, query).toBe(false);
+      expect(intent.requiresStrictSoftwareEngineeringAlignment, query).toBe(true);
+      expect(intent.specializationAlignmentStrictness, query).not.toBe("relaxed");
+    }
+  });
+
   it("does not require strict SWE alignment for broad category queries", () => {
     expect(intentFor("engineering").requiresStrictSoftwareEngineeringAlignment).toBe(false);
     expect(intentFor("backend").requiresStrictSoftwareEngineeringAlignment).toBe(false);

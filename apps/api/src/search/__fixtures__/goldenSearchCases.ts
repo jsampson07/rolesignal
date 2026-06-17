@@ -1120,4 +1120,244 @@ export const GOLDEN_SEARCH_CASES: readonly GoldenSearchCase[] = [
       },
     },
   },
+  {
+    id: "data-scientist-new-grad",
+    query: "data scientist new grad",
+    summary:
+      "Data-scientist new-grad intent should prefer data roles and cap generic new-grad SWE leakage.",
+    jobs: [
+      {
+        title: "Data Scientist, New Grad",
+        roleFamily: "data",
+        seniority: "entry",
+      },
+      {
+        title: "Data Engineer, New Grad",
+        roleFamily: "data",
+        seniority: "entry",
+      },
+      {
+        title: "Software Engineer, New Grad",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+        skills: ["Python", "TypeScript"],
+      },
+      {
+        title: "New Grad Software Engineer",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+        skills: ["Python", "Java"],
+      },
+      {
+        title: "Software Engineering, New Grad",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+      },
+    ],
+    expectations: {
+      mustInclude: ["Data Scientist, New Grad", "Data Engineer, New Grad"],
+      mustExclude: [
+        "Software Engineer, New Grad",
+        "New Grad Software Engineer",
+        "Software Engineering, New Grad",
+      ],
+      orderBefore: [
+        ["Data Scientist, New Grad", "Software Engineer, New Grad"],
+        ["Data Engineer, New Grad", "Software Engineer, New Grad"],
+      ],
+      topResult: "Data Scientist, New Grad",
+      byTitle: {
+        "Software Engineer, New Grad": {
+          allPenalties: ["role family does not match data query intent"],
+        },
+      },
+    },
+  },
+  {
+    id: "entry-level-backend-new-grad-flood",
+    query: "entry level backend",
+    summary:
+      "Entry-level backend should rank explicit backend titles above generic new-grad SWE with broad skills.",
+    jobs: [
+      {
+        title: "Junior Backend Engineer",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+        skills: ["Java", "MySQL"],
+      },
+      {
+        title: "Backend Engineer I",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+        skills: ["Python", "PostgreSQL"],
+      },
+      {
+        title: "Software Engineer, New Grad",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+        skills: ["Python", "TypeScript", "React"],
+      },
+      {
+        title: "Software Engineering, New Grad",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+        skills: ["Python", "Go"],
+      },
+    ],
+    expectations: {
+      mustInclude: ["Junior Backend Engineer", "Backend Engineer I"],
+      mustExclude: ["Software Engineer, New Grad", "Software Engineering, New Grad"],
+      orderBefore: [
+        ["Junior Backend Engineer", "Software Engineer, New Grad"],
+        ["Backend Engineer I", "Software Engineer, New Grad"],
+      ],
+      topResult: "Junior Backend Engineer",
+      byTitle: {
+        "Software Engineer, New Grad": {
+          allPenalties: [
+            "generic software engineering fallback below backend specialization threshold",
+          ],
+        },
+      },
+    },
+  },
+  {
+    id: "entry-level-backend-engineer-new-grad-flood",
+    query: "entry level backend engineer",
+    summary:
+      "Entry-level backend engineer should rank explicit backend titles above generic new-grad SWE with broad skills.",
+    jobs: [
+      {
+        title: "Junior Backend Engineer",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+        skills: ["Java", "MySQL"],
+      },
+      {
+        title: "Backend Engineer I",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+        skills: ["Python", "PostgreSQL"],
+      },
+      {
+        title: "Software Engineer, New Grad",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+        skills: ["Python", "TypeScript", "React"],
+      },
+    ],
+    expectations: {
+      mustInclude: ["Junior Backend Engineer", "Backend Engineer I"],
+      mustExclude: ["Software Engineer, New Grad"],
+      orderBefore: [
+        ["Junior Backend Engineer", "Software Engineer, New Grad"],
+        ["Backend Engineer I", "Software Engineer, New Grad"],
+      ],
+    },
+  },
+  {
+    id: "entry-level-frontend-new-grad-flood",
+    query: "entry level frontend",
+    summary:
+      "Entry-level frontend should rank explicit frontend titles above generic new-grad SWE with broad skills.",
+    jobs: [
+      {
+        title: "Frontend Engineer I",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+        skills: ["React", "TypeScript"],
+      },
+      {
+        title: "Junior Frontend Engineer",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+        skills: ["JavaScript", "CSS"],
+      },
+      {
+        title: "Software Engineer, New Grad",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+        skills: ["React", "TypeScript", "Python"],
+      },
+      {
+        title: "Software Engineering, New Grad",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+        skills: ["React", "Vue"],
+      },
+    ],
+    expectations: {
+      mustInclude: ["Frontend Engineer I", "Junior Frontend Engineer"],
+      mustExclude: ["Software Engineer, New Grad", "Software Engineering, New Grad"],
+      orderBefore: [
+        ["Junior Frontend Engineer", "Software Engineer, New Grad"],
+        ["Frontend Engineer I", "Software Engineer, New Grad"],
+      ],
+      topResult: "Junior Frontend Engineer",
+      byTitle: {
+        "Software Engineer, New Grad": {
+          allPenalties: [
+            "generic software engineering fallback below frontend specialization threshold",
+          ],
+        },
+      },
+    },
+  },
+  {
+    id: "fullstack-variant-consistency",
+    query: "fullstack",
+    summary:
+      "Bare fullstack should behave like full stack engineer: prefer full-stack roles and exclude unrelated low-score matches.",
+    jobs: [
+      {
+        title: "Full Stack Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+      },
+      {
+        title: "Fullstack Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+      },
+      {
+        title: "Full-Stack Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+      },
+      {
+        title: "Software Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+      },
+      {
+        title: "AI Developer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+        description: "Fullstack development across frontend and backend systems.",
+      },
+      {
+        title: "Account Executive, Commercial Hunter",
+        roleFamily: null,
+        seniority: null,
+      },
+    ],
+    expectations: {
+      mustInclude: ["Full Stack Engineer", "Fullstack Engineer", "Full-Stack Engineer"],
+      mustExclude: ["Software Engineer", "AI Developer", "Account Executive, Commercial Hunter"],
+      orderBefore: [
+        ["Full Stack Engineer", "Software Engineer"],
+        ["Fullstack Engineer", "AI Developer"],
+      ],
+      byTitle: {
+        "Full Stack Engineer": {
+          anySignals: ["full-stack specialization alignment"],
+        },
+        "Software Engineer": {
+          allPenalties: [
+            "generic software engineering fallback below full-stack specialization threshold",
+          ],
+        },
+      },
+    },
+  },
 ];

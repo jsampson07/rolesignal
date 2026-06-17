@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   DESCRIPTION_ONLY_BACKEND_FLOOD_TITLES,
   FULL_BREADTH_BENCHMARK_JOBS,
+  GENERIC_NEW_GRAD_SWE_WITH_SKILLS,
   GENERIC_SWE_FLOOD_TITLES,
   QUERY_BREADTH_BENCHMARK_JOBS,
   QUERY_BREADTH_BENCHMARK_QUERIES,
@@ -241,5 +242,120 @@ describe("query breadth weak taxonomy guardrails", () => {
     expect(platform).toBeDefined();
     expect(platform!.score).toBeLessThan(MIN_RELEVANCE_SCORE);
     expect(platform!.penalties).toContain("missing entry-level seniority and title signals");
+  });
+});
+
+describe("eval-driven ranking guardrails", () => {
+  const specializedBackendEntryJobs = [
+    {
+      title: "Junior Backend Engineer",
+      roleFamily: "software_engineering",
+      seniority: "entry",
+      skills: ["Java", "MySQL"],
+    },
+    {
+      title: "Backend Engineer I",
+      roleFamily: "software_engineering",
+      seniority: "entry",
+      skills: ["Python", "PostgreSQL"],
+    },
+    ...GENERIC_NEW_GRAD_SWE_WITH_SKILLS,
+  ];
+
+  it("ranks explicit backend entry roles above generic new-grad SWE with broad skills", () => {
+    const ranked = rankBenchmark(
+      QUERY_BREADTH_BENCHMARK_QUERIES.entryBackendEngineer,
+      specializedBackendEntryJobs,
+    );
+    const juniorBackend = findRanked(ranked, "Junior Backend Engineer");
+    const backendI = findRanked(ranked, "Backend Engineer I");
+    const genericNewGrad = findRanked(ranked, "Software Engineer, New Grad");
+
+    expect(juniorBackend).toBeDefined();
+    expect(backendI).toBeDefined();
+    expect(genericNewGrad).toBeDefined();
+    expect(juniorBackend!.score).toBeGreaterThan(genericNewGrad!.score);
+    expect(backendI!.score).toBeGreaterThan(genericNewGrad!.score);
+    expect(genericNewGrad!.score).toBeLessThan(MIN_RELEVANCE_SCORE);
+  });
+
+  it("ranks explicit frontend entry roles above generic new-grad SWE with broad skills", () => {
+    const jobs = [
+      {
+        title: "Frontend Engineer I",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+        skills: ["React", "TypeScript"],
+      },
+      ...GENERIC_NEW_GRAD_SWE_WITH_SKILLS,
+    ];
+    const ranked = rankBenchmark(QUERY_BREADTH_BENCHMARK_QUERIES.entryFrontend, jobs);
+    const frontend = findRanked(ranked, "Frontend Engineer I");
+    const genericNewGrad = findRanked(ranked, "Software Engineer, New Grad");
+
+    expect(frontend).toBeDefined();
+    expect(genericNewGrad).toBeDefined();
+    expect(frontend!.score).toBeGreaterThan(genericNewGrad!.score);
+    expect(genericNewGrad!.score).toBeLessThan(MIN_RELEVANCE_SCORE);
+  });
+
+  function topKJaccard(leftTitles: string[], rightTitles: string[]): number {
+    const left = new Set(leftTitles);
+    const right = new Set(rightTitles);
+    const intersection = [...left].filter((title) => right.has(title)).length;
+    const union = new Set([...left, ...right]).size;
+    return union === 0 ? 0 : intersection / union;
+  }
+
+  it("keeps fullstack query variants roughly consistent on fixture corpus", () => {
+    const fullstackJobs = QUERY_BREADTH_BENCHMARK_JOBS.filter((job) =>
+      /full[- ]?stack|software engineer|backend engineer|frontend engineer/i.test(job.title),
+    );
+    const variantQueries = ["fullstack", "full-stack", "full stack engineer"] as const;
+
+    const topSets = variantQueries.map((query) =>
+      relevantTitles(query, fullstackJobs).slice(0, 10),
+    );
+
+    for (let index = 1; index < topSets.length; index++) {
+      const overlap = topKJaccard(topSets[0]!, topSets[index]!);
+      expect(
+        overlap,
+        `${variantQueries[0]} vs ${variantQueries[index]} top-K overlap`,
+      ).toBeGreaterThanOrEqual(0.3);
+    }
+  });
+
+  it("scores spaced and compact full-stack titles similarly on bare fullstack query", () => {
+    const jobs = [
+      {
+        title: "Fullstack Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+      },
+      {
+        title: "Full Stack Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+      },
+      {
+        title: "Full-Stack Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+      },
+    ];
+    const ranked = rankBenchmark("fullstack", jobs);
+    const fullstack = findRanked(ranked, "Fullstack Engineer");
+    const spaced = findRanked(ranked, "Full Stack Engineer");
+    const hyphenated = findRanked(ranked, "Full-Stack Engineer");
+
+    expect(fullstack).toBeDefined();
+    expect(spaced).toBeDefined();
+    expect(hyphenated).toBeDefined();
+    expect(Math.abs(spaced!.score - fullstack!.score)).toBeLessThanOrEqual(1);
+    expect(Math.abs(hyphenated!.score - fullstack!.score)).toBeLessThanOrEqual(1);
+    expect(spaced!.matchedSignals.some((signal) => signal.includes("title prefix match"))).toBe(
+      true,
+    );
   });
 });

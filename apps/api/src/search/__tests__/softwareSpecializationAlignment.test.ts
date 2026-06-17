@@ -48,7 +48,7 @@ describe("classifySpecializationAlignment", () => {
     );
   });
 
-  it("allows flight software intern with backend evidence", () => {
+  it("treats generic SWE with skill-only backend evidence as fallback on standard queries", () => {
     expect(
       classifySpecializationAlignment(
         "backend",
@@ -59,7 +59,7 @@ describe("classifySpecializationAlignment", () => {
         }),
         "standard",
       ).tier,
-    ).toBe("explicit");
+    ).toBe("generic_swe");
   });
 
   it("conflicts on data science roles for frontend queries", () => {
@@ -98,7 +98,7 @@ describe("classifySpecializationAlignment", () => {
     ).toBe("generic_swe");
   });
 
-  it("downgrades description-only backend evidence to adjacent on strict queries", () => {
+  it("treats description-only backend evidence on generic SWE as fallback on strict queries", () => {
     expect(
       classifySpecializationAlignment(
         "backend",
@@ -110,8 +110,8 @@ describe("classifySpecializationAlignment", () => {
         "strict",
       ),
     ).toMatchObject({
-      tier: "adjacent",
-      evidenceSources: ["description"],
+      tier: "generic_swe",
+      evidenceSources: [],
     });
   });
 

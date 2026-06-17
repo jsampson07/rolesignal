@@ -89,6 +89,8 @@ const COMPOUND_ROLE_PHRASES = [
   "solutions engineer",
   "data analyst",
   "data engineer",
+  "data scientist",
+  "data science",
   "backend engineer",
   "frontend engineer",
   "full stack engineer",
@@ -101,6 +103,9 @@ const COMPOUND_ROLE_PHRASES = [
   "new grad",
   "new graduate",
   "early career",
+  "fullstack",
+  "full-stack",
+  "full stack",
 ];
 
 const DATA_CATEGORY_TOKENS = new Set(["data"]);
@@ -257,6 +262,14 @@ function buildFullTitleQuery(
   return skillStripped.length > 0 ? skillStripped : normalizedQuery;
 }
 
+function isStandaloneFullstackSpecializationQuery(normalizedQuery: string): boolean {
+  return (
+    normalizedQuery === "fullstack" ||
+    normalizedQuery === "full-stack" ||
+    normalizedQuery === "full stack"
+  );
+}
+
 function isBroadCategoryQuery(
   normalizedQuery: string,
   intent: BaseQueryIntent,
@@ -271,6 +284,10 @@ function isBroadCategoryQuery(
   }
 
   if (isCompoundRoleQuery(normalizedQuery)) {
+    return false;
+  }
+
+  if (isStandaloneFullstackSpecializationQuery(normalizedQuery)) {
     return false;
   }
 

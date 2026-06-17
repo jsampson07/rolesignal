@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildJobSearchText,
   buildQuerySearchText,
+  collapseFullstackPhraseVariants,
   normalizeText,
 } from "../normalize.js";
 import { mockJob } from "./testHelpers.js";
@@ -24,6 +25,20 @@ describe("normalizeText", () => {
     expect(normalizeText("Software Engineer, Backend (Remote)")).toBe(
       "software engineer backend remote",
     );
+  });
+});
+
+describe("collapseFullstackPhraseVariants", () => {
+  it("collapses spaced full stack forms to fullstack", () => {
+    expect(collapseFullstackPhraseVariants("full stack engineer")).toBe("fullstack engineer");
+    expect(collapseFullstackPhraseVariants("senior full stack software engineer")).toBe(
+      "senior fullstack software engineer",
+    );
+  });
+
+  it("leaves already-collapsed and unrelated text unchanged", () => {
+    expect(collapseFullstackPhraseVariants("fullstack engineer")).toBe("fullstack engineer");
+    expect(collapseFullstackPhraseVariants("backend engineer")).toBe("backend engineer");
   });
 });
 

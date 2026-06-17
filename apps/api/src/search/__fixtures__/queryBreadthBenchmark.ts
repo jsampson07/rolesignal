@@ -15,6 +15,18 @@ export const QUERY_BREADTH_BENCHMARK_JOBS: QueryBreadthJobFixture[] = [
     seniority: "entry",
   },
   {
+    title: "Software Engineer, New Grad",
+    roleFamily: "software_engineering",
+    seniority: "entry",
+    skills: ["Python", "TypeScript"],
+  },
+  {
+    title: "Software Engineering, New Grad",
+    roleFamily: "software_engineering",
+    seniority: "entry",
+    skills: ["Python", "Go"],
+  },
+  {
     title: "New Grad Software Engineer",
     roleFamily: "software_engineering",
     seniority: "entry",
@@ -192,11 +204,29 @@ export const QUERY_BREADTH_BENCHMARK_QUERIES = {
 export const GENERIC_SWE_FLOOD_TITLES = [
   "Software Engineer Early Career",
   "New Grad Software Engineer",
+  "Software Engineer, New Grad",
+  "Software Engineering, New Grad",
   "Software Engineer",
   "Software Engineering Intern",
   "Software Engineer I",
   "Graduate Software Engineer",
 ] as const;
+
+/** Generic new-grad SWE titles with broad skills that should not outrank specialized entry roles. */
+export const GENERIC_NEW_GRAD_SWE_WITH_SKILLS: QueryBreadthJobFixture[] = [
+  {
+    title: "Software Engineer, New Grad",
+    roleFamily: "software_engineering",
+    seniority: "entry",
+    skills: ["Python", "TypeScript", "React"],
+  },
+  {
+    title: "Software Engineering, New Grad",
+    roleFamily: "software_engineering",
+    seniority: "entry",
+    skills: ["Python", "Go"],
+  },
+];
 
 /** Specialized SWE titles broad entry SWE should include. */
 export const SPECIALIZED_SWE_INCLUDE_TITLES = [

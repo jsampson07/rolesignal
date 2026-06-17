@@ -22,7 +22,7 @@ describe("formatAuditReport", () => {
     expect(markdown).toContain("# Search Relevance Audit");
     expect(markdown).toContain("## Summary");
     expect(markdown).toContain("## Cross-query analysis");
-    expect(markdown).toContain("Likely false positives (heuristic)");
+    expect(markdown).toContain("## False-positive summary (heuristic)");
 
     expect(parsed.schemaVersion).toBe(AUDIT_REPORT_SCHEMA_VERSION);
     expect(parsed.mode).toBe("fixtures");
