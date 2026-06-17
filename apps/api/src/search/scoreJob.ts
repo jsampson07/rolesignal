@@ -1,4 +1,4 @@
-import { buildJobSearchText, normalizeText } from "./normalize.js";
+import { buildJobSearchText, collapseFullstackPhraseVariants, normalizeText } from "./normalize.js";
 import { parseQueryIntent } from "./parseQueryIntent.js";
 import {
   detectRoleFamilyConflict,
@@ -33,6 +33,15 @@ const WEAK_SALES_OVERLAP_TOKENS = new Set(["engineer", "engineering"]);
 const ENGINEERING_CATEGORY_TOKENS = new Set(["engineer", "engineering"]);
 const DATA_CATEGORY_TOKENS = new Set(["data"]);
 const SALES_CATEGORY_TOKENS = new Set(["sales"]);
+
+const DATA_ROLE_TITLE_PHRASES = [
+  "data scientist",
+  "data science",
+  "data engineer",
+  "data analyst",
+  "machine learning engineer",
+  "ml engineer",
+] as const;
 
 type EntryTitleSignalDefinition = EntryTitleSignalMatch & {
   compoundQueryPoints: number;
@@ -230,6 +239,19 @@ function hasDataTitleSignals(normalizedTitle: string): boolean {
   return titleContains(normalizedTitle, "data");
 }
 
+function hasDataRoleTitleAlignment(normalizedTitle: string): boolean {
+  if (DATA_ROLE_TITLE_PHRASES.some((phrase) => titleContainsPhrase(normalizedTitle, phrase))) {
+    return true;
+  }
+
+  return (
+    titleContainsPhrase(normalizedTitle, "data") &&
+    (titleContains(normalizedTitle, "scientist") ||
+      titleContains(normalizedTitle, "analyst") ||
+      titleContains(normalizedTitle, "engineer"))
+  );
+}
+
 function clampScore(score: number): number {
   return Math.max(0, Math.min(100, Math.round(score)));
 }
@@ -319,6 +341,14 @@ function isEntryAlignedForTitleCloseness(
   return job.seniority === "entry" || hasEntryLevelTitleSignal(normalizedTitle);
 }
 
+function normalizeForTitleCloseness(text: string, intent: QueryIntentV2): string {
+  if (intent.specializationIntent === "fullstack") {
+    return collapseFullstackPhraseVariants(text);
+  }
+
+  return text;
+}
+
 function scoreTitleCloseness(
   normalizedQuery: string,
   normalizedTitle: string,
@@ -331,7 +361,10 @@ function scoreTitleCloseness(
     return score;
   }
 
-  if (normalizedTitle === normalizedQuery) {
+  const closenessQuery = normalizeForTitleCloseness(normalizedQuery, intent);
+  const closenessTitle = normalizeForTitleCloseness(normalizedTitle, intent);
+
+  if (closenessTitle === closenessQuery) {
     return addSignal(matchedSignals, score, EXACT_TITLE_MATCH_POINTS, "exact title match");
   }
 
@@ -341,8 +374,8 @@ function scoreTitleCloseness(
 
   if (
     allowPrefixAndCoverage &&
-    (hasWordBoundedPrefix(normalizedTitle, normalizedQuery) ||
-      hasWordBoundedPrefix(normalizedQuery, normalizedTitle))
+    (hasWordBoundedPrefix(closenessTitle, closenessQuery) ||
+      hasWordBoundedPrefix(closenessQuery, closenessTitle))
   ) {
     return addSignal(
       matchedSignals,
@@ -357,8 +390,8 @@ function scoreTitleCloseness(
   }
 
   const coverage = getOrderedTitleTokenCoverage(
-    getTitleTokens(normalizedQuery),
-    getTitleTokens(normalizedTitle),
+    getTitleTokens(closenessQuery),
+    getTitleTokens(closenessTitle),
   );
 
   if (coverage <= 0) {
@@ -390,11 +423,14 @@ function scoreFullQueryTitleCloseness(
     return score;
   }
 
+  const closenessFullQuery = normalizeForTitleCloseness(fullTitleQuery, intent);
+  const closenessTitle = normalizeForTitleCloseness(normalizedTitle, intent);
+
   const allowPrefixAndCoverage =
     !requiresEntryAlignedTitleCloseness(intent) ||
     isEntryAlignedForTitleCloseness(normalizedTitle, job);
 
-  if (normalizedTitle === fullTitleQuery) {
+  if (closenessTitle === closenessFullQuery) {
     return addSignal(
       matchedSignals,
       score,
@@ -405,7 +441,7 @@ function scoreFullQueryTitleCloseness(
 
   if (
     allowPrefixAndCoverage &&
-    hasWordBoundedPrefix(normalizedTitle, fullTitleQuery)
+    hasWordBoundedPrefix(closenessTitle, closenessFullQuery)
   ) {
     return addSignal(
       matchedSignals,
@@ -417,7 +453,7 @@ function scoreFullQueryTitleCloseness(
 
   if (
     allowPrefixAndCoverage &&
-    hasWordBoundedPrefix(fullTitleQuery, normalizedTitle)
+    hasWordBoundedPrefix(closenessFullQuery, closenessTitle)
   ) {
     return addSignal(
       matchedSignals,
@@ -432,8 +468,8 @@ function scoreFullQueryTitleCloseness(
   }
 
   const coverage = getOrderedTitleTokenCoverage(
-    getTitleTokens(fullTitleQuery),
-    getTitleTokens(normalizedTitle),
+    getTitleTokens(closenessFullQuery),
+    getTitleTokens(closenessTitle),
   );
 
   if (coverage <= 0) {
@@ -735,6 +771,45 @@ function applySpecializationAlignmentGate(
   };
 }
 
+function applyDataRoleFamilyAlignmentGate(
+  normalizedTitle: string,
+  job: JobForScoring,
+  intent: QueryIntentV2,
+  result: AlignmentGatedResult,
+): AlignmentGatedResult {
+  if (intent.roleFamilyIntent !== "data") {
+    return result;
+  }
+
+  const hasDataAlignment =
+    job.roleFamily === "data" || hasDataRoleTitleAlignment(normalizedTitle);
+
+  if (hasDataAlignment) {
+    return result;
+  }
+
+  let score = result.score;
+  const matchedSignals = [...result.matchedSignals];
+  const penalties = [...result.penalties];
+
+  score = addPenalty(
+    penalties,
+    score,
+    0,
+    "role family does not match data query intent",
+  );
+
+  return applyScoreCap(
+    {
+      ...result,
+      score: clampScore(score),
+      matchedSignals,
+      penalties,
+    },
+    STRICT_ALIGNMENT_SCORE_CAP,
+  );
+}
+
 function applyBroadSoftwareSpecializationInclusionSignal(
   job: JobForScoring,
   intent: QueryIntentV2,
@@ -770,13 +845,18 @@ function applyAlignmentGates(
   normalizedTitle: string,
   result: JobScoreResult,
 ): JobScoreResult {
-  const gated = applySpecializationAlignmentGate(
+  const gated = applyDataRoleFamilyAlignmentGate(
+    normalizedTitle,
     job,
     intent,
-    applyStrictSoftwareEngineeringAlignmentGate(normalizedTitle, job, intent, {
-      ...result,
-      scoreCap: null,
-    }),
+    applySpecializationAlignmentGate(
+      job,
+      intent,
+      applyStrictSoftwareEngineeringAlignmentGate(normalizedTitle, job, intent, {
+        ...result,
+        scoreCap: null,
+      }),
+    ),
   );
 
   return applyBroadSoftwareSpecializationInclusionSignal(
@@ -1570,6 +1650,16 @@ export function scoreJob(
   const penalties: string[] = [];
 
   let score = 0;
+
+  if (intent.roleFamilyIntent === "data") {
+    if (hasDataTitleSignals(normalizedTitle)) {
+      score = addSignal(matchedSignals, score, 20, "title indicates data role");
+    }
+
+    if (job.roleFamily === "data") {
+      score = addSignal(matchedSignals, score, 15, "data role family");
+    }
+  }
 
   if (
     shouldApplySoftwareEngineeringFamilyBoost(intent) &&

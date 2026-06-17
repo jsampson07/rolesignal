@@ -27,3 +27,8 @@ export function buildJobSearchText(job: JobForScoring): string {
 export function buildQuerySearchText(query: string): string {
   return normalizeText(query);
 }
+
+/** Collapse spaced/hyphenated full-stack forms to a single token for title closeness. */
+export function collapseFullstackPhraseVariants(text: string): string {
+  return text.replace(/\bfull stack\b/g, "fullstack");
+}

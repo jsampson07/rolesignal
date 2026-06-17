@@ -348,6 +348,47 @@ function hasGenericSoftwareEngineeringTitle(title: string): boolean {
   );
 }
 
+function isGenericSweWithoutRequestedTitleSpecialization(
+  title: string,
+  requested: SoftwareSpecialization,
+): boolean {
+  if (!hasGenericSoftwareEngineeringTitle(title)) {
+    return false;
+  }
+
+  if (requested === "backend" && hasBackendTitleEvidence(title)) {
+    return false;
+  }
+
+  if (requested === "frontend" && hasFrontendTitleEvidence(title)) {
+    return false;
+  }
+
+  if (requested === "fullstack" && hasFullstackTitleEvidence(title)) {
+    return false;
+  }
+
+  return true;
+}
+
+function shouldTreatGenericSweSkillOrDescriptionEvidenceAsFallback(
+  title: string,
+  requested: SoftwareSpecialization,
+  strictness: SpecializationAlignmentStrictness,
+  evidenceSources: readonly string[],
+  hasSpecializationEvidence: boolean,
+): boolean {
+  if (strictness === "relaxed" || !hasSpecializationEvidence) {
+    return false;
+  }
+
+  if (!isGenericSweWithoutRequestedTitleSpecialization(title, requested)) {
+    return false;
+  }
+
+  return !evidenceSources.includes("title");
+}
+
 function isNicheSoftwareTitleWithoutRequestedSpecialization(
   title: string,
   requested: SoftwareSpecialization,
@@ -570,6 +611,22 @@ export function classifySpecializationAlignment(
   }
 
   const evaluated = evaluateSpecializationEvidence(specialization, job);
+
+  if (
+    shouldTreatGenericSweSkillOrDescriptionEvidenceAsFallback(
+      evidence.title,
+      specialization,
+      strictness,
+      evaluated.evidenceSources,
+      evaluated.hasExplicit || evaluated.hasAdjacent,
+    )
+  ) {
+    return {
+      tier: "generic_swe",
+      conflictLabel: null,
+      evidenceSources: [],
+    };
+  }
 
   if (evaluated.hasExplicit) {
     if (

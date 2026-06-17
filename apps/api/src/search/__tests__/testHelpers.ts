@@ -26,10 +26,29 @@ export type RankedJob = {
 
 export type RankedJobDetailed = RankedJob & JobScoreResult;
 
-function sortRanked<T extends RankedJob>(ranked: T[]): T[] {
+function fullTitleMatchRank(matchedSignals: readonly string[]): number {
+  if (matchedSignals.includes("exact full title match")) {
+    return 3;
+  }
+  if (matchedSignals.includes("near-exact full title prefix match")) {
+    return 2;
+  }
+  if (matchedSignals.includes("base role title match")) {
+    return 1;
+  }
+  return 0;
+}
+
+function sortRanked<T extends RankedJobDetailed>(ranked: T[]): T[] {
   return [...ranked].sort((left, right) => {
     if (right.score !== left.score) {
       return right.score - left.score;
+    }
+
+    const fullTitleRankDiff =
+      fullTitleMatchRank(right.matchedSignals) - fullTitleMatchRank(left.matchedSignals);
+    if (fullTitleRankDiff !== 0) {
+      return fullTitleRankDiff;
     }
 
     return left.job.title.localeCompare(right.job.title);
