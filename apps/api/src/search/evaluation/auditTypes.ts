@@ -1,6 +1,9 @@
 import type { QueryIntentV2, SearchQueryIntentMeta } from "../search.types.js";
 
-export const AUDIT_REPORT_SCHEMA_VERSION = 1 as const;
+export const AUDIT_REPORT_SCHEMA_VERSION = 2 as const;
+
+/** Binary by default; 2 = highly relevant. Metrics treat relevance >= 1 as relevant. */
+export type RelevanceGrade = 0 | 1 | 2;
 
 export type AuditMode = "fixtures" | "live";
 
@@ -50,6 +53,27 @@ export type AuditFalsePositive = {
   reason: string;
 };
 
+export type QueryLabeledJudgment = {
+  rank: number;
+  title: string;
+  relevance: RelevanceGrade;
+  reason: string;
+  explicitlyLabeled: boolean;
+};
+
+export type QueryLabeledMetrics = {
+  precisionAt5: number;
+  precisionAt10: number;
+  falsePositiveRateAt10: number;
+  relevantInTop1: boolean;
+  firstRelevantRank: number | null;
+  mrr: number;
+  labeledTitlesInTopK: number;
+  unlabeledTitlesInTopK: number;
+  totalExplicitJudgments: number;
+  labeledJudgments: QueryLabeledJudgment[];
+};
+
 export type AuditQueryResult = {
   id: string;
   query: string;
@@ -58,6 +82,7 @@ export type AuditQueryResult = {
   totalMatches: number;
   topK: AuditResultItem[];
   falsePositives: AuditFalsePositive[];
+  labeledMetrics?: QueryLabeledMetrics;
 };
 
 export type CrossQueryPairAnalysis = {
@@ -98,11 +123,16 @@ export type ReportComparison = {
   totalMatchesDeltaByQueryId?: Record<string, number>;
 };
 
-/** Reserved for future labeled evaluation metrics. Not computed in v1. */
 export type LabeledMetrics = {
-  precisionAtK?: Record<number, number>;
-  falsePositiveRateAtK?: Record<number, number>;
-  ndcgAtK?: Record<number, number>;
+  labeledQueryCount: number;
+  unlabeledQueryCount: number;
+  totalExplicitJudgments: number;
+  meanPrecisionAt5: number;
+  meanPrecisionAt10: number;
+  meanFalsePositiveRateAt10: number;
+  relevantInTop1Rate: number;
+  meanMrr: number;
+  perQuery: Record<string, QueryLabeledMetrics>;
 };
 
 export type AuditReportOptions = {

@@ -1,5 +1,75 @@
-import type { AuditReport, FalsePositiveCategory } from "./auditTypes.js";
+import type { AuditReport, FalsePositiveCategory, QueryLabeledMetrics } from "./auditTypes.js";
 import { countMonotonicityViolations, countSubsetViolations } from "./runSearchAudit.js";
+
+function formatMetric(value: number): string {
+  return value.toFixed(2);
+}
+
+function formatQueryLabeledMetricsBlock(metrics: QueryLabeledMetrics): string {
+  const lines: string[] = ["### Labeled relevance", ""];
+  lines.push(`- P@5: ${formatMetric(metrics.precisionAt5)}`);
+  lines.push(`- P@10: ${formatMetric(metrics.precisionAt10)}`);
+  lines.push(`- FPR@10: ${formatMetric(metrics.falsePositiveRateAt10)}`);
+  lines.push(`- Relevant in top-1: ${metrics.relevantInTop1 ? "yes" : "no"}`);
+  lines.push(
+    `- First relevant rank: ${metrics.firstRelevantRank ?? "none"}`,
+  );
+  lines.push(`- MRR: ${formatMetric(metrics.mrr)}`);
+  lines.push(
+    `- Label coverage in top-K: ${metrics.labeledTitlesInTopK} labeled, ${metrics.unlabeledTitlesInTopK} unlabeled`,
+  );
+  lines.push(`- Total explicit judgments for query: ${metrics.totalExplicitJudgments}`);
+
+  if (metrics.unlabeledTitlesInTopK > 0) {
+    const unlabeled = metrics.labeledJudgments
+      .filter((judgment) => !judgment.explicitlyLabeled)
+      .map((judgment) => judgment.title);
+    lines.push(`- Unlabeled titles in top-K: ${unlabeled.join(", ")}`);
+  }
+
+  lines.push("");
+  return lines.join("\n");
+}
+
+function formatLabeledBenchmarkSection(report: AuditReport): string {
+  if (!report.labeledMetrics) {
+    return "";
+  }
+
+  const metrics = report.labeledMetrics;
+  const lines: string[] = ["## Labeled relevance benchmark", ""];
+  lines.push(`- Labeled queries: ${metrics.labeledQueryCount}`);
+  lines.push(`- Unlabeled queries: ${metrics.unlabeledQueryCount}`);
+  lines.push(`- Total explicit judgments: ${metrics.totalExplicitJudgments}`);
+  lines.push(`- Mean precision@5: ${formatMetric(metrics.meanPrecisionAt5)}`);
+  lines.push(`- Mean precision@10: ${formatMetric(metrics.meanPrecisionAt10)}`);
+  lines.push(
+    `- Mean false-positive rate@10: ${formatMetric(metrics.meanFalsePositiveRateAt10)}`,
+  );
+  lines.push(`- Relevant-in-top-1 rate: ${formatMetric(metrics.relevantInTop1Rate)}`);
+  lines.push(`- Mean MRR: ${formatMetric(metrics.meanMrr)}`);
+  lines.push("");
+  lines.push(
+    "Unlabeled titles in top-K are treated as not relevant for metric computation. Label coverage diagnostics are included per labeled query.",
+  );
+  lines.push("");
+  lines.push("| Query ID | P@5 | P@10 | FPR@10 | Top-1 relevant | MRR | Labeled in top-K | Unlabeled in top-K |");
+  lines.push("|---|---:|---:|---:|---|---:|---:|---:|");
+
+  for (const queryResult of report.queries) {
+    const queryMetrics = queryResult.labeledMetrics;
+    if (!queryMetrics) {
+      continue;
+    }
+
+    lines.push(
+      `| \`${queryResult.id}\` | ${formatMetric(queryMetrics.precisionAt5)} | ${formatMetric(queryMetrics.precisionAt10)} | ${formatMetric(queryMetrics.falsePositiveRateAt10)} | ${queryMetrics.relevantInTop1 ? "yes" : "no"} | ${formatMetric(queryMetrics.mrr)} | ${queryMetrics.labeledTitlesInTopK} | ${queryMetrics.unlabeledTitlesInTopK} |`,
+    );
+  }
+
+  lines.push("");
+  return lines.join("\n");
+}
 
 function formatIntentChips(report: AuditReport, queryId: string): string {
   const queryResult = report.queries.find((result) => result.id === queryId);
@@ -58,6 +128,11 @@ function formatQuerySection(report: AuditReport, queryId: string): string {
         `- #${falsePositive.rank} ${falsePositive.title} — ${falsePositive.category} (${falsePositive.reason})`,
       );
     }
+  }
+
+  if (queryResult.labeledMetrics) {
+    lines.push("");
+    lines.push(formatQueryLabeledMetricsBlock(queryResult.labeledMetrics));
   }
 
   if (queryResult.topK.length > 0) {
@@ -166,8 +241,18 @@ export function formatAuditReportMarkdown(report: AuditReport): string {
     lines.push(`- Note: ${report.corpus.sortParityNote}`);
   }
 
+  if (report.labeledMetrics) {
+    lines.push(`- Labeled benchmark queries: ${report.labeledMetrics.labeledQueryCount}/${report.queries.length}`);
+    lines.push(`- Mean precision@10: ${formatMetric(report.labeledMetrics.meanPrecisionAt10)}`);
+    lines.push(`- Mean MRR: ${formatMetric(report.labeledMetrics.meanMrr)}`);
+  }
+
   lines.push("");
   lines.push(formatFalsePositiveSummarySection(report));
+
+  if (report.labeledMetrics) {
+    lines.push(formatLabeledBenchmarkSection(report));
+  }
 
   for (const queryResult of report.queries) {
     lines.push(formatQuerySection(report, queryResult.id));
