@@ -1,9 +1,10 @@
 import { GOLDEN_SEARCH_CASES } from "../__fixtures__/goldenSearchCases.js";
 import { FULL_BREADTH_BENCHMARK_JOBS } from "../__fixtures__/queryBreadthBenchmark.js";
 import type { JobForScoring } from "../search.types.js";
+import { normalizeAuditTitle } from "./normalizeAuditTitle.js";
 
 function fixtureKey(job: Pick<JobForScoring, "title">): string {
-  return job.title.trim().toLowerCase();
+  return normalizeAuditTitle(job.title);
 }
 
 function toJobForScoring(

@@ -23,11 +23,13 @@ describe("formatAuditReport", () => {
     expect(markdown).toContain("## Summary");
     expect(markdown).toContain("## Cross-query analysis");
     expect(markdown).toContain("## False-positive summary (heuristic)");
+    expect(markdown).toContain("## Labeled relevance benchmark");
 
     expect(parsed.schemaVersion).toBe(AUDIT_REPORT_SCHEMA_VERSION);
     expect(parsed.mode).toBe("fixtures");
     expect(Array.isArray(parsed.queries)).toBe(true);
     expect(parsed.crossQuery.monotonicityChecks.length).toBeGreaterThan(0);
+    expect(parsed.labeledMetrics?.labeledQueryCount).toBeGreaterThan(0);
   });
 
   it("builds stable output basenames from report metadata", async () => {

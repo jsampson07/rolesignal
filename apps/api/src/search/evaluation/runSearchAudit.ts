@@ -16,6 +16,12 @@ import {
   classifyAuditFalsePositives,
   summarizeFalsePositives,
 } from "./classifyAuditFalsePositives.js";
+import {
+  countTotalExplicitJudgments,
+  getRelevanceLabelMap,
+  getRelevanceLabelSet,
+} from "./auditRelevanceLabels.js";
+import { computeQueryLabeledMetrics, meanMetric } from "./computeLabeledMetrics.js";
 import type {
   AuditCorpusSummary,
   AuditParsedIntentSummary,
@@ -24,7 +30,9 @@ import type {
   AuditResultItem,
   CrossQueryAnalysis,
   CrossQueryPairAnalysis,
+  LabeledMetrics,
   MonotonicityCheck,
+  QueryLabeledMetrics,
   RunSearchAuditOptions,
 } from "./auditTypes.js";
 import { AUDIT_REPORT_SCHEMA_VERSION } from "./auditTypes.js";
@@ -261,6 +269,58 @@ function buildCrossQueryAnalysis(
   return { pairAnalyses, monotonicityChecks };
 }
 
+function attachLabeledMetrics(queryResult: AuditQueryResult): AuditQueryResult {
+  const labelMap = getRelevanceLabelMap(queryResult.id);
+  const labelSet = getRelevanceLabelSet(queryResult.id);
+  if (!labelMap || !labelSet) {
+    return queryResult;
+  }
+
+  return {
+    ...queryResult,
+    labeledMetrics: computeQueryLabeledMetrics(
+      queryResult.topK,
+      labelMap,
+      labelSet.labels.length,
+    ),
+  };
+}
+
+function buildLabeledMetricsSummary(
+  queryResults: AuditQueryResult[],
+  totalAuditQueries: number,
+): LabeledMetrics {
+  const perQuery: Record<string, QueryLabeledMetrics> = {};
+  const labeledQueryMetrics: QueryLabeledMetrics[] = [];
+
+  for (const queryResult of queryResults) {
+    if (!queryResult.labeledMetrics) {
+      continue;
+    }
+
+    perQuery[queryResult.id] = queryResult.labeledMetrics;
+    labeledQueryMetrics.push(queryResult.labeledMetrics);
+  }
+
+  const labeledQueryCount = labeledQueryMetrics.length;
+
+  return {
+    labeledQueryCount,
+    unlabeledQueryCount: totalAuditQueries - labeledQueryCount,
+    totalExplicitJudgments: countTotalExplicitJudgments(),
+    meanPrecisionAt5: meanMetric(labeledQueryMetrics.map((metrics) => metrics.precisionAt5)),
+    meanPrecisionAt10: meanMetric(labeledQueryMetrics.map((metrics) => metrics.precisionAt10)),
+    meanFalsePositiveRateAt10: meanMetric(
+      labeledQueryMetrics.map((metrics) => metrics.falsePositiveRateAt10),
+    ),
+    relevantInTop1Rate: meanMetric(
+      labeledQueryMetrics.map((metrics) => (metrics.relevantInTop1 ? 1 : 0)),
+    ),
+    meanMrr: meanMetric(labeledQueryMetrics.map((metrics) => metrics.mrr)),
+    perQuery,
+  };
+}
+
 function buildCorpusSummary(mode: RunSearchAuditOptions["mode"], jobs?: JobForScoring[]): AuditCorpusSummary {
   if (mode === "fixtures") {
     return {
@@ -297,6 +357,8 @@ export async function runSearchAudit(options: RunSearchAuditOptions): Promise<Au
     queryResults.push(result);
   }
 
+  const queryResultsWithLabels = queryResults.map(attachLabeledMetrics);
+
   const corpus = buildCorpusSummary(options.mode, fixtureJobs);
 
   if (options.mode === "live") {
@@ -318,8 +380,12 @@ export async function runSearchAudit(options: RunSearchAuditOptions): Promise<Au
     }
   }
 
-  const crossQuery = buildCrossQueryAnalysis(queryResults, options.topK);
-  const falsePositiveSummary = summarizeFalsePositives(queryResults);
+  const crossQuery = buildCrossQueryAnalysis(queryResultsWithLabels, options.topK);
+  const falsePositiveSummary = summarizeFalsePositives(queryResultsWithLabels);
+  const labeledMetrics = buildLabeledMetricsSummary(
+    queryResultsWithLabels,
+    AUDIT_QUERIES.length,
+  );
 
   return {
     schemaVersion: AUDIT_REPORT_SCHEMA_VERSION,
@@ -332,9 +398,10 @@ export async function runSearchAudit(options: RunSearchAuditOptions): Promise<Au
         : {}),
     },
     corpus,
-    queries: queryResults,
+    queries: queryResultsWithLabels,
     crossQuery,
     falsePositiveSummary,
+    labeledMetrics,
   };
 }
 
