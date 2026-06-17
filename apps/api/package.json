@@ -17,6 +17,7 @@
     "test:watch": "vitest",
     "backfill:job-taxonomy": "tsx src/scripts/backfill-job-taxonomy.ts",
     "backfill:last-successful-run-at": "tsx src/scripts/backfill-last-successful-run-at.ts",
+    "search:audit": "tsx src/scripts/run-search-audit.ts",
     "lint": "echo 'No linter configured yet for @rolesignal/api'",
     "format": "echo 'No formatter configured yet for @rolesignal/api'"
   },
