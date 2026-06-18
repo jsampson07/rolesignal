@@ -1,5 +1,5 @@
 type MatchSignalListProps = {
-  label: string;
+  label?: string;
   items: string[];
   className: string;
   emptyMessage?: string;
@@ -12,6 +12,10 @@ export function MatchSignalList({
   emptyMessage = "None",
 }: MatchSignalListProps) {
   if (items.length === 0) {
+    if (label === undefined) {
+      return null;
+    }
+
     return (
       <div className={`signal-list ${className}`}>
         <span className="signal-list__label">{label}</span>
@@ -22,7 +26,7 @@ export function MatchSignalList({
 
   return (
     <div className={`signal-list ${className}`}>
-      <span className="signal-list__label">{label}</span>
+      {label ? <span className="signal-list__label">{label}</span> : null}
       <ul className="signal-list__items">
         {items.map((item) => (
           <li key={item}>{item}</li>

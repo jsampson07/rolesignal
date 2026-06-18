@@ -33,11 +33,27 @@ export type JobResponse = {
   company: CompanySummary;
 };
 
+export type MatchTier = "strong" | "good" | "possible" | "weak";
+
+export type MatchCategory = "strict" | "related" | "broader_fallback";
+
 export type SearchResultItem = {
   job: JobResponse;
   score: number;
   matchedSignals: string[];
   penalties: string[];
+  matchTier?: MatchTier;
+  matchCategory?: MatchCategory;
+  isFallbackMatch?: boolean;
+};
+
+export type SearchMatchGroupingMeta = {
+  strictMatchCount: number;
+  relatedMatchCount: number;
+  fallbackMatchCount: number;
+  fallbackActivated: boolean;
+  fallbackReason: string | null;
+  fallbackDetail: string | null;
 };
 
 export type SearchQueryIntentChip = {
@@ -65,6 +81,7 @@ export type SearchResponseMeta = {
   searchedCompanySlugs?: string[];
   searchedCompanyCount?: number;
   queryIntent?: SearchQueryIntentMeta;
+  matchGrouping?: SearchMatchGroupingMeta;
 };
 
 export type SearchResponse = {

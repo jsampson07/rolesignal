@@ -37,6 +37,22 @@ describe("searchDisplay", () => {
         tip: "Try removing company filters or broadening your query.",
       });
     });
+
+    it("returns fallback summary copy when broader results are shown", () => {
+      expect(
+        buildSearchSummary("entry level frontend", 2, "all companies", {
+          fallbackActivated: true,
+          fallbackReason: "No strict entry-level frontend matches found.",
+          fallbackDetail:
+            "Showing broader entry-level software engineering roles instead.",
+        }),
+      ).toEqual({
+        kind: "fallback",
+        headline: "No strict entry-level frontend matches found.",
+        detail: "Showing broader entry-level software engineering roles instead.",
+        resultMessage: '2 results for "entry level frontend" across all companies.',
+      });
+    });
   });
 
   describe("buildCheckSuccessMessage", () => {

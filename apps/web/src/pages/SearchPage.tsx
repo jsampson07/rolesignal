@@ -41,12 +41,27 @@ import {
   EXAMPLE_SEARCH_QUERIES,
 } from "../utils/searchDisplay.js";
 import { shouldShowSearchQueryIntent } from "../utils/searchIntentDisplay.js";
+import {
+  getSearchResultSectionHeading,
+  resolveMatchCategory,
+  shouldShowSearchResultSectionHeading,
+} from "../utils/matchPresentation.js";
 
 type ResultsSummary = SearchResultsSummary | CheckedSearchResultsSummary;
 
 function renderResultsSummary(summary: ResultsSummary) {
   if (summary.kind === "count") {
     return <p className="search-summary">{summary.message}</p>;
+  }
+
+  if (summary.kind === "fallback") {
+    return (
+      <div className="search-panel search-panel--fallback">
+        <p className="search-panel__headline">{summary.headline}</p>
+        <p className="search-panel__detail">{summary.detail}</p>
+        <p className="search-panel__tip">{summary.resultMessage}</p>
+      </div>
+    );
   }
 
   if (summary.kind === "notice") {
@@ -554,7 +569,12 @@ export function SearchPage() {
             checkedNewMatchCount,
             companyScope,
           )
-        : buildSearchSummary(searchResponse.query, resultCount, companyScope)
+        : buildSearchSummary(
+            searchResponse.query,
+            resultCount,
+            companyScope,
+            searchResponse.meta.matchGrouping,
+          )
       : null;
 
   const isCheckingSavedSearch = checkingSavedSearchId !== null;
@@ -749,15 +769,50 @@ export function SearchPage() {
         <section className="search-results">
           <h2 className="search-results__heading visually-hidden">Search results</h2>
           <ul className="search-results__list">
-            {searchResponse.results.map((result) => (
-              <li key={result.job.id}>
-                <SearchResultCard
-                  result={result}
-                  isNewMatch={newMatchJobIds?.has(result.job.id) ?? false}
-                  onViewDetails={handleViewDetails}
-                />
-              </li>
-            ))}
+            {searchResponse.results.map((result, index) => {
+              const matchCategory = resolveMatchCategory(result);
+              const previousCategory =
+                index > 0
+                  ? resolveMatchCategory(searchResponse.results[index - 1]!)
+                  : null;
+              const sectionHeading = shouldShowSearchResultSectionHeading(
+                matchCategory,
+                previousCategory,
+                searchResponse.meta.matchGrouping,
+              )
+                ? getSearchResultSectionHeading(
+                    matchCategory,
+                    searchResponse.meta.matchGrouping,
+                  )
+                : null;
+
+              return (
+                <li key={result.job.id} className="search-results__item">
+                  {sectionHeading ? (
+                    <div
+                      className={[
+                        "search-results__section-heading",
+                        "search-results__section-heading--divider",
+                        index === 0 ? "search-results__section-heading--first" : "",
+                        `search-results__section-heading--${matchCategory.replaceAll("_", "-")}`,
+                      ]
+                        .filter(Boolean)
+                        .join(" ")}
+                    >
+                      <h3 className="search-results__section-title">{sectionHeading.title}</h3>
+                      {sectionHeading.detail ? (
+                        <p className="search-results__section-detail">{sectionHeading.detail}</p>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  <SearchResultCard
+                    result={result}
+                    isNewMatch={newMatchJobIds?.has(result.job.id) ?? false}
+                    onViewDetails={handleViewDetails}
+                  />
+                </li>
+              );
+            })}
           </ul>
           {searchResponse.meta.hasMore ? (
             <button
