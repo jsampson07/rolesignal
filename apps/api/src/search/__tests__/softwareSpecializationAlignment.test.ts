@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import {
   classifySpecializationAlignment,
+  generalistFullstackAlignmentSignalLabel,
   hasBackendTitleEvidence,
   hasFrontendTitleEvidence,
+  isSingleSidedFullstackAdjacentEvidence,
   isSoftwareSpecializationIntent,
   missingSpecializationPenaltyLabel,
   specializationAlignmentSignalLabel,
@@ -146,6 +148,75 @@ describe("classifySpecializationAlignment", () => {
         "strict",
       ).tier,
     ).toBe("adjacent");
+  });
+
+  it("does not treat platform titles as explicit backend alignment", () => {
+    expect(hasBackendTitleEvidence("Platform Engineer I")).toBe(false);
+    expect(
+      classifySpecializationAlignment(
+        "backend",
+        mockJob({ title: "Platform Engineer I", roleFamily: "software_engineering", seniority: "entry" }),
+        "strict",
+      ).tier,
+    ).toBe("missing_specialization");
+  });
+
+  it("classifies generalist SWE with mixed stack skills as generalist_fullstack", () => {
+    expect(
+      classifySpecializationAlignment(
+        "fullstack",
+        mockJob({
+          title: "Software Engineer, New Grad",
+          roleFamily: "software_engineering",
+          seniority: "entry",
+          skills: ["Python", "React", "TypeScript"],
+        }),
+        "strict",
+        { allowGeneralistSkillEvidence: true },
+      ),
+    ).toMatchObject({
+      tier: "generalist_fullstack",
+      evidenceSources: ["generalist software engineering evidence"],
+    });
+    expect(generalistFullstackAlignmentSignalLabel()).toBe(
+      "generalist full-stack specialization alignment",
+    );
+  });
+
+  it("keeps evidence-free generic SWE capped on fullstack strict queries", () => {
+    expect(
+      classifySpecializationAlignment(
+        "fullstack",
+        mockJob({
+          title: "Software Engineer I",
+          roleFamily: "software_engineering",
+          seniority: "entry",
+        }),
+        "strict",
+      ).tier,
+    ).toBe("generic_swe");
+  });
+
+  it("does not classify generalist fullstack evidence for backend queries", () => {
+    expect(
+      classifySpecializationAlignment(
+        "backend",
+        mockJob({
+          title: "Software Engineer, New Grad",
+          roleFamily: "software_engineering",
+          seniority: "entry",
+          skills: ["Python", "React", "TypeScript"],
+        }),
+        "strict",
+      ).tier,
+    ).toBe("generic_swe");
+  });
+
+  it("identifies single-sided full-stack adjacent evidence", () => {
+    expect(isSingleSidedFullstackAdjacentEvidence(["adjacent specialization evidence"])).toBe(true);
+    expect(
+      isSingleSidedFullstackAdjacentEvidence(["adjacent backend and frontend evidence"]),
+    ).toBe(false);
   });
 });
 

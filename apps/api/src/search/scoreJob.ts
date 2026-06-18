@@ -10,10 +10,13 @@ import {
   classifySpecializationAlignment,
   adjacentSpecializationSignalLabel,
   detectSoftwareEngineeringSpecializationForBroadQuery,
+  generalistFullstackAlignmentSignalLabel,
   genericSpecializationBelowThresholdPenaltyLabel,
   genericSpecializationPenaltyLabel,
+  isSingleSidedFullstackAdjacentEvidence,
   isSoftwareSpecializationIntent,
   missingSpecializationPenaltyLabel,
+  singleSidedFullstackPenaltyLabel,
   specializationAlignmentSignalLabel,
   specializationConflictPenaltyLabel,
 } from "./softwareSpecializationAlignment.js";
@@ -175,6 +178,8 @@ const INTERPOSED_TITLE_WORD_PENALTY_POINTS = 5;
 const STRICT_ALIGNMENT_SCORE_CAP = MIN_RELEVANCE_SCORE - 1;
 const EXPLICIT_SPECIALIZATION_ALIGNMENT_POINTS = 18;
 const ADJACENT_SPECIALIZATION_ALIGNMENT_POINTS = 10;
+const GENERALIST_FULLSTACK_ALIGNMENT_POINTS = 14;
+const SINGLE_SIDED_FULLSTACK_PENALTY_POINTS = 10;
 const GENERIC_SPECIALIZATION_PENALTY_POINTS = 12;
 
 type AlignmentGatedResult = JobScoreResult & {
@@ -667,10 +672,15 @@ function applySpecializationAlignmentGate(
   const specialization = intent.specializationIntent;
   const strictness = intent.specializationAlignmentStrictness;
   const normalizedTitle = normalizeText(job.title);
+  const allowGeneralistSkillEvidence =
+    specialization === "fullstack" &&
+    intent.primaryRolePhrase !== null &&
+    !intent.primaryRolePhrase.includes("engineer");
   const alignment = classifySpecializationAlignment(
     specialization,
     job,
     strictness,
+    { allowGeneralistSkillEvidence },
   );
 
   let score = result.score;
@@ -700,6 +710,27 @@ function applySpecializationAlignmentGate(
           score,
           ADJACENT_SPECIALIZATION_ALIGNMENT_POINTS,
           adjacentSpecializationSignalLabel(specialization),
+        );
+      }
+      if (
+        specialization === "fullstack" &&
+        isSingleSidedFullstackAdjacentEvidence(alignment.evidenceSources)
+      ) {
+        score = addPenalty(
+          penalties,
+          score,
+          SINGLE_SIDED_FULLSTACK_PENALTY_POINTS,
+          singleSidedFullstackPenaltyLabel(),
+        );
+      }
+      break;
+    case "generalist_fullstack":
+      if (!capped) {
+        score = addSignal(
+          matchedSignals,
+          score,
+          GENERALIST_FULLSTACK_ALIGNMENT_POINTS,
+          generalistFullstackAlignmentSignalLabel(),
         );
       }
       break;
