@@ -17,6 +17,15 @@ import {
   humanizeSeniority,
   jobFreshnessClassName,
 } from "../utils/jobDisplay.js";
+import {
+  formatMatchScoreLabel,
+  getMatchCategoryLabel,
+  getMatchTierLabel,
+  matchCategoryClassName,
+  matchTierClassName,
+  resolveMatchCategory,
+  resolveMatchTier,
+} from "../utils/matchPresentation.js";
 import { MatchSignalList } from "./MatchSignalList.js";
 
 type JobDetailDrawerProps = {
@@ -27,32 +36,16 @@ type JobDetailDrawerProps = {
 function DetailField({
   label,
   value,
-  monospace = false,
 }: {
   label: string;
   value: string;
-  monospace?: boolean;
 }) {
   return (
     <div className="job-drawer__field">
       <dt className="job-drawer__field-label">{label}</dt>
-      <dd
-        className={
-          monospace ? "job-drawer__field-value job-drawer__field-value--mono" : "job-drawer__field-value"
-        }
-      >
-        {value}
-      </dd>
+      <dd className="job-drawer__field-value">{value}</dd>
     </div>
   );
-}
-
-function formatOptionalText(value: string | null): string {
-  return value ?? "—";
-}
-
-function formatOptionalDate(value: string | null): string {
-  return formatDateTime(value);
 }
 
 export function JobDetailDrawer({ result, onClose }: JobDetailDrawerProps) {
@@ -92,6 +85,9 @@ export function JobDetailDrawer({ result, onClose }: JobDetailDrawerProps) {
   const employmentType = humanizeEmploymentType(job.employmentType);
   const humanizedMatchedSignals = buildPositiveSignalDisplayItems(matchedSignals);
   const humanizedPenalties = penalties.map(humanizePenaltySignal);
+  const matchTier = resolveMatchTier(result);
+  const matchCategory = resolveMatchCategory(result);
+  const categoryLabel = getMatchCategoryLabel(matchCategory);
 
   return (
     <div className="job-drawer-root">
@@ -127,8 +123,12 @@ export function JobDetailDrawer({ result, onClose }: JobDetailDrawerProps) {
           {job.location ? <p className="job-drawer__location">{job.location}</p> : null}
 
           <div className="job-drawer__badges">
-            <span className="job-badge job-badge--score">Match {score}</span>
-            {freshnessBadge ? (
+            <span className={matchTierClassName(matchTier)}>{getMatchTierLabel(matchTier)}</span>
+            <span className="job-badge job-badge--score-value">{formatMatchScoreLabel(score)}</span>
+            {categoryLabel ? (
+              <span className={matchCategoryClassName(matchCategory)}>{categoryLabel}</span>
+            ) : null}
+            {freshnessBadge && freshnessBadge.variant !== "new" ? (
               <span className={jobFreshnessClassName(freshnessBadge.variant)}>
                 {freshnessBadge.label}
               </span>
@@ -144,7 +144,7 @@ export function JobDetailDrawer({ result, onClose }: JobDetailDrawerProps) {
           )}
 
           <section className="job-drawer__section">
-            <h3 className="job-drawer__section-heading">Experience requirement</h3>
+            <h3 className="job-drawer__section-heading">Experience fit</h3>
             <dl className="job-drawer__fields">
               <DetailField label="Years" value={experienceYearsLabel} />
               {job.experienceRequirementText ? (
@@ -167,17 +167,17 @@ export function JobDetailDrawer({ result, onClose }: JobDetailDrawerProps) {
           </section>
 
           <section className="job-drawer__section">
-            <h3 className="job-drawer__section-heading">Why this matched</h3>
+            <h3 className="job-drawer__section-heading">What matched</h3>
             <p className="job-drawer__summary">{matchSummary}</p>
-            <MatchSignalList
-              label="Positive signals"
-              items={humanizedMatchedSignals}
-              className="signal-list--matched"
-              emptyMessage="No additional match signals."
-            />
+            {humanizedMatchedSignals.length > 0 ? (
+              <MatchSignalList
+                items={humanizedMatchedSignals}
+                className="signal-list--matched signal-list--unlabeled"
+              />
+            ) : null}
             {penalties.length > 0 ? (
               <MatchSignalList
-                label="Caveats"
+                label="Things to review"
                 items={humanizedPenalties}
                 className="signal-list--penalties"
               />
@@ -224,49 +224,6 @@ export function JobDetailDrawer({ result, onClose }: JobDetailDrawerProps) {
               View job posting
             </a>
           ) : null}
-
-          <section className="job-drawer__section job-drawer__section--debug">
-            <h3 className="job-drawer__section-heading">Debug lifecycle info</h3>
-            <p className="job-drawer__debug-note">Temporary debugging fields.</p>
-            <dl className="job-drawer__fields">
-              <DetailField
-                label="experienceMinYears"
-                value={formatOptionalText(
-                  job.experienceMinYears == null ? null : String(job.experienceMinYears),
-                )}
-              />
-              <DetailField
-                label="experienceMaxYears"
-                value={formatOptionalText(
-                  job.experienceMaxYears == null ? null : String(job.experienceMaxYears),
-                )}
-              />
-              <DetailField
-                label="experienceRequirementText"
-                value={formatOptionalText(job.experienceRequirementText)}
-              />
-              <DetailField
-                label="experienceConfidence"
-                value={formatOptionalText(job.experienceConfidence)}
-              />
-              <DetailField label="status" value={job.status} />
-              <DetailField label="firstSeenAt" value={formatDateTime(job.firstSeenAt)} />
-              <DetailField label="lastSeenAt" value={formatDateTime(job.lastSeenAt)} />
-              <DetailField label="closedAt" value={formatOptionalDate(job.closedAt)} />
-              <DetailField label="reopenedAt" value={formatOptionalDate(job.reopenedAt)} />
-              <DetailField label="missingRunCount" value={String(job.missingRunCount)} />
-              <DetailField
-                label="externalJobId"
-                value={formatOptionalText(job.externalJobId)}
-                monospace
-              />
-              <DetailField
-                label="companySourceId"
-                value={formatOptionalText(job.companySourceId)}
-                monospace
-              />
-            </dl>
-          </section>
         </div>
       </aside>
     </div>

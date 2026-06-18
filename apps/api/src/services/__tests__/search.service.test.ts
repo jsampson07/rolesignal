@@ -155,6 +155,17 @@ describe("searchService", () => {
     });
     expect(response.results[0]?.job.title).toBe("New Grad Software Engineer");
     expect(response.results[0]?.matchedSignals.length).toBeGreaterThan(0);
+    expect(response.results[0]?.matchTier).toBeDefined();
+    expect(response.results[0]?.matchCategory).toBe("strict");
+    expect(response.results[0]?.isFallbackMatch).toBe(false);
+    expect(response.meta.matchGrouping).toEqual({
+      strictMatchCount: 1,
+      relatedMatchCount: 0,
+      fallbackMatchCount: 0,
+      fallbackActivated: false,
+      fallbackReason: null,
+      fallbackDetail: null,
+    });
   });
 
   it("returns empty results for an unfiltered nonsense query with no meaningful matches", async () => {
@@ -438,6 +449,74 @@ describe("searchService", () => {
     const response = await searchService.search("quantum physicist");
 
     expect(response.meta.queryIntent).toBeUndefined();
+  });
+
+  it("activates fallback for strict entry-level frontend queries with no primary matches", async () => {
+    vi.mocked(jobRepository.findOpenWithCompany).mockResolvedValue([
+      mockJobWithCompany({
+        id: "job-generic",
+        title: "Software Engineer Early Career",
+        companySlug: "lumina-software",
+        companyName: "Lumina Software",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+      }),
+      mockJobWithCompany({
+        id: "job-new-grad",
+        title: "New Grad Software Engineer",
+        companySlug: "lumina-software",
+        companyName: "Lumina Software",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+      }),
+    ]);
+
+    const response = await searchService.search("entry level frontend");
+
+    expect(response.results.length).toBeGreaterThan(0);
+    expect(response.meta.matchGrouping).toEqual({
+      strictMatchCount: 0,
+      relatedMatchCount: 0,
+      fallbackMatchCount: response.results.length,
+      fallbackActivated: true,
+      fallbackReason: "No strict entry-level frontend matches found.",
+      fallbackDetail:
+        "Showing broader entry-level software engineering roles instead.",
+    });
+    expect(response.results.every((result) => result.isFallbackMatch)).toBe(true);
+    expect(response.results.every((result) => result.matchCategory === "broader_fallback")).toBe(
+      true,
+    );
+  });
+
+  it("does not activate fallback when strict entry-level frontend matches exist", async () => {
+    vi.mocked(jobRepository.findOpenWithCompany).mockResolvedValue([
+      mockJobWithCompany({
+        id: "job-frontend",
+        title: "Frontend Engineer - New Grad",
+        companySlug: "lumina-software",
+        companyName: "Lumina Software",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+      }),
+      mockJobWithCompany({
+        id: "job-generic",
+        title: "Software Engineer Early Career",
+        companySlug: "lumina-software",
+        companyName: "Lumina Software",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+      }),
+    ]);
+
+    const response = await searchService.search("entry level frontend");
+
+    expect(response.results.some((result) => result.job.title.includes("Frontend"))).toBe(true);
+    expect(response.meta.matchGrouping?.fallbackActivated).toBe(false);
+    expect(response.results.every((result) => !result.isFallbackMatch)).toBe(true);
+    expect(response.results.some((result) => result.job.title.includes("Software Engineer Early Career"))).toBe(
+      false,
+    );
   });
 });
 

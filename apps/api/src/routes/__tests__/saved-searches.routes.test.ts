@@ -545,6 +545,9 @@ describe("POST /saved-searches/:id/runs", () => {
           score: 90,
           matchedSignals: ["entry-level title"],
           penalties: [],
+          matchTier: "strong",
+          matchCategory: "strict",
+          isFallbackMatch: false,
         },
       ],
       meta: mockSearchMeta({

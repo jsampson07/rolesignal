@@ -11,6 +11,15 @@ import {
   getJobFreshnessBadge,
   jobFreshnessClassName,
 } from "../utils/jobDisplay.js";
+import {
+  formatMatchScoreLabel,
+  getMatchCategoryLabel,
+  getMatchTierLabel,
+  matchCategoryClassName,
+  matchTierClassName,
+  resolveMatchCategory,
+  resolveMatchTier,
+} from "../utils/matchPresentation.js";
 
 type SearchResultCardProps = {
   result: SearchResultItem;
@@ -20,7 +29,7 @@ type SearchResultCardProps = {
 
 function getCompactFreshnessBadge(job: SearchResultItem["job"]) {
   const badge = getJobFreshnessBadge(job);
-  if (badge === null || badge.variant === "open") {
+  if (badge === null || badge.variant === "open" || badge.variant === "new") {
     return null;
   }
 
@@ -33,6 +42,9 @@ export function SearchResultCard({ result, isNewMatch = false, onViewDetails }: 
   const freshnessBadge = getCompactFreshnessBadge(job);
   const experienceBadge = getExperienceCardBadge(job);
   const matchSummary = buildMatchSummary(matchedSignals, penalties);
+  const matchTier = resolveMatchTier(result);
+  const matchCategory = resolveMatchCategory(result);
+  const categoryLabel = getMatchCategoryLabel(matchCategory);
 
   return (
     <article className="result-card result-card--compact">
@@ -45,7 +57,11 @@ export function SearchResultCard({ result, isNewMatch = false, onViewDetails }: 
       <p className="result-card__summary">{matchSummary}</p>
 
       <div className="result-card__badges">
-        <span className="job-badge job-badge--score job-badge--score-compact">Match {score}</span>
+        <span className={matchTierClassName(matchTier)}>{getMatchTierLabel(matchTier)}</span>
+        <span className="job-badge job-badge--score-value">{formatMatchScoreLabel(score)}</span>
+        {categoryLabel ? (
+          <span className={matchCategoryClassName(matchCategory)}>{categoryLabel}</span>
+        ) : null}
         {isNewMatch ? (
           <span className="job-badge job-badge--new-match">New match</span>
         ) : null}

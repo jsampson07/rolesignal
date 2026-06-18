@@ -429,6 +429,9 @@ function buildSearchResult(jobId: string, score: number) {
     score,
     matchedSignals: ["entry-level title"],
     penalties: [],
+    matchTier: "strong" as const,
+    matchCategory: "strict" as const,
+    isFallbackMatch: false,
   };
 }
 

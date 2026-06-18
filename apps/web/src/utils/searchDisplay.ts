@@ -6,6 +6,12 @@ export const EXAMPLE_SEARCH_QUERIES = [
 export type SearchResultsSummary =
   | { kind: "count"; message: string }
   | {
+      kind: "fallback";
+      headline: string;
+      detail: string;
+      resultMessage: string;
+    }
+  | {
       kind: "empty";
       variant: "normal";
       headline: string;
@@ -13,10 +19,17 @@ export type SearchResultsSummary =
       tip: string;
     };
 
+type MatchGroupingInput = {
+  fallbackActivated: boolean;
+  fallbackReason: string | null;
+  fallbackDetail: string | null;
+};
+
 export function buildSearchSummary(
   query: string,
   resultCount: number,
   companyScope: string,
+  matchGrouping?: MatchGroupingInput,
 ): SearchResultsSummary {
   if (resultCount === 0) {
     const tip =
@@ -24,19 +37,40 @@ export function buildSearchSummary(
         ? "Try broadening your query or using different role wording."
         : "Try removing company filters or broadening your query.";
 
+    const fallbackAttempted =
+      matchGrouping?.fallbackActivated === true ||
+      (matchGrouping?.fallbackReason !== null && matchGrouping?.fallbackReason !== undefined);
+
     return {
       kind: "empty",
       variant: "normal",
       headline: "No roles matched your search.",
-      detail: `"${query}" across ${companyScope}.`,
+      detail: fallbackAttempted
+        ? `"${query}" across ${companyScope}. We also looked for related roles and found none.`
+        : `"${query}" across ${companyScope}.`,
       tip,
     };
   }
 
   const resultLabel = resultCount === 1 ? "result" : "results";
+  const resultMessage = `${resultCount} ${resultLabel} for "${query}" across ${companyScope}.`;
+
+  if (
+    matchGrouping?.fallbackActivated &&
+    matchGrouping.fallbackReason &&
+    matchGrouping.fallbackDetail
+  ) {
+    return {
+      kind: "fallback",
+      headline: matchGrouping.fallbackReason,
+      detail: matchGrouping.fallbackDetail,
+      resultMessage,
+    };
+  }
+
   return {
     kind: "count",
-    message: `${resultCount} ${resultLabel} for "${query}" across ${companyScope}.`,
+    message: resultMessage,
   };
 }
 
