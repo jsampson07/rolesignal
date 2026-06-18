@@ -8,6 +8,7 @@ export type SpecializationAlignmentStrictness = "relaxed" | "standard" | "strict
 export type SpecializationAlignmentTier =
   | "explicit"
   | "adjacent"
+  | "generalist_fullstack"
   | "generic_swe"
   | "conflict"
   | "missing_specialization";
@@ -32,7 +33,6 @@ const BACKEND_TITLE_PHRASES = [
   "server-side engineer",
   "services engineer",
   "api engineer",
-  "platform engineer",
 ] as const;
 
 const FRONTEND_TITLE_PHRASES = [
@@ -142,6 +142,21 @@ const FULLSTACK_DESCRIPTION_PHRASES = [
   "full-stack",
   "frontend and backend",
   "front end and back end",
+] as const;
+
+const GENERALIST_FULLSTACK_DESCRIPTION_PHRASES = [
+  "web application",
+  "web applications",
+  "product features",
+  "end-to-end",
+  "end to end",
+  "full product",
+  "across the stack",
+  "client and server",
+  "user-facing features and backend",
+  "frontend and backend systems",
+  "ship features across the stack",
+  "product engineering",
 ] as const;
 
 const DATA_SCIENCE_CONFLICT_PHRASES = [
@@ -331,6 +346,66 @@ function hasFullstackDescriptionEvidence(description: string): boolean {
   return textContainsAnyPhrase(description, FULLSTACK_DESCRIPTION_PHRASES);
 }
 
+function hasGeneralistFullstackDescriptionEvidence(description: string): boolean {
+  return textContainsAnyPhrase(description, GENERALIST_FULLSTACK_DESCRIPTION_PHRASES);
+}
+
+function hasMixedStackSkillEvidence(job: JobForScoring): boolean {
+  return hasBackendSkillEvidence(job.skills) && hasFrontendSkillEvidence(job.skills);
+}
+
+function hasMixedStackDescriptionEvidence(description: string): boolean {
+  return hasBackendDescriptionEvidence(description) && hasFrontendDescriptionEvidence(description);
+}
+
+/**
+ * Generic SWE title with broad product/full-stack engineering evidence.
+ * Full-stack queries only; does not apply to backend/frontend specialization.
+ */
+export type ClassifySpecializationAlignmentOptions = {
+  /** When true, mixed frontend+backend skills can qualify generic SWE for full-stack. */
+  allowGeneralistSkillEvidence?: boolean;
+};
+
+export function hasGeneralistFullstackEvidence(
+  job: JobForScoring,
+  evidence: ReturnType<typeof buildJobEvidence>,
+  options: { allowSkillEvidence: boolean } = { allowSkillEvidence: false },
+): boolean {
+  if (job.roleFamily !== "software_engineering" && job.roleFamily !== null) {
+    return false;
+  }
+
+  if (!hasGeneralistFullstackEligibleTitle(evidence.title)) {
+    return false;
+  }
+
+  if (
+    hasFullstackTitleEvidence(evidence.title) ||
+    hasBackendTitleEvidence(evidence.title) ||
+    hasFrontendTitleEvidence(evidence.title)
+  ) {
+    return false;
+  }
+
+  if (textContainsAnyPhrase(evidence.title, NICHE_SWE_WITHOUT_SPEC_PHRASES)) {
+    return false;
+  }
+
+  const hasBroadEvidence =
+    hasMixedStackDescriptionEvidence(evidence.description) ||
+    hasGeneralistFullstackDescriptionEvidence(evidence.description) ||
+    (options.allowSkillEvidence && hasMixedStackSkillEvidence(job));
+
+  return hasBroadEvidence;
+}
+
+export function isSingleSidedFullstackAdjacentEvidence(
+  evidenceSources: readonly string[],
+): boolean {
+  return evidenceSources.length === 1 && evidenceSources[0] === "adjacent specialization evidence";
+}
+
 const NICHE_SWE_WITHOUT_SPEC_PHRASES = [
   "flight software",
   "embedded software",
@@ -339,11 +414,17 @@ const NICHE_SWE_WITHOUT_SPEC_PHRASES = [
   "hardware software",
 ] as const;
 
-function hasGenericSoftwareEngineeringTitle(title: string): boolean {
+function hasGeneralistFullstackEligibleTitle(title: string): boolean {
   return (
     textContainsPhrase(title, "software engineer") ||
     textContainsPhrase(title, "software engineering") ||
-    /\bswe\b/.test(title) ||
+    /\bswe\b/.test(title)
+  );
+}
+
+function hasGenericSoftwareEngineeringTitle(title: string): boolean {
+  return (
+    hasGeneralistFullstackEligibleTitle(title) ||
     textContainsPhrase(title, "developer")
   );
 }
@@ -520,8 +601,7 @@ function evaluateSpecializationEvidence(
   const fullstackTitle = hasFullstackTitleEvidence(evidence.title);
   const fullstackSkills = hasFullstackSkillEvidence(job.skills);
   const fullstackDescription = hasFullstackDescriptionEvidence(evidence.description);
-  const hasFullstack =
-    fullstackTitle || fullstackSkills || fullstackDescription || (hasBackend && hasFrontend);
+  const hasFullstack = fullstackTitle || fullstackSkills || fullstackDescription;
 
   if (specialization === "backend") {
     if (hasBackend) {
@@ -563,32 +643,36 @@ function evaluateSpecializationEvidence(
     return { hasExplicit: false, hasAdjacent: false, evidenceSources: [] };
   }
 
-  if (hasFullstack) {
-    return {
-      hasExplicit: true,
-      hasAdjacent: false,
-      evidenceSources: collectEvidenceSources(
-        fullstackTitle,
-        fullstackSkills,
-        fullstackDescription || (hasBackend && hasFrontend),
-      ),
-    };
-  }
+  if (specialization === "fullstack") {
+    if (hasFullstack) {
+      return {
+        hasExplicit: true,
+        hasAdjacent: false,
+        evidenceSources: collectEvidenceSources(
+          fullstackTitle,
+          fullstackSkills,
+          fullstackDescription,
+        ),
+      };
+    }
 
-  if (hasBackend && hasFrontend) {
-    return {
-      hasExplicit: false,
-      hasAdjacent: true,
-      evidenceSources: ["adjacent backend and frontend evidence"],
-    };
-  }
+    if (hasBackend && hasFrontend) {
+      return {
+        hasExplicit: false,
+        hasAdjacent: true,
+        evidenceSources: ["adjacent backend and frontend evidence"],
+      };
+    }
 
-  if (hasBackend || hasFrontend) {
-    return {
-      hasExplicit: false,
-      hasAdjacent: true,
-      evidenceSources: ["adjacent specialization evidence"],
-    };
+    if (hasBackend || hasFrontend) {
+      return {
+        hasExplicit: false,
+        hasAdjacent: true,
+        evidenceSources: ["adjacent specialization evidence"],
+      };
+    }
+
+    return { hasExplicit: false, hasAdjacent: false, evidenceSources: [] };
   }
 
   return { hasExplicit: false, hasAdjacent: false, evidenceSources: [] };
@@ -598,9 +682,11 @@ export function classifySpecializationAlignment(
   specialization: SoftwareSpecialization,
   job: JobForScoring,
   strictness: SpecializationAlignmentStrictness,
+  options: ClassifySpecializationAlignmentOptions = {},
 ): SpecializationAlignmentResult {
   const evidence = buildJobEvidence(job);
   const conflictLabel = detectSpecializationConflict(specialization, evidence);
+  const allowGeneralistSkillEvidence = options.allowGeneralistSkillEvidence ?? false;
 
   if (conflictLabel) {
     return {
@@ -611,6 +697,17 @@ export function classifySpecializationAlignment(
   }
 
   const evaluated = evaluateSpecializationEvidence(specialization, job);
+
+  if (
+    specialization === "fullstack" &&
+    hasGeneralistFullstackEvidence(job, evidence, { allowSkillEvidence: allowGeneralistSkillEvidence })
+  ) {
+    return {
+      tier: "generalist_fullstack",
+      conflictLabel: null,
+      evidenceSources: ["generalist software engineering evidence"],
+    };
+  }
 
   if (
     shouldTreatGenericSweSkillOrDescriptionEvidenceAsFallback(
@@ -737,6 +834,14 @@ export function genericSpecializationBelowThresholdPenaltyLabel(
   }
 
   return `generic software engineering fallback below ${specialization} specialization threshold`;
+}
+
+export function generalistFullstackAlignmentSignalLabel(): string {
+  return "generalist full-stack specialization alignment";
+}
+
+export function singleSidedFullstackPenaltyLabel(): string {
+  return "single-sided specialization below full-stack intent";
 }
 
 export function detectSoftwareEngineeringSpecializationForBroadQuery(

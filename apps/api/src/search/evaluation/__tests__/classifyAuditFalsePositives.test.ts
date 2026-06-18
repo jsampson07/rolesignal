@@ -81,6 +81,21 @@ describe("classifyAuditFalsePositive", () => {
     expect(classification?.category).toBe("generic_swe_flood");
   });
 
+  it("does not flag generic SWE titles intentionally promoted via generalist full-stack alignment", () => {
+    const classification = classifyAuditFalsePositive({
+      item: resultItem({
+        title: "Software Engineer, New Grad",
+        matchedSignals: ["generalist full-stack specialization alignment"],
+      }),
+      parsedIntentSummary: baseIntent({
+        specializationIntent: "fullstack",
+        requiresSpecializationAlignment: true,
+      }),
+    });
+
+    expect(classification).toBeNull();
+  });
+
   it("returns null when no heuristic matches", () => {
     const classification = classifyAuditFalsePositive({
       item: resultItem({

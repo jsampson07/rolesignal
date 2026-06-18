@@ -128,6 +128,26 @@ describe("query breadth benchmark guardrails", () => {
     }
   });
 
+  it("prefers full-stack and generalist SWE over single-sided roles on entry fullstack query", () => {
+    const ranked = rankBenchmark(QUERY_BREADTH_BENCHMARK_QUERIES.entryFullstack);
+    const fullStackEarlyCareer = findRanked(ranked, "Full Stack Software Engineer, Early Career");
+    const fullStackNewGrad = findRanked(ranked, "Full Stack Engineer - New Grad");
+    const frontendNewGrad = findRanked(ranked, "Frontend Engineer - New Grad");
+    const platform = findRanked(ranked, "Platform Engineer I");
+
+    expect(fullStackEarlyCareer).toBeDefined();
+    expect(fullStackNewGrad).toBeDefined();
+    expect(frontendNewGrad).toBeDefined();
+    expect(fullStackNewGrad!.score).toBeGreaterThan(frontendNewGrad!.score);
+    expect(
+      frontendNewGrad!.penalties,
+      "frontend-only should be penalized for full-stack intent",
+    ).toContain("single-sided specialization below full-stack intent");
+    if (platform) {
+      expect(platform.score).toBeLessThan(MIN_RELEVANCE_SCORE);
+    }
+  });
+
   it("does not rescue SWE-misaligned jobs above relevance via specialization bonus", () => {
     const ranked = rankBenchmark(QUERY_BREADTH_BENCHMARK_QUERIES.entryBackendEngineer);
     const backendIntern = findRanked(ranked, "Backend Intern");
@@ -145,12 +165,16 @@ describe("query breadth benchmark guardrails", () => {
   it("ranks backend-aligned roles above generic SWE on backend engineer query", () => {
     const ranked = rankBenchmark(QUERY_BREADTH_BENCHMARK_QUERIES.entryBackendEngineer);
     const backend = findRanked(ranked, "Backend Engineer I");
+    const platform = findRanked(ranked, "Platform Engineer I");
     const generic = findRanked(ranked, "Software Engineer Early Career");
 
     expect(backend).toBeDefined();
     expect(generic).toBeDefined();
     expect(backend!.score).toBeGreaterThan(generic!.score);
     expect(generic!.score).toBeLessThan(MIN_RELEVANCE_SCORE);
+    if (platform) {
+      expect(platform.score).toBeLessThan(backend!.score);
+    }
   });
 
   it("does not widen results when adding software engineer to backend specialization query", () => {

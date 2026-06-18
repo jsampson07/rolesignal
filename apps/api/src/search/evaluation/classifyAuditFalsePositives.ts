@@ -1,4 +1,5 @@
 import { GENERIC_SWE_FLOOD_TITLES } from "../__fixtures__/queryBreadthBenchmark.js";
+import { generalistFullstackAlignmentSignalLabel } from "../softwareSpecializationAlignment.js";
 import type {
   AuditFalsePositive,
   AuditParsedIntentSummary,
@@ -62,8 +63,16 @@ function penaltyCategory(penalty: string): FalsePositiveCategory | null {
   return null;
 }
 
+function hasIntentionalGeneralistFullstackAlignment(item: AuditResultItem): boolean {
+  return item.matchedSignals.includes(generalistFullstackAlignmentSignalLabel());
+}
+
 function isGenericSweFlood(item: AuditResultItem, intent: AuditParsedIntentSummary): boolean {
   if (!intent.requiresSpecializationAlignment) {
+    return false;
+  }
+
+  if (hasIntentionalGeneralistFullstackAlignment(item)) {
     return false;
   }
 

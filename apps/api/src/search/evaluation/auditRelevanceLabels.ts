@@ -19,6 +19,7 @@ export const LABELED_BENCHMARK_QUERY_IDS = [
   "new-grad-swe",
   "entry-level-backend",
   "entry-level-backend-engineer",
+  "entry-level-fullstack",
   "entry-level-frontend",
   "fullstack",
   "full-stack-engineer",
@@ -277,6 +278,101 @@ export const AUDIT_RELEVANCE_LABELS: readonly QueryRelevanceLabelSet[] = [
         title: "Backend Engineer I",
         relevance: 2,
         reason: "explicit backend software-engineering entry title",
+      },
+    ],
+  },
+  {
+    queryId: "entry-level-fullstack",
+    labels: [
+      {
+        title: "Full Stack Software Engineer, Early Career",
+        relevance: 2,
+        reason:
+          "explicit entry full-stack software-engineering title; primary match for entry full-stack intent",
+      },
+      {
+        title: "Full Stack Engineer - New Grad",
+        relevance: 2,
+        reason:
+          "explicit entry full-stack software-engineering title; primary match for entry full-stack intent",
+      },
+      {
+        title: "New Grad Software Engineer",
+        relevance: 1,
+        reason:
+          "generalist entry software-engineering title; acceptable full-stack/product-engineering match",
+      },
+      {
+        title: "Software Engineer I",
+        relevance: 1,
+        reason:
+          "generalist entry software-engineering level title; acceptable full-stack/product-engineering match",
+      },
+      {
+        title: "Entry Level Software Engineer",
+        relevance: 1,
+        reason:
+          "generalist entry software-engineering title; acceptable full-stack/product-engineering match",
+      },
+      {
+        title: "Software Engineer, New Grad",
+        relevance: 1,
+        reason:
+          "generalist new-grad software-engineering title; acceptable full-stack/product-engineering match",
+      },
+      {
+        title: "Software Engineering, New Grad",
+        relevance: 1,
+        reason:
+          "generalist new-grad software engineering title; acceptable full-stack/product-engineering match when broad evidence exists",
+      },
+      {
+        title: "Early Career Software Engineer",
+        relevance: 1,
+        reason:
+          "generalist early-career software-engineering title; acceptable full-stack/product-engineering match",
+      },
+      {
+        title: "Graduate Software Engineer",
+        relevance: 1,
+        reason:
+          "generalist graduate software-engineering title; acceptable full-stack/product-engineering match",
+      },
+      {
+        title: "Frontend Engineer - New Grad",
+        relevance: 0,
+        reason:
+          "frontend-only specialization; poor primary match for full-stack intent when full-stack or generalist SWE options exist",
+      },
+      {
+        title: "Junior Frontend Engineer",
+        relevance: 0,
+        reason:
+          "frontend-only specialization; poor primary match for full-stack intent when full-stack or generalist SWE options exist",
+      },
+      {
+        title: "Frontend Engineer I",
+        relevance: 0,
+        reason:
+          "frontend-only entry title; poor primary match for full-stack intent when full-stack or generalist SWE options exist",
+      },
+      {
+        title: "Platform Engineer I",
+        relevance: 0,
+        reason:
+          "platform/infrastructure title; poor primary match for entry full-stack intent",
+      },
+      {
+        title: "Junior Backend Engineer",
+        relevance: 0,
+        reason:
+          "backend-only specialization; poor primary match for full-stack intent when full-stack or generalist SWE options exist",
+      },
+      {
+        title: "Backend Engineer I",
+        relevance: 0,
+        reason:
+          "backend-only entry title; poor primary match for full-stack intent when full-stack or generalist SWE options exist",
       },
     ],
   },

@@ -1121,6 +1121,66 @@ export const GOLDEN_SEARCH_CASES: readonly GoldenSearchCase[] = [
     },
   },
   {
+    id: "entry-level-fullstack",
+    query: "entry level fullstack",
+    summary:
+      "Entry-level full-stack intent should prefer explicit full-stack entry titles and generalist SWE with broad evidence over single-sided backend/frontend roles.",
+    jobs: [
+      {
+        title: "Full Stack Software Engineer, Early Career",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+      },
+      {
+        title: "Full Stack Engineer - New Grad",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+      },
+      {
+        title: "Software Engineer, New Grad",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+        skills: ["Python", "React", "TypeScript"],
+      },
+      {
+        title: "Frontend Engineer - New Grad",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+      },
+      {
+        title: "Junior Backend Engineer",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+      },
+      {
+        title: "Platform Engineer I",
+        roleFamily: "software_engineering",
+        seniority: "entry",
+      },
+    ],
+    expectations: {
+      mustInclude: [
+        "Full Stack Software Engineer, Early Career",
+        "Full Stack Engineer - New Grad",
+        "Software Engineer, New Grad",
+      ],
+      mustExclude: ["Platform Engineer I"],
+      orderBefore: [
+        ["Full Stack Engineer - New Grad", "Frontend Engineer - New Grad"],
+        ["Software Engineer, New Grad", "Junior Backend Engineer"],
+        ["Full Stack Software Engineer, Early Career", "Junior Backend Engineer"],
+      ],
+      byTitle: {
+        "Software Engineer, New Grad": {
+          anySignals: ["generalist full-stack specialization alignment"],
+        },
+        "Frontend Engineer - New Grad": {
+          allPenalties: ["single-sided specialization below full-stack intent"],
+        },
+      },
+    },
+  },
+  {
     id: "data-scientist-new-grad",
     query: "data scientist new grad",
     summary:
