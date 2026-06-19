@@ -278,4 +278,16 @@ describe("parseQueryIntent", () => {
       true,
     );
   });
+
+  it("uses compact specialized software engineer phrases for title closeness", () => {
+    expect(intentFor("fullstack software engineer").titlePhraseQuery).toBe(
+      "fullstack software engineer",
+    );
+    expect(intentFor("frontend software engineer").titlePhraseQuery).toBe(
+      "frontend software engineer",
+    );
+    expect(intentFor("backend software engineer").titlePhraseQuery).toBe(
+      "backend software engineer",
+    );
+  });
 });

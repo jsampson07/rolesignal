@@ -1420,4 +1420,229 @@ export const GOLDEN_SEARCH_CASES: readonly GoldenSearchCase[] = [
       },
     },
   },
+  {
+    id: "fullstack-software-engineer",
+    query: "fullstack software engineer",
+    summary:
+      "Compact full-stack SWE intent should rank explicit full-stack titles above generic SWE with generalist evidence.",
+    jobs: [
+      {
+        title: "Full Stack Software Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+      },
+      {
+        title: "Staff Fullstack Software Engineer",
+        roleFamily: "software_engineering",
+        seniority: "staff",
+        skills: ["Python", "React", "TypeScript"],
+      },
+      {
+        title: "Software Engineer, Full-Stack (Remote)",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+      },
+      {
+        title: "Software Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+        skills: ["Python", "React", "TypeScript"],
+        description: "Build product features end-to-end across web applications.",
+      },
+      {
+        title: "Backend Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+      },
+    ],
+    expectations: {
+      mustInclude: [
+        "Full Stack Software Engineer",
+        "Staff Fullstack Software Engineer",
+        "Software Engineer, Full-Stack (Remote)",
+      ],
+      mustExclude: [],
+      orderBefore: [
+        ["Full Stack Software Engineer", "Software Engineer"],
+        ["Staff Fullstack Software Engineer", "Software Engineer"],
+        ["Software Engineer, Full-Stack (Remote)", "Software Engineer"],
+        ["Full Stack Software Engineer", "Backend Engineer"],
+      ],
+      topResult: "Full Stack Software Engineer",
+      byTitle: {
+        "Full Stack Software Engineer": {
+          anySignals: ["full-stack specialization alignment"],
+        },
+        "Staff Fullstack Software Engineer": {
+          anySignals: ["full-stack specialization alignment"],
+        },
+        "Software Engineer": {
+          anySignals: ["generalist full-stack specialization alignment"],
+        },
+      },
+    },
+  },
+  {
+    id: "full-stack-software-engineer-spaced",
+    query: "full stack software engineer",
+    summary:
+      "Spaced full-stack SWE intent should align with compact fullstack software engineer ordering.",
+    jobs: [
+      {
+        title: "Full Stack Software Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+      },
+      {
+        title: "Staff Fullstack Software Engineer",
+        roleFamily: "software_engineering",
+        seniority: "staff",
+        skills: ["Python", "React"],
+      },
+      {
+        title: "Software Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+        skills: ["Python", "React", "TypeScript"],
+        description: "Ship features across the stack for web applications.",
+      },
+    ],
+    expectations: {
+      mustInclude: ["Full Stack Software Engineer", "Staff Fullstack Software Engineer"],
+      mustExclude: [],
+      orderBefore: [
+        ["Full Stack Software Engineer", "Software Engineer"],
+        ["Staff Fullstack Software Engineer", "Software Engineer"],
+      ],
+      topResult: "Full Stack Software Engineer",
+    },
+  },
+  {
+    id: "frontend-software-engineer",
+    query: "frontend software engineer",
+    summary:
+      "Frontend SWE intent should rank explicit frontend titles above DevOps/flight-software roles with weak skill evidence.",
+    jobs: [
+      {
+        title: "Frontend Software Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+      },
+      {
+        title: "Frontend Engineer, Payments & Risk",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+        skills: ["React", "TypeScript"],
+      },
+      {
+        title: "DevOps Engineer – Flight Software",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+        skills: ["AWS", "CI/CD", "Docker", "GitLab", "Linux", "Python", "Terraform"],
+        description: "Build flight software systems and embedded avionics firmware.",
+      },
+      {
+        title: "Software Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+        skills: ["Python", "PostgreSQL"],
+      },
+    ],
+    expectations: {
+      mustInclude: ["Frontend Software Engineer", "Frontend Engineer, Payments & Risk"],
+      mustExclude: ["Software Engineer"],
+      orderBefore: [
+        ["Frontend Software Engineer", "DevOps Engineer – Flight Software"],
+        ["Frontend Engineer, Payments & Risk", "DevOps Engineer – Flight Software"],
+        ["Frontend Software Engineer", "Frontend Engineer, Payments & Risk"],
+      ],
+      topResult: "Frontend Software Engineer",
+      byTitle: {
+        "Frontend Engineer, Payments & Risk": {
+          anySignals: ["frontend specialization alignment"],
+        },
+        "DevOps Engineer – Flight Software": {
+          allPenalties: ["missing frontend specialization alignment"],
+        },
+      },
+    },
+  },
+  {
+    id: "backend-software-engineer",
+    query: "backend software engineer",
+    summary:
+      "Backend SWE intent should keep explicit backend titles above generic SWE without backend evidence.",
+    jobs: [
+      {
+        title: "Backend Software Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+      },
+      {
+        title: "Software Engineer - Backend",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+      },
+      {
+        title: "Software Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+        skills: ["React", "TypeScript"],
+      },
+      {
+        title: "Frontend Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+      },
+    ],
+    expectations: {
+      mustInclude: ["Backend Software Engineer", "Software Engineer - Backend"],
+      mustExclude: ["Software Engineer", "Frontend Engineer"],
+      orderBefore: [
+        ["Backend Software Engineer", "Software Engineer - Backend"],
+        ["Backend Software Engineer", "Software Engineer"],
+        ["Software Engineer - Backend", "Software Engineer"],
+      ],
+      topResult: "Backend Software Engineer",
+    },
+  },
+  {
+    id: "software-engineer-broad",
+    query: "software engineer",
+    summary:
+      "Broad software engineer intent should still rank generic SWE titles highly without over-demoting them.",
+    jobs: [
+      {
+        title: "Software Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+      },
+      {
+        title: "Backend Software Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+      },
+      {
+        title: "Frontend Software Engineer",
+        roleFamily: "software_engineering",
+        seniority: "mid",
+      },
+      {
+        title: "Sales Engineer",
+        roleFamily: "sales",
+        seniority: "mid",
+      },
+    ],
+    expectations: {
+      mustInclude: ["Software Engineer", "Backend Software Engineer", "Frontend Software Engineer"],
+      mustExclude: ["Sales Engineer"],
+      orderBefore: [["Software Engineer", "Sales Engineer"]],
+      topResult: "Software Engineer",
+      byTitle: {
+        "Software Engineer": {
+          anySignals: ["exact title match"],
+        },
+      },
+    },
+  },
 ];
