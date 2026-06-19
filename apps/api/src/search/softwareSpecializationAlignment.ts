@@ -55,6 +55,8 @@ const FULLSTACK_TITLE_PHRASES = [
   "fullstack developer",
   "full-stack developer",
   "full stack software engineer",
+  "fullstack software engineer",
+  "full-stack software engineer",
 ] as const;
 
 const BACKEND_SKILL_TERMS = [
@@ -197,6 +199,31 @@ function normalizeSkill(skill: string): string {
   return normalizeText(skill);
 }
 
+const SHORT_SKILL_TERMS_REQUIRING_WORD_BOUNDARY = new Set([
+  "ui",
+  "ux",
+  "go",
+  "api",
+  "apis",
+]);
+
+export function skillContainsTerm(normalizedSkill: string, term: string): boolean {
+  if (SHORT_SKILL_TERMS_REQUIRING_WORD_BOUNDARY.has(term)) {
+    const pattern = new RegExp(`(?:^|\\s)${term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:\\s|$)`);
+    return pattern.test(normalizedSkill);
+  }
+
+  if (term.length <= 2) {
+    return normalizedSkill === term;
+  }
+
+  if (normalizedSkill === term) {
+    return true;
+  }
+
+  return textContainsPhrase(normalizedSkill, term);
+}
+
 function collectSkillEvidence(
   skills: readonly string[],
   terms: readonly string[],
@@ -206,7 +233,7 @@ function collectSkillEvidence(
   for (const skill of skills) {
     const normalizedSkill = normalizeSkill(skill);
     for (const term of terms) {
-      if (normalizedSkill.includes(term)) {
+      if (skillContainsTerm(normalizedSkill, term)) {
         matches.push(skill);
         break;
       }
@@ -319,7 +346,18 @@ export function hasFrontendTitleEvidence(title: string): boolean {
 
 export function hasFullstackTitleEvidence(title: string): boolean {
   const normalizedTitle = normalizeText(title);
-  return textContainsAnyPhrase(normalizedTitle, FULLSTACK_TITLE_PHRASES);
+  if (textContainsAnyPhrase(normalizedTitle, FULLSTACK_TITLE_PHRASES)) {
+    return true;
+  }
+
+  const hasFullstackMarker =
+    textContainsPhrase(normalizedTitle, "fullstack") ||
+    textContainsPhrase(normalizedTitle, "full stack");
+  const hasSoftwareEngineerTitle =
+    textContainsPhrase(normalizedTitle, "software engineer") ||
+    textContainsPhrase(normalizedTitle, "software engineering");
+
+  return hasFullstackMarker && hasSoftwareEngineerTitle;
 }
 
 function hasBackendSkillEvidence(skills: readonly string[]): boolean {
@@ -697,17 +735,11 @@ export function classifySpecializationAlignment(
   }
 
   const evaluated = evaluateSpecializationEvidence(specialization, job);
-
-  if (
+  const generalistFullstackEligible =
     specialization === "fullstack" &&
-    hasGeneralistFullstackEvidence(job, evidence, { allowSkillEvidence: allowGeneralistSkillEvidence })
-  ) {
-    return {
-      tier: "generalist_fullstack",
-      conflictLabel: null,
-      evidenceSources: ["generalist software engineering evidence"],
-    };
-  }
+    hasGeneralistFullstackEvidence(job, evidence, {
+      allowSkillEvidence: allowGeneralistSkillEvidence,
+    });
 
   if (
     shouldTreatGenericSweSkillOrDescriptionEvidenceAsFallback(
@@ -716,7 +748,8 @@ export function classifySpecializationAlignment(
       strictness,
       evaluated.evidenceSources,
       evaluated.hasExplicit || evaluated.hasAdjacent,
-    )
+    ) &&
+    !generalistFullstackEligible
   ) {
     return {
       tier: "generic_swe",
@@ -741,6 +774,16 @@ export function classifySpecializationAlignment(
       tier: "explicit",
       conflictLabel: null,
       evidenceSources: evaluated.evidenceSources,
+    };
+  }
+
+  if (
+    generalistFullstackEligible
+  ) {
+    return {
+      tier: "generalist_fullstack",
+      conflictLabel: null,
+      evidenceSources: ["generalist software engineering evidence"],
     };
   }
 

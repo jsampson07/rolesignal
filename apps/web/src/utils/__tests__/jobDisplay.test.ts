@@ -158,6 +158,21 @@ describe("buildMatchSummary", () => {
     ).toBe("Strong title match for your query.");
   });
 
+  it("uses specialization-aware summary for exact base role phrase without specialization", () => {
+    expect(
+      buildMatchSummary(
+        [
+          "software engineering role family",
+          "query overlap: software, engineer",
+          "exact base role phrase match without query specialization",
+        ],
+        [],
+      ),
+    ).toBe(
+      "Matches the software engineer role, but not the specialization in your query.",
+    );
+  });
+
   it("uses close-title summary for near-exact title prefix matches", () => {
     expect(
       buildMatchSummary(

@@ -5,6 +5,7 @@ import {
   generalistFullstackAlignmentSignalLabel,
   hasBackendTitleEvidence,
   hasFrontendTitleEvidence,
+  hasFullstackTitleEvidence,
   isSingleSidedFullstackAdjacentEvidence,
   isSoftwareSpecializationIntent,
   missingSpecializationPenaltyLabel,
@@ -225,5 +226,21 @@ describe("title evidence helpers", () => {
     expect(hasBackendTitleEvidence("Backend Engineer I")).toBe(true);
     expect(hasFrontendTitleEvidence("Junior Frontend Engineer")).toBe(true);
     expect(hasBackendTitleEvidence("Flight Software Engineer Intern")).toBe(false);
+    expect(hasFullstackTitleEvidence("Staff Fullstack Software Engineer")).toBe(true);
+    expect(hasFullstackTitleEvidence("Software Engineer, Full-Stack (Remote)")).toBe(true);
+  });
+
+  it("does not treat Linux as frontend skill evidence", () => {
+    expect(
+      classifySpecializationAlignment(
+        "frontend",
+        mockJob({
+          title: "DevOps Engineer – Flight Software",
+          roleFamily: "software_engineering",
+          skills: ["Linux", "Python", "Terraform"],
+        }),
+        "strict",
+      ).tier,
+    ).not.toBe("explicit");
   });
 });

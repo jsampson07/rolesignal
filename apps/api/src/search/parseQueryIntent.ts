@@ -100,6 +100,9 @@ const COMPOUND_ROLE_PHRASES = [
   "site reliability engineer",
   "engineering manager",
   "full stack software engineer",
+  "fullstack software engineer",
+  "frontend software engineer",
+  "backend software engineer",
   "new grad",
   "new graduate",
   "early career",
@@ -126,11 +129,11 @@ const SPECIALIZATION_PHRASES: readonly {
   specialization: SpecializationIntent;
   phrases: readonly string[];
 }[] = [
-  { specialization: "fullstack", phrases: ["full stack software engineer", "full stack engineer", "fullstack engineer", "full-stack engineer", "full stack", "fullstack", "full-stack"] },
+  { specialization: "fullstack", phrases: ["full stack software engineer", "fullstack software engineer", "full stack engineer", "fullstack engineer", "full-stack engineer", "full stack", "fullstack", "full-stack"] },
   { specialization: "platform", phrases: ["site reliability engineer", "platform engineer"] },
   { specialization: "data", phrases: ["data engineer", "data analyst"] },
-  { specialization: "backend", phrases: ["backend engineer", "backend"] },
-  { specialization: "frontend", phrases: ["frontend engineer", "frontend"] },
+  { specialization: "backend", phrases: ["backend software engineer", "backend engineer", "backend"] },
+  { specialization: "frontend", phrases: ["frontend software engineer", "frontend engineer", "frontend"] },
   { specialization: "security", phrases: ["security"] },
   { specialization: "ai", phrases: ["ai"] },
 ];

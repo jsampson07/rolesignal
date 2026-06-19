@@ -13,6 +13,9 @@ import {
   generalistFullstackAlignmentSignalLabel,
   genericSpecializationBelowThresholdPenaltyLabel,
   genericSpecializationPenaltyLabel,
+  hasBackendTitleEvidence,
+  hasFrontendTitleEvidence,
+  hasFullstackTitleEvidence,
   isSingleSidedFullstackAdjacentEvidence,
   isSoftwareSpecializationIntent,
   missingSpecializationPenaltyLabel,
@@ -171,6 +174,9 @@ const NEAR_EXACT_TITLE_PREFIX_POINTS = 35;
 const EXACT_FULL_TITLE_MATCH_POINTS = 50;
 const NEAR_EXACT_FULL_TITLE_PREFIX_POINTS = 42;
 const BASE_ROLE_TITLE_MATCH_POINTS = 28;
+const EXACT_BASE_ROLE_PHRASE_WITHOUT_SPEC_POINTS = 20;
+export const EXACT_BASE_ROLE_PHRASE_WITHOUT_SPEC_SIGNAL =
+  "exact base role phrase match without query specialization";
 const ORDERED_TITLE_TOKEN_COVERAGE_MAX_POINTS = 20;
 const FULL_QUERY_ORDERED_COVERAGE_MAX_POINTS = 18;
 const CONTIGUOUS_TITLE_PHRASE_MATCH_POINTS = 8;
@@ -354,6 +360,66 @@ function normalizeForTitleCloseness(text: string, intent: QueryIntentV2): string
   return text;
 }
 
+function titleContainsRequestedSpecialization(
+  normalizedTitle: string,
+  intent: QueryIntentV2,
+): boolean {
+  const specialization = intent.specializationIntent;
+  if (!isSoftwareSpecializationIntent(specialization)) {
+    return true;
+  }
+
+  const closenessTitle = normalizeForTitleCloseness(normalizedTitle, intent);
+
+  if (specialization === "fullstack") {
+    return hasFullstackTitleEvidence(closenessTitle);
+  }
+
+  if (specialization === "frontend") {
+    return hasFrontendTitleEvidence(closenessTitle);
+  }
+
+  return hasBackendTitleEvidence(closenessTitle);
+}
+
+function isExactRolePhraseWithoutSpecializationMatch(
+  closenessTitle: string,
+  closenessQuery: string,
+  intent: QueryIntentV2,
+  normalizedTitle: string,
+): boolean {
+  return (
+    intent.hasTitleSpecialization &&
+    closenessTitle === closenessQuery &&
+    closenessQuery === normalizeForTitleCloseness(intent.titlePhraseQuery, intent) &&
+    !titleContainsRequestedSpecialization(normalizedTitle, intent)
+  );
+}
+
+function deriveSpecializationEngineerTitleQuery(
+  fullTitleQuery: string,
+  intent: QueryIntentV2,
+): string | null {
+  if (
+    !isSoftwareSpecializationIntent(intent.specializationIntent) ||
+    intent.specializationIntent !== "frontend" ||
+    !fullTitleQuery.endsWith(" software engineer")
+  ) {
+    return null;
+  }
+
+  const alternate = normalizeForTitleCloseness(
+    `${fullTitleQuery.slice(0, -" software engineer".length)} engineer`,
+    intent,
+  );
+
+  if (!alternate || alternate === normalizeForTitleCloseness(fullTitleQuery, intent)) {
+    return null;
+  }
+
+  return alternate;
+}
+
 function scoreTitleCloseness(
   normalizedQuery: string,
   normalizedTitle: string,
@@ -370,6 +436,22 @@ function scoreTitleCloseness(
   const closenessTitle = normalizeForTitleCloseness(normalizedTitle, intent);
 
   if (closenessTitle === closenessQuery) {
+    if (
+      isExactRolePhraseWithoutSpecializationMatch(
+        closenessTitle,
+        closenessQuery,
+        intent,
+        normalizedTitle,
+      )
+    ) {
+      return addSignal(
+        matchedSignals,
+        score,
+        EXACT_BASE_ROLE_PHRASE_WITHOUT_SPEC_POINTS,
+        EXACT_BASE_ROLE_PHRASE_WITHOUT_SPEC_SIGNAL,
+      );
+    }
+
     return addSignal(matchedSignals, score, EXACT_TITLE_MATCH_POINTS, "exact title match");
   }
 
@@ -382,6 +464,19 @@ function scoreTitleCloseness(
     (hasWordBoundedPrefix(closenessTitle, closenessQuery) ||
       hasWordBoundedPrefix(closenessQuery, closenessTitle))
   ) {
+    if (
+      intent.hasTitleSpecialization &&
+      closenessQuery === normalizeForTitleCloseness(intent.titlePhraseQuery, intent) &&
+      !titleContainsRequestedSpecialization(normalizedTitle, intent)
+    ) {
+      return addSignal(
+        matchedSignals,
+        score,
+        BASE_ROLE_TITLE_MATCH_POINTS,
+        "base role title match",
+      );
+    }
+
     return addSignal(
       matchedSignals,
       score,
@@ -416,7 +511,7 @@ function scoreTitleCloseness(
   );
 }
 
-function scoreFullQueryTitleCloseness(
+function scoreSingleFullQueryTitleCloseness(
   fullTitleQuery: string,
   normalizedTitle: string,
   intent: QueryIntentV2,
@@ -492,6 +587,44 @@ function scoreFullQueryTitleCloseness(
     points,
     `full query title token coverage (${Math.round(coverage * 100)}%)`,
   );
+}
+
+function scoreFullQueryTitleCloseness(
+  fullTitleQuery: string,
+  normalizedTitle: string,
+  intent: QueryIntentV2,
+  job: JobForScoring,
+  matchedSignals: string[],
+  score: number,
+): number {
+  const candidateQueries = [fullTitleQuery];
+  const alternateQuery = deriveSpecializationEngineerTitleQuery(fullTitleQuery, intent);
+  if (alternateQuery) {
+    candidateQueries.push(alternateQuery);
+  }
+
+  let bestScore = score;
+  let bestSignals: string[] = [];
+
+  for (const candidateQuery of candidateQueries) {
+    const trialSignals: string[] = [];
+    const trialScore = scoreSingleFullQueryTitleCloseness(
+      candidateQuery,
+      normalizedTitle,
+      intent,
+      job,
+      trialSignals,
+      score,
+    );
+
+    if (trialScore > bestScore) {
+      bestScore = trialScore;
+      bestSignals = trialSignals;
+    }
+  }
+
+  matchedSignals.push(...bestSignals);
+  return bestScore;
 }
 
 function getOrderedPhraseTokenPositions(
@@ -910,6 +1043,18 @@ function applyTitleClosenessToResult(
   let score = result.score;
 
   if (hasSpecialization) {
+    score = scoreFullQueryTitleCloseness(
+      fullTitleQuery,
+      normalizedTitle,
+      intent,
+      job,
+      result.matchedSignals,
+      score,
+    );
+  } else if (
+    isSoftwareSpecializationIntent(intent.specializationIntent) &&
+    intent.fullTitleQuery.endsWith(" software engineer")
+  ) {
     score = scoreFullQueryTitleCloseness(
       fullTitleQuery,
       normalizedTitle,

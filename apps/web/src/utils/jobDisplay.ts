@@ -397,6 +397,10 @@ export function buildMatchSummary(matchedSignals: string[], penalties: string[])
     return appendCaveats("Strong full-title match for your query", penalties);
   }
 
+  if (matchedSignals.includes("exact base role phrase match without query specialization")) {
+    return appendCaveats("Matches the software engineer role, but not the specialization in your query", penalties);
+  }
+
   if (matchedSignals.includes("exact title match")) {
     return appendCaveats("Strong title match for your query", penalties);
   }
