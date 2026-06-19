@@ -39,6 +39,19 @@ vi.mock("../../services/company-source-management.service.js", () => ({
   },
 }));
 
+vi.mock("../../services/source-health-overview.service.js", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../services/source-health-overview.service.js")
+  >("../../services/source-health-overview.service.js");
+
+  return {
+    ...actual,
+    sourceHealthOverviewService: {
+      getSourceHealthOverview: vi.fn(),
+    },
+  };
+});
+
 import { createApp } from "../../app.js";
 import {
   adminRequest,
@@ -57,6 +70,10 @@ import {
 import type { EnqueueIngestionResult } from "../../services/ingestion-enqueue.service.js";
 import { ingestionBatchEnqueueService } from "../../services/ingestion-batch-enqueue.service.js";
 import { companySourceManagementService } from "../../services/company-source-management.service.js";
+import {
+  sourceHealthOverviewService,
+} from "../../services/source-health-overview.service.js";
+import { createEmptySourceHealthRollup } from "../../ingestion/metrics/aggregateIngestionMetrics.js";
 import { ingestionService } from "../../services/ingestion.service.js";
 import type {
   IngestCompanySourceResult,
@@ -553,6 +570,84 @@ describe("POST /ingestion/sources/:companySourceId/enqueue", () => {
     expect(response.status).toBe(500);
     expect(response.body).toEqual({ error: "Internal server error" });
     errorSpy.mockRestore();
+  });
+});
+
+describe("GET /ingestion/source-health", () => {
+  beforeEach(() => {
+    vi.mocked(sourceHealthOverviewService.getSourceHealthOverview).mockReset();
+  });
+
+  it("returns 200 with the source health overview", async () => {
+    const payload = {
+      generatedAt: now.toISOString(),
+      options: {
+        recentWindowHours: 168,
+        staleThresholdMs: 7_200_000,
+        recentWindowSince: "2026-06-11T12:00:00.000Z",
+      },
+      summary: {
+        totalSources: 1,
+        enabledSources: 1,
+        disabledSources: 0,
+        healthByStatus: {
+          ...createEmptySourceHealthRollup(),
+          healthy: 1,
+        },
+        needsAttentionCount: 0,
+        recentIngestionSuccessRate: 1,
+        recentConnectorErrors: 0,
+        totalOpenJobs: 10,
+      },
+      providers: [],
+      sources: [],
+    };
+    vi.mocked(sourceHealthOverviewService.getSourceHealthOverview).mockResolvedValue(payload);
+
+    const response = await adminRequest(app).get("/ingestion/source-health");
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual(payload);
+    expect(sourceHealthOverviewService.getSourceHealthOverview).toHaveBeenCalledWith({
+      recentWindowHours: 168,
+    });
+  });
+
+  it("passes a custom recentHours query parameter", async () => {
+    vi.mocked(sourceHealthOverviewService.getSourceHealthOverview).mockResolvedValue({
+      generatedAt: now.toISOString(),
+      options: {
+        recentWindowHours: 24,
+        staleThresholdMs: 7_200_000,
+        recentWindowSince: now.toISOString(),
+      },
+      summary: {
+        totalSources: 0,
+        enabledSources: 0,
+        disabledSources: 0,
+        healthByStatus: createEmptySourceHealthRollup(),
+        needsAttentionCount: 0,
+        recentIngestionSuccessRate: null,
+        recentConnectorErrors: 0,
+        totalOpenJobs: 0,
+      },
+      providers: [],
+      sources: [],
+    });
+
+    const response = await adminRequest(app).get("/ingestion/source-health?recentHours=24");
+
+    expect(response.status).toBe(200);
+    expect(sourceHealthOverviewService.getSourceHealthOverview).toHaveBeenCalledWith({
+      recentWindowHours: 24,
+    });
+  });
+
+  it("returns 400 for invalid recentHours", async () => {
+    const response = await adminRequest(app).get("/ingestion/source-health?recentHours=abc");
+
+    expect(response.status).toBe(400);
+    expect(response.body.error).toContain("recentHours");
   });
 });
 
