@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  computeCandidateFilterTierUsage,
   computeJobsScoredForQuery,
   computeJobsScoredSummary,
   computeLatencyMsStats,
   computePercentile,
   computeQueryLatencyMsStats,
-  JOBS_SCORED_DERIVATION_NOTE,
+  JOBS_SCORED_INSTRUMENTATION_NOTE,
   toQueryMatchGrouping,
 } from "../aggregateSearchPerformance.js";
 
@@ -86,7 +87,7 @@ describe("computeJobsScoredSummary", () => {
       minPerQuery: 0,
       maxPerQuery: 0,
       avgPerQuery: 0,
-      derivationNote: JOBS_SCORED_DERIVATION_NOTE,
+      derivationNote: JOBS_SCORED_INSTRUMENTATION_NOTE,
     });
   });
 
@@ -101,7 +102,39 @@ describe("computeJobsScoredSummary", () => {
       minPerQuery: 100,
       maxPerQuery: 200,
       avgPerQuery: 150,
-      derivationNote: JOBS_SCORED_DERIVATION_NOTE,
+      derivationNote: JOBS_SCORED_INSTRUMENTATION_NOTE,
+    });
+  });
+});
+
+describe("computeCandidateFilterTierUsage", () => {
+  it("counts tier usage across query diagnostics", () => {
+    expect(
+      computeCandidateFilterTierUsage([
+        {
+          openCorpusCount: 100,
+          candidateCount: 40,
+          jobsScored: 40,
+          candidateFilterTier: "A",
+          performanceRecallFallbackUsed: false,
+          productFallbackScoringPass: false,
+          scoringPassCount: 1,
+        },
+        {
+          openCorpusCount: 100,
+          candidateCount: 100,
+          jobsScored: 100,
+          candidateFilterTier: "full_corpus",
+          performanceRecallFallbackUsed: true,
+          productFallbackScoringPass: false,
+          scoringPassCount: 1,
+        },
+      ]),
+    ).toEqual({
+      A: 1,
+      B: 0,
+      C: 0,
+      full_corpus: 1,
     });
   });
 });

@@ -7,6 +7,9 @@ import { paginateSearchResponse, searchService } from "../search.service.js";
 vi.mock("../../repositories/job.repository.js", () => ({
   jobRepository: {
     findOpenWithCompany: vi.fn(),
+    countOpenJobs: vi.fn(),
+    countOpenSearchCandidates: vi.fn(),
+    findOpenSearchCandidates: vi.fn(),
   },
 }));
 
@@ -98,26 +101,47 @@ function expectPaginatedMeta(
 describe("searchService", () => {
   beforeEach(() => {
     vi.mocked(jobRepository.findOpenWithCompany).mockReset();
+    vi.mocked(jobRepository.countOpenJobs).mockReset();
+    vi.mocked(jobRepository.countOpenSearchCandidates).mockReset();
+    vi.mocked(jobRepository.findOpenSearchCandidates).mockReset();
+
+    vi.mocked(jobRepository.countOpenJobs).mockResolvedValue(100);
+    vi.mocked(jobRepository.countOpenSearchCandidates).mockResolvedValue(10);
   });
 
   it("passes parsed company slugs to the repository", async () => {
     vi.mocked(jobRepository.findOpenWithCompany).mockResolvedValue([]);
+    vi.mocked(jobRepository.countOpenJobs).mockResolvedValue(0);
+    vi.mocked(jobRepository.countOpenSearchCandidates).mockResolvedValue(0);
 
     await searchService.search("entry level software engineer", {
       companySlugs: ["lumina-software", "harbor-analytics"],
     });
 
-    expect(jobRepository.findOpenWithCompany).toHaveBeenCalledWith({
+    expect(jobRepository.countOpenJobs).toHaveBeenCalledWith({
       companySlugs: ["lumina-software", "harbor-analytics"],
     });
   });
 
+  it("uses the full open corpus for pagination mode all", async () => {
+    vi.mocked(jobRepository.findOpenWithCompany).mockResolvedValue([]);
+
+    await searchService.search("entry level software engineer", {
+      pagination: { mode: "all" },
+    });
+
+    expect(jobRepository.findOpenWithCompany).toHaveBeenCalledWith(undefined);
+    expect(jobRepository.countOpenJobs).not.toHaveBeenCalled();
+  });
+
   it("does not pass company slugs to the repository when filtering all companies", async () => {
     vi.mocked(jobRepository.findOpenWithCompany).mockResolvedValue([]);
+    vi.mocked(jobRepository.countOpenJobs).mockResolvedValue(0);
+    vi.mocked(jobRepository.countOpenSearchCandidates).mockResolvedValue(0);
 
     await searchService.search("entry level software engineer");
 
-    expect(jobRepository.findOpenWithCompany).toHaveBeenCalledWith(undefined);
+    expect(jobRepository.countOpenJobs).toHaveBeenCalledWith(undefined);
   });
 
   it("scores and ranks returned jobs normally for a company-filtered search", async () => {
