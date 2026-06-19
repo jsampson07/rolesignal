@@ -6,6 +6,7 @@ import type {
   IngestionRunsResponse,
   ListIngestionSourcesResponse,
 } from "../types/ingestion.js";
+import type { SourceHealthOverviewResponse } from "../types/source-health-overview.js";
 
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL ?? "";
 const credentials: RequestCredentials = "include";
@@ -156,4 +157,28 @@ export async function batchEnqueueIngestion(
   }
 
   return (await response.json()) as BatchEnqueueIngestionResponse;
+}
+
+export async function fetchSourceHealthOverview(
+  recentHours = 168,
+): Promise<SourceHealthOverviewResponse> {
+  const params = new URLSearchParams({ recentHours: String(recentHours) });
+  const url = `${apiBaseUrl}/ingestion/source-health?${params.toString()}`;
+  let response: Response;
+
+  try {
+    response = await fetch(url, { credentials });
+  } catch {
+    throw new IngestionRequestError("Could not reach the API. Is the backend running?");
+  }
+
+  if (!response.ok) {
+    const message = await readErrorMessage(
+      response,
+      `Failed to load source health overview (${response.status}).`,
+    );
+    throw new IngestionRequestError(message);
+  }
+
+  return (await response.json()) as SourceHealthOverviewResponse;
 }

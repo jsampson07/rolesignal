@@ -24,6 +24,11 @@ export type ConnectorErrorCountByRunRow = {
   count: number;
 };
 
+export type ConnectorErrorCountBySourceRow = {
+  companySourceId: string;
+  count: number;
+};
+
 export type ConnectorErrorCodeCountRow = {
   code: string;
   count: number;
@@ -44,6 +49,7 @@ export type CompanySourceMetricsRow = {
   companyId: string;
   provider: string;
   externalId: string;
+  displayName: string | null;
   enabled: boolean;
   lastSuccessfulRunAt: Date | null;
   company: {
@@ -159,6 +165,7 @@ export const ingestionMetricsRepository = {
         companyId: true,
         provider: true,
         externalId: true,
+        displayName: true,
         enabled: true,
         lastSuccessfulRunAt: true,
         company: {
@@ -358,6 +365,68 @@ export const ingestionMetricsRepository = {
         companySourceId: row.companySourceId,
         count: row._count._all,
       }));
+  },
+
+  async groupOpenJobsBySourceId(): Promise<JobCountBySourceRow[]> {
+    const rows = await prisma.job.groupBy({
+      by: ["companySourceId"],
+      where: {
+        companySourceId: { not: null },
+        status: JOB_STATUS_OPEN,
+      },
+      _count: { _all: true },
+    });
+
+    return rows
+      .filter((row): row is typeof row & { companySourceId: string } =>
+        row.companySourceId !== null,
+      )
+      .map((row) => ({
+        companySourceId: row.companySourceId,
+        count: row._count._all,
+      }));
+  },
+
+  async groupConnectorErrorsBySourceSince(
+    since: Date,
+  ): Promise<ConnectorErrorCountBySourceRow[]> {
+    const errorsByRun = await prisma.connectorError.groupBy({
+      by: ["ingestionRunId"],
+      where: { createdAt: { gte: since } },
+      _count: { _all: true },
+    });
+
+    if (errorsByRun.length === 0) {
+      return [];
+    }
+
+    const runIds = errorsByRun.map((row) => row.ingestionRunId);
+    const runs = await prisma.ingestionRun.findMany({
+      where: { id: { in: runIds } },
+      select: {
+        id: true,
+        companySourceId: true,
+      },
+    });
+
+    const sourceIdByRunId = new Map(runs.map((run) => [run.id, run.companySourceId]));
+    const countsBySource = new Map<string, number>();
+
+    for (const row of errorsByRun) {
+      const companySourceId = sourceIdByRunId.get(row.ingestionRunId);
+      if (companySourceId === undefined) {
+        continue;
+      }
+
+      countsBySource.set(
+        companySourceId,
+        (countsBySource.get(companySourceId) ?? 0) + row._count._all,
+      );
+    }
+
+    return [...countsBySource.entries()]
+      .map(([companySourceId, count]) => ({ companySourceId, count }))
+      .sort((left, right) => right.count - left.count || left.companySourceId.localeCompare(right.companySourceId));
   },
 
   async aggregateJobTimestamps(): Promise<{

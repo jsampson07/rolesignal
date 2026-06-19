@@ -12,6 +12,10 @@ import {
   IngestionServiceError,
 } from "../services/ingestion.errors.js";
 import { ingestionService } from "../services/ingestion.service.js";
+import {
+  parseSourceHealthRecentWindowHours,
+  sourceHealthOverviewService,
+} from "../services/source-health-overview.service.js";
 import { BATCH_INGESTION_MAX_SOURCES } from "../types/ingestion-batch.types.js";
 
 function parseListLimit(query: unknown): number | undefined {
@@ -57,6 +61,27 @@ function parseTriggeredBy(body: unknown): string | undefined {
 const ingestionRouter = Router();
 
 ingestionRouter.use(requireAdmin);
+
+ingestionRouter.get("/source-health", async (req, res) => {
+  const recentWindowHours = parseSourceHealthRecentWindowHours(req.query);
+
+  if (recentWindowHours === "invalid") {
+    res.status(400).json({
+      error: 'Query parameter "recentHours" must be a positive integer',
+    });
+    return;
+  }
+
+  try {
+    const overview = await sourceHealthOverviewService.getSourceHealthOverview({
+      recentWindowHours,
+    });
+    res.status(200).json(overview);
+  } catch (error) {
+    console.error("GET /ingestion/source-health failed:", error);
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
 
 ingestionRouter.get("/sources", async (req, res) => {
   try {

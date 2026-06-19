@@ -18,6 +18,7 @@ import {
   enqueueIngestion,
   fetchIngestionRuns,
   fetchIngestionSources,
+  fetchSourceHealthOverview,
   IngestionRequestError,
 } from "../api/ingestion.js";
 import {
@@ -50,6 +51,7 @@ import { CompanySourcePanel } from "../components/admin/CompanySourcePanel.js";
 import { CompanySourceRegisterForm } from "../components/admin/CompanySourceRegisterForm.js";
 import { IngestionRunDetailDrawer } from "../components/admin/IngestionRunDetailDrawer.js";
 import { IngestionRunsTable } from "../components/admin/IngestionRunsTable.js";
+import { SourceHealthOverviewPanel } from "../components/admin/SourceHealthOverviewPanel.js";
 import { SourceDiscoveryBatchPanel } from "../components/admin/SourceDiscoveryBatchPanel.js";
 import type { SourceDiscoveryBatchRunMode } from "../components/admin/SourceDiscoveryBatchPanel.js";
 import { SourceDiscoveryBulkConvertPanel } from "../components/admin/SourceDiscoveryBulkConvertPanel.js";
@@ -102,7 +104,14 @@ import {
   extractRecentlyConvertedSourceIds,
   reconcileNewlySurfacedDiscoveryIds,
 } from "../admin/bulkConvertAdminState.js";
-import { buildRecentBatchIngestionFeedback } from "../admin/batchIngestionAdminState.js";
+import {
+  buildRecentBatchIngestionFeedback,
+} from "../admin/batchIngestionAdminState.js";
+import { DEFAULT_SOURCE_HEALTH_OVERVIEW_FILTERS } from "../types/source-health-overview.js";
+import type {
+  SourceHealthOverview,
+  SourceHealthOverviewFilters,
+} from "../types/source-health-overview.js";
 import {
   areAllBatchIngestionPollTargetsComplete,
   BATCH_INGESTION_POLL_INTERVAL_MS,
@@ -116,6 +125,7 @@ const RUNS_POLL_INTERVAL_MS = 2000;
 const RUNS_POLL_MAX_DURATION_MS = 60_000;
 const BATCH_DISCOVERY_POLL_INTERVAL_MS = 2000;
 const BATCH_DISCOVERY_POLL_MAX_DURATION_MS = 30 * 60_000;
+const ADMIN_COMPANY_WORKFLOW_ID = "admin-company-workflow";
 
 type RunsPollingTarget = {
   sourceId: string;
@@ -293,6 +303,17 @@ export function IngestionAdminPage() {
   const [runsPollingTarget, setRunsPollingTarget] = useState<RunsPollingTarget | null>(null);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const runsLoadInFlightRef = useRef(false);
+
+  const [sourceHealthOverview, setSourceHealthOverview] = useState<SourceHealthOverview | null>(
+    null,
+  );
+  const [isLoadingSourceHealthOverview, setIsLoadingSourceHealthOverview] = useState(true);
+  const [isRefreshingSourceHealthOverview, setIsRefreshingSourceHealthOverview] = useState(false);
+  const [sourceHealthOverviewErrorMessage, setSourceHealthOverviewErrorMessage] = useState<
+    string | null
+  >(null);
+  const [sourceHealthOverviewFilters, setSourceHealthOverviewFilters] =
+    useState<SourceHealthOverviewFilters>(DEFAULT_SOURCE_HEALTH_OVERVIEW_FILTERS);
 
   const clearBulkConvertFeedback = useCallback(() => {
     setBulkConvertSummary(null);
@@ -569,6 +590,48 @@ export function IngestionAdminPage() {
     [],
   );
 
+  const loadSourceHealthOverview = useCallback(
+    async (options?: { refreshing?: boolean; isMounted?: () => boolean }) => {
+      const refreshing = options?.refreshing ?? false;
+      const isMounted = options?.isMounted ?? (() => true);
+
+      if (refreshing) {
+        setIsRefreshingSourceHealthOverview(true);
+      } else {
+        setIsLoadingSourceHealthOverview(true);
+      }
+
+      setSourceHealthOverviewErrorMessage(null);
+
+      try {
+        const response = await fetchSourceHealthOverview();
+        if (isMounted()) {
+          setSourceHealthOverview(response);
+        }
+      } catch (error) {
+        if (isMounted()) {
+          setSourceHealthOverview(null);
+          if (error instanceof IngestionRequestError) {
+            setSourceHealthOverviewErrorMessage(error.message);
+          } else {
+            setSourceHealthOverviewErrorMessage(
+              "Something went wrong while loading the source health overview.",
+            );
+          }
+        }
+      } finally {
+        if (isMounted()) {
+          if (refreshing) {
+            setIsRefreshingSourceHealthOverview(false);
+          } else {
+            setIsLoadingSourceHealthOverview(false);
+          }
+        }
+      }
+    },
+    [],
+  );
+
   const loadBatchDiscoveryRuns = useCallback(async (options?: { isMounted?: () => boolean }) => {
     const isMounted = options?.isMounted ?? (() => true);
 
@@ -614,6 +677,16 @@ export function IngestionAdminPage() {
     },
     [],
   );
+
+  useEffect(() => {
+    let isMounted = true;
+
+    void loadSourceHealthOverview({ isMounted: () => isMounted });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [loadSourceHealthOverview]);
 
   useEffect(() => {
     let isMounted = true;
@@ -1089,6 +1162,23 @@ export function IngestionAdminPage() {
     setUpdateErrorMessage(null);
     setEnqueueMessage(null);
     setEnqueueErrorMessage(null);
+  };
+
+  const handleInvestigateSource = (companyId: string, sourceId: string) => {
+    setSelectedCompanyId(companyId);
+    clearCompanyScopedMessages();
+    void (async () => {
+      await loadSources(companyId, { clearSelection: false });
+      setSelectedSourceId(sourceId);
+      document.getElementById(ADMIN_COMPANY_WORKFLOW_ID)?.scrollIntoView({
+        behavior: "smooth",
+        block: "start",
+      });
+    })();
+  };
+
+  const handleRefreshSourceHealthOverview = () => {
+    void loadSourceHealthOverview({ refreshing: true });
   };
 
   const handleRegisterSource = async (
@@ -1583,7 +1673,18 @@ export function IngestionAdminPage() {
         </p>
       </header>
 
-      <div className="admin-layout">
+      <SourceHealthOverviewPanel
+        overview={sourceHealthOverview}
+        filters={sourceHealthOverviewFilters}
+        isLoading={isLoadingSourceHealthOverview}
+        isRefreshing={isRefreshingSourceHealthOverview}
+        errorMessage={sourceHealthOverviewErrorMessage}
+        onRefresh={handleRefreshSourceHealthOverview}
+        onFiltersChange={setSourceHealthOverviewFilters}
+        onInvestigateSource={handleInvestigateSource}
+      />
+
+      <div className="admin-layout" id={ADMIN_COMPANY_WORKFLOW_ID}>
         <div className="admin-layout__stack">
           <CompanyCreateForm
             isCreating={isCreatingCompany}

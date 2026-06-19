@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   batchEnqueueIngestion,
   fetchIngestionSources,
+  fetchSourceHealthOverview,
   IngestionRequestError,
 } from "../ingestion.js";
 
@@ -38,6 +39,48 @@ describe("ingestion API helpers", () => {
 
       await expect(fetchIngestionSources()).rejects.toThrow(IngestionRequestError);
       await expect(fetchIngestionSources()).rejects.toThrow("Internal server error");
+    });
+  });
+
+  describe("fetchSourceHealthOverview", () => {
+    it("requests the source health overview endpoint", async () => {
+      const fetchMock = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          generatedAt: "2026-06-18T12:00:00.000Z",
+          options: {
+            recentWindowHours: 168,
+            staleThresholdMs: 7_200_000,
+            recentWindowSince: "2026-06-11T12:00:00.000Z",
+          },
+          summary: {
+            totalSources: 0,
+            enabledSources: 0,
+            disabledSources: 0,
+            healthByStatus: {
+              healthy: 0,
+              stale: 0,
+              failing: 0,
+              never_run: 0,
+              running: 0,
+              disabled: 0,
+            },
+            needsAttentionCount: 0,
+            recentIngestionSuccessRate: null,
+            recentConnectorErrors: 0,
+            totalOpenJobs: 0,
+          },
+          providers: [],
+          sources: [],
+        }),
+      });
+      vi.stubGlobal("fetch", fetchMock);
+
+      await fetchSourceHealthOverview();
+
+      expect(fetchMock).toHaveBeenCalledWith("/ingestion/source-health?recentHours=168", {
+        credentials: "include",
+      });
     });
   });
 
