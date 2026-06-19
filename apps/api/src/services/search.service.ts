@@ -1,5 +1,5 @@
 import { toJobResponse } from "../mappers/job.mapper.js";
-import { jobRepository } from "../repositories/job.repository.js";
+import { jobRepository, type JobWithCompany } from "../repositories/job.repository.js";
 import { buildSearchQueryIntentMeta } from "../search/buildSearchQueryIntentMeta.js";
 import {
   classifyMatchTier,
@@ -15,7 +15,12 @@ import { DEFAULT_SEARCH_LIMIT } from "../search/parseSearchPagination.js";
 import { buildQuerySearchText } from "../search/normalize.js";
 import { parseQueryIntent } from "../search/parseQueryIntent.js";
 import { filterRelevantResults } from "../search/relevance.js";
+import {
+  buildSearchExecutionDiagnostics,
+  resolveSearchCandidates,
+} from "../search/resolveSearchCandidates.js";
 import { scoreJob } from "../search/scoreJob.js";
+import type { SearchExecutionDiagnostics } from "../search/searchCandidate.types.js";
 import type {
   JobForScoring,
   JobScoreResult,
@@ -29,10 +34,19 @@ import type {
   SearchResultItem,
 } from "../search/search.types.js";
 
-type JobWithCompany = Parameters<typeof toJobResponse>[0];
-
 type ScoredSearchResult = JobScoreResult & {
   job: ReturnType<typeof toJobResponse>;
+};
+
+export type SearchServiceOptions = {
+  companySlugs?: string[];
+  pagination?: SearchPaginationMode;
+  includeDiagnostics?: boolean;
+};
+
+export type SearchServiceBenchmarkResult = {
+  response: SearchResponse;
+  diagnostics: SearchExecutionDiagnostics;
 };
 
 function fullTitleMatchRank(matchedSignals: readonly string[]): number {
@@ -144,10 +158,13 @@ function countByCategory(
 
 function buildSearchResults(
   jobs: JobWithCompany[],
-  trimmedQuery: string,
   normalizedQuery: string,
   parsedIntent: QueryIntentV2,
-): { results: SearchResultItem[]; matchGrouping: SearchMatchGroupingMeta } {
+): {
+  results: SearchResultItem[];
+  matchGrouping: SearchMatchGroupingMeta;
+  productFallbackScoringPass: boolean;
+} {
   const primaryScored = scoreJobsForQuery(jobs, normalizedQuery);
   const primaryResults = presentPrimaryResults(primaryScored, parsedIntent);
   const strictMatchCount = countByCategory(primaryResults, "strict");
@@ -157,6 +174,7 @@ function buildSearchResults(
     return {
       results: primaryResults,
       matchGrouping: buildInactiveMatchGrouping(strictMatchCount, relatedMatchCount),
+      productFallbackScoringPass: false,
     };
   }
 
@@ -165,6 +183,7 @@ function buildSearchResults(
     return {
       results: primaryResults,
       matchGrouping: buildInactiveMatchGrouping(0, 0),
+      productFallbackScoringPass: false,
     };
   }
 
@@ -179,6 +198,7 @@ function buildSearchResults(
       fallbackPlan.matchGrouping.fallbackReason,
       fallbackPlan.matchGrouping.fallbackDetail,
     ),
+    productFallbackScoringPass: true,
   };
 }
 
@@ -241,40 +261,89 @@ export function paginateSearchResponse(
   };
 }
 
-export const searchService = {
-  async search(
-    query: string,
-    options?: {
-      companySlugs?: string[];
-      pagination?: SearchPaginationMode;
-    },
-  ): Promise<SearchResponse> {
-    const trimmedQuery = query.trim();
-    const normalizedQuery = buildQuerySearchText(trimmedQuery);
-    const parsedIntent = parseQueryIntent(normalizedQuery);
-    const queryIntent = buildSearchQueryIntentMeta(parsedIntent);
-    const companySlugs = options?.companySlugs;
-    const paginationMode = options?.pagination ?? {
-      mode: "paginated" as const,
-      limit: DEFAULT_SEARCH_LIMIT,
-      offset: 0,
-    };
-    const jobs: JobWithCompany[] = await jobRepository.findOpenWithCompany(
-      companySlugs && companySlugs.length > 0 ? { companySlugs } : undefined,
-    );
+async function loadJobsForSearch(input: {
+  parsedIntent: QueryIntentV2;
+  companySlugs: string[] | undefined;
+  useCandidateGeneration: boolean;
+}): Promise<{
+  jobs: JobWithCompany[];
+  candidateDiagnostics: Omit<
+    SearchExecutionDiagnostics,
+    "jobsScored" | "productFallbackScoringPass" | "scoringPassCount"
+  >;
+}> {
+  const companyFilter =
+    input.companySlugs && input.companySlugs.length > 0
+      ? { companySlugs: input.companySlugs }
+      : undefined;
 
-    const { results: rankedResults, matchGrouping } = buildSearchResults(
+  if (!input.useCandidateGeneration) {
+    const jobs = await jobRepository.findOpenWithCompany(companyFilter);
+    const openCorpusCount = jobs.length;
+
+    return {
       jobs,
-      trimmedQuery,
-      normalizedQuery,
-      parsedIntent,
-    );
+      candidateDiagnostics: {
+        openCorpusCount,
+        candidateCount: jobs.length,
+        candidateFilterTier: "full_corpus",
+        performanceRecallFallbackUsed: false,
+      },
+    };
+  }
 
-    const totalMatches = rankedResults.length;
-    const hasCompanyFilter = Boolean(companySlugs && companySlugs.length > 0);
+  const resolved = await resolveSearchCandidates({
+    parsedIntent: input.parsedIntent,
+    companySlugs: input.companySlugs,
+  });
 
-    if (paginationMode.mode === "all") {
-      return {
+  return {
+    jobs: resolved.jobs,
+    candidateDiagnostics: resolved.diagnostics,
+  };
+}
+
+async function executeSearch(
+  query: string,
+  options?: SearchServiceOptions,
+): Promise<{
+  response: SearchResponse;
+  diagnostics: SearchExecutionDiagnostics | null;
+}> {
+  const trimmedQuery = query.trim();
+  const normalizedQuery = buildQuerySearchText(trimmedQuery);
+  const parsedIntent = parseQueryIntent(normalizedQuery);
+  const queryIntent = buildSearchQueryIntentMeta(parsedIntent);
+  const companySlugs = options?.companySlugs;
+  const paginationMode = options?.pagination ?? {
+    mode: "paginated" as const,
+    limit: DEFAULT_SEARCH_LIMIT,
+    offset: 0,
+  };
+  const useCandidateGeneration = paginationMode.mode !== "all";
+
+  const { jobs, candidateDiagnostics } = await loadJobsForSearch({
+    parsedIntent,
+    companySlugs,
+    useCandidateGeneration,
+  });
+
+  const { results: rankedResults, matchGrouping, productFallbackScoringPass } =
+    buildSearchResults(jobs, normalizedQuery, parsedIntent);
+
+  const diagnostics = options?.includeDiagnostics
+    ? buildSearchExecutionDiagnostics({
+        candidateDiagnostics,
+        productFallbackScoringPass,
+      })
+    : null;
+
+  const totalMatches = rankedResults.length;
+  const hasCompanyFilter = Boolean(companySlugs && companySlugs.length > 0);
+
+  if (paginationMode.mode === "all") {
+    return {
+      response: {
         query: trimmedQuery,
         ...(hasCompanyFilter ? { companySlugs } : {}),
         results: rankedResults,
@@ -286,13 +355,16 @@ export const searchService = {
           queryIntent,
           matchGrouping,
         ),
-      };
-    }
+      },
+      diagnostics,
+    };
+  }
 
-    const { limit, offset } = paginationMode;
-    const pageResults = rankedResults.slice(offset, offset + limit);
+  const { limit, offset } = paginationMode;
+  const pageResults = rankedResults.slice(offset, offset + limit);
 
-    return {
+  return {
+    response: {
       query: trimmedQuery,
       ...(hasCompanyFilter ? { companySlugs } : {}),
       results: pageResults,
@@ -304,6 +376,30 @@ export const searchService = {
         queryIntent,
         matchGrouping,
       ),
-    };
+    },
+    diagnostics,
+  };
+}
+
+export const searchService = {
+  async search(query: string, options?: SearchServiceOptions): Promise<SearchResponse> {
+    const { response } = await executeSearch(query, options);
+    return response;
+  },
+
+  async searchForBenchmark(
+    query: string,
+    options?: Omit<SearchServiceOptions, "includeDiagnostics">,
+  ): Promise<SearchServiceBenchmarkResult> {
+    const { response, diagnostics } = await executeSearch(query, {
+      ...options,
+      includeDiagnostics: true,
+    });
+
+    if (diagnostics === null) {
+      throw new Error("Search benchmark diagnostics were not collected");
+    }
+
+    return { response, diagnostics };
   },
 };

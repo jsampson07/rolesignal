@@ -191,6 +191,8 @@ model Job {
   @@index([companyId])
   @@index([companySourceId])
   @@index([status])
+  @@index([status, roleFamily])
+  @@index([status, seniority])
 }
 
 model SavedSearch {

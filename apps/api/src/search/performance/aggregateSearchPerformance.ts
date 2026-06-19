@@ -1,13 +1,15 @@
 import type {
+  CandidateFilterTierSummary,
   JobsScoredSummary,
   LatencyMsStats,
   QueryLatencyMsStats,
   SearchPerformanceMatchGroupingSource,
+  SearchPerformanceQueryDiagnostics,
   SearchPerformanceQueryMatchGrouping,
 } from "./searchPerformanceTypes.js";
 
-export const JOBS_SCORED_DERIVATION_NOTE =
-  "Derived from openJobsInCorpus and fallback activation (openJobs × 1 or × 2). Not an instrumented counter.";
+export const JOBS_SCORED_INSTRUMENTATION_NOTE =
+  "Instrumented from searchService.searchForBenchmark() diagnostics (candidateCount × scoringPassCount).";
 
 export function roundLatencyMs(value: number): number {
   return Math.round(value * 10) / 10;
@@ -78,6 +80,7 @@ export function computeQueryLatencyMsStats(runs: readonly number[]): QueryLatenc
   };
 }
 
+/** @deprecated Pre-candidate-generation derived estimate kept for historical comparison tests. */
 export function computeJobsScoredForQuery(
   openJobsInCorpus: number,
   fallbackActivated: boolean,
@@ -95,7 +98,7 @@ export function computeJobsScoredSummary(input: {
       minPerQuery: 0,
       maxPerQuery: 0,
       avgPerQuery: 0,
-      derivationNote: JOBS_SCORED_DERIVATION_NOTE,
+      derivationNote: JOBS_SCORED_INSTRUMENTATION_NOTE,
     };
   }
 
@@ -114,8 +117,25 @@ export function computeJobsScoredSummary(input: {
     minPerQuery,
     maxPerQuery,
     avgPerQuery: sumPerQuery / input.jobsScoredPerQuery.length,
-    derivationNote: JOBS_SCORED_DERIVATION_NOTE,
+    derivationNote: JOBS_SCORED_INSTRUMENTATION_NOTE,
   };
+}
+
+export function computeCandidateFilterTierUsage(
+  diagnostics: readonly SearchPerformanceQueryDiagnostics[],
+): CandidateFilterTierSummary {
+  const usage: CandidateFilterTierSummary = {
+    A: 0,
+    B: 0,
+    C: 0,
+    full_corpus: 0,
+  };
+
+  for (const diagnostic of diagnostics) {
+    usage[diagnostic.candidateFilterTier] += 1;
+  }
+
+  return usage;
 }
 
 export function toQueryMatchGrouping(

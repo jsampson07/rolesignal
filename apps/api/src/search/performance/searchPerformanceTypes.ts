@@ -1,6 +1,7 @@
 import type { SearchMatchGroupingMeta } from "../search.types.js";
+import type { CandidateFilterTier } from "../searchCandidate.types.js";
 
-export const SEARCH_PERFORMANCE_REPORT_SCHEMA_VERSION = 1 as const;
+export const SEARCH_PERFORMANCE_REPORT_SCHEMA_VERSION = 2 as const;
 
 export type SearchPerformanceMode = "live" | "fixtures";
 
@@ -32,8 +33,14 @@ export type JobsScoredSummary = {
   minPerQuery: number;
   maxPerQuery: number;
   avgPerQuery: number;
-  /** Derived from fallback activation; not an instrumented counter. */
   derivationNote: string;
+};
+
+export type CandidateFilterTierSummary = {
+  A: number;
+  B: number;
+  C: number;
+  full_corpus: number;
 };
 
 export type SearchPerformanceEnvironment = {
@@ -69,15 +76,27 @@ export type SearchPerformanceQueryMatchGrouping = {
   fallbackActivated: boolean;
 };
 
+export type SearchPerformanceQueryDiagnostics = {
+  openCorpusCount: number;
+  candidateCount: number;
+  jobsScored: number;
+  candidateFilterTier: CandidateFilterTier;
+  performanceRecallFallbackUsed: boolean;
+  productFallbackScoringPass: boolean;
+  scoringPassCount: number;
+};
+
 export type SearchPerformanceQueryResult = {
   id: string;
   query: string;
   latencyMs: QueryLatencyMsStats;
+  openCorpusCount: number;
   jobsFetched: number;
   jobsScored: number;
   fallbackActivated: boolean;
   totalMatches: number;
   matchGrouping: SearchPerformanceQueryMatchGrouping;
+  diagnostics: SearchPerformanceQueryDiagnostics;
 };
 
 export type SearchPerformanceReportSummary = {
@@ -85,6 +104,8 @@ export type SearchPerformanceReportSummary = {
   jobsScored: JobsScoredSummary;
   fallbackActivatedQueryCount: number;
   benchmarkExecutionCount: number;
+  candidateFilterTierUsage: CandidateFilterTierSummary;
+  performanceRecallFallbackQueryCount: number;
 };
 
 export type SearchPerformanceReport = {
@@ -106,3 +127,5 @@ export type SearchPerformanceMatchGroupingSource = Pick<
   | "fallbackMatchCount"
   | "fallbackActivated"
 >;
+
+export type SearchPerformanceInstrumentation = SearchPerformanceQueryDiagnostics;

@@ -2,9 +2,10 @@ import { performance } from "node:perf_hooks";
 
 import { jobRepository } from "../../repositories/job.repository.js";
 import { searchService } from "../../services/search.service.js";
-import type { SearchResponse } from "../search.types.js";
+import { DEFAULT_SEARCH_LIMIT } from "../parseSearchPagination.js";
+import type { SearchExecutionDiagnostics } from "../searchCandidate.types.js";
 import {
-  computeJobsScoredForQuery,
+  computeCandidateFilterTierUsage,
   computeJobsScoredSummary,
   computeLatencyMsStats,
   computeQueryLatencyMsStats,
@@ -21,16 +22,19 @@ import type {
 import { SEARCH_PERFORMANCE_REPORT_SCHEMA_VERSION } from "./searchPerformanceTypes.js";
 
 export const SEARCH_PERFORMANCE_METHODOLOGY_NOTE =
-  "Local/internal service-level benchmark measuring searchService.search() wall-clock time. Includes DB fetch, query parsing, in-memory scoring, match classification, and optional fallback scoring. Excludes HTTP routing, auth, and JSON serialization. Not production API latency.";
+  "Local/internal service-level benchmark measuring searchService.searchForBenchmark() wall-clock time on the paginated candidate-generation path. Includes DB candidate fetch/count, query parsing, in-memory scoring, match classification, and optional product fallback scoring. Excludes HTTP routing, auth, and JSON serialization. Not production API latency.";
 
 export type SearchPerformanceDependencies = {
-  search: (
+  searchForBenchmark: (
     query: string,
     options?: {
       companySlugs?: string[];
-      pagination?: { mode: "all" };
+      pagination?: { mode: "paginated"; limit: number; offset: number };
     },
-  ) => Promise<SearchResponse>;
+  ) => Promise<{
+    response: Awaited<ReturnType<typeof searchService.search>>;
+    diagnostics: SearchExecutionDiagnostics;
+  }>;
   loadCorpus: () => Promise<{ openJobs: number; companyCount: number }>;
 };
 
@@ -72,7 +76,7 @@ function wrapLiveModeError(error: unknown): Error {
 
 function createLiveDependencies(): SearchPerformanceDependencies {
   return {
-    search: (query, options) => searchService.search(query, options),
+    searchForBenchmark: (query, options) => searchService.searchForBenchmark(query, options),
     loadCorpus: async () => {
       const jobs = await jobRepository.findOpenWithCompany();
       return {
@@ -121,7 +125,7 @@ function buildCorpusSummary(input: {
   return {
     openJobs: input.openJobs,
     companyCount: input.companyCount,
-    source: "open jobs from database via searchService.search",
+    source: "open jobs from database via jobRepository.countOpenJobs",
     ...(companyFilterNote ? { note: companyFilterNote } : {}),
   };
 }
@@ -136,6 +140,11 @@ async function loadCorpusForRun(input: {
   }
 
   try {
+    const openJobs = await jobRepository.countOpenJobs(
+      input.companySlugs && input.companySlugs.length > 0
+        ? { companySlugs: input.companySlugs }
+        : undefined,
+    );
     const jobs = await jobRepository.findOpenWithCompany(
       input.companySlugs && input.companySlugs.length > 0
         ? { companySlugs: input.companySlugs }
@@ -143,7 +152,7 @@ async function loadCorpusForRun(input: {
     );
 
     return {
-      openJobs: jobs.length,
+      openJobs,
       companyCount: new Set(jobs.map((job) => job.company.slug)).size,
     };
   } catch (error) {
@@ -167,12 +176,17 @@ export async function runSearchPerformanceBenchmark(
   });
   const openJobsInCorpus = corpusCounts.openJobs;
   const queryDefinitions = SEARCH_PERFORMANCE_QUERY_SET.queries;
+  const benchmarkPagination = {
+    mode: "paginated" as const,
+    limit: DEFAULT_SEARCH_LIMIT,
+    offset: 0,
+  };
 
   if (options.warmup && queryDefinitions.length > 0) {
     try {
-      await dependencies.search(queryDefinitions[0]!.query, {
+      await dependencies.searchForBenchmark(queryDefinitions[0]!.query, {
         ...(companySlugs ? { companySlugs } : {}),
-        pagination: { mode: "all" },
+        pagination: benchmarkPagination,
       });
     } catch (error) {
       throw wrapLiveModeError(error);
@@ -184,16 +198,19 @@ export async function runSearchPerformanceBenchmark(
 
   for (const definition of queryDefinitions) {
     const latencyRuns: number[] = [];
-    let lastResponse: SearchResponse | null = null;
+    let lastDiagnostics: SearchExecutionDiagnostics | null = null;
+    let lastResponse: Awaited<ReturnType<typeof searchService.search>> | null = null;
 
     for (let iteration = 0; iteration < iterations; iteration += 1) {
       const startedAt = performance.now();
 
       try {
-        lastResponse = await dependencies.search(definition.query, {
+        const benchmarkResult = await dependencies.searchForBenchmark(definition.query, {
           ...(companySlugs ? { companySlugs } : {}),
-          pagination: { mode: "all" },
+          pagination: benchmarkPagination,
         });
+        lastResponse = benchmarkResult.response;
+        lastDiagnostics = benchmarkResult.diagnostics;
       } catch (error) {
         throw wrapLiveModeError(error);
       }
@@ -204,20 +221,27 @@ export async function runSearchPerformanceBenchmark(
     }
 
     const matchGrouping = toQueryMatchGrouping(lastResponse!.meta.matchGrouping);
-    const jobsScored = computeJobsScoredForQuery(
-      openJobsInCorpus,
-      matchGrouping.fallbackActivated,
-    );
+    const diagnostics = lastDiagnostics!;
 
     queryResults.push({
       id: definition.id,
       query: definition.query,
       latencyMs: computeQueryLatencyMsStats(latencyRuns),
-      jobsFetched: openJobsInCorpus,
-      jobsScored,
+      openCorpusCount: diagnostics.openCorpusCount,
+      jobsFetched: diagnostics.candidateCount,
+      jobsScored: diagnostics.jobsScored,
       fallbackActivated: matchGrouping.fallbackActivated,
       totalMatches: lastResponse!.meta.totalMatches,
       matchGrouping,
+      diagnostics: {
+        openCorpusCount: diagnostics.openCorpusCount,
+        candidateCount: diagnostics.candidateCount,
+        jobsScored: diagnostics.jobsScored,
+        candidateFilterTier: diagnostics.candidateFilterTier,
+        performanceRecallFallbackUsed: diagnostics.performanceRecallFallbackUsed,
+        productFallbackScoringPass: diagnostics.productFallbackScoringPass,
+        scoringPassCount: diagnostics.scoringPassCount,
+      },
     });
   }
 
@@ -225,6 +249,10 @@ export async function runSearchPerformanceBenchmark(
   const fallbackActivatedQueryCount = queryResults.filter(
     (result) => result.fallbackActivated,
   ).length;
+  const performanceRecallFallbackQueryCount = queryResults.filter(
+    (result) => result.diagnostics.performanceRecallFallbackUsed,
+  ).length;
+  const representativeDiagnostics = queryResults.map((result) => result.diagnostics);
 
   return {
     schemaVersion: SEARCH_PERFORMANCE_REPORT_SCHEMA_VERSION,
@@ -255,6 +283,8 @@ export async function runSearchPerformanceBenchmark(
       }),
       fallbackActivatedQueryCount,
       benchmarkExecutionCount: queryDefinitions.length * iterations,
+      candidateFilterTierUsage: computeCandidateFilterTierUsage(representativeDiagnostics),
+      performanceRecallFallbackQueryCount,
     },
     queries: queryResults,
     methodologyNote: SEARCH_PERFORMANCE_METHODOLOGY_NOTE,

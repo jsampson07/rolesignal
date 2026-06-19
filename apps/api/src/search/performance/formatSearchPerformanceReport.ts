@@ -1,4 +1,5 @@
 import type {
+  CandidateFilterTierSummary,
   LatencyMsStats,
   SearchPerformanceReport,
 } from "./searchPerformanceTypes.js";
@@ -42,23 +43,32 @@ function formatCompanyFilter(report: SearchPerformanceReport): string {
   return report.options.companySlugs.join(", ");
 }
 
+function formatTierUsage(usage: CandidateFilterTierSummary): string {
+  return [
+    `Tier A ${formatCount(usage.A)}`,
+    `Tier B ${formatCount(usage.B)}`,
+    `Tier C ${formatCount(usage.C)}`,
+    `full corpus ${formatCount(usage.full_corpus)}`,
+  ].join(", ");
+}
+
 function formatMethodologySection(report: SearchPerformanceReport): string {
   const lines: string[] = ["## Methodology", ""];
 
   lines.push(report.methodologyNote);
   lines.push("");
   lines.push(
-    "Jobs scored per query are derived from current search behavior: one full-corpus scoring pass per query, plus a second pass when fallback activates. This is not an instrumented counter inside the scoring engine.",
+    "Jobs scored are instrumented from search diagnostics: candidateCount × scoringPassCount. Product fallback adds a second scoring pass on the same candidate set. Performance recall fallback widens or replaces candidate generation when filters are too sparse.",
   );
   lines.push("");
-  lines.push(`- Measurement scope: \`searchService.search()\` with \`pagination.mode = "all"\``);
+  lines.push(
+    `- Measurement scope: \`searchService.searchForBenchmark()\` with paginated candidate generation`,
+  );
   lines.push(`- Query set: \`${report.querySet.id}\` (${formatCount(report.querySet.queryCount)} queries)`);
   lines.push(`- Iterations per query: ${formatCount(report.options.iterations)}`);
   lines.push(`- Warmup query executed: ${report.options.warmup ? "yes" : "no"}`);
   lines.push(`- Company filter: ${formatCompanyFilter(report)}`);
-  lines.push(
-    `- Jobs scored derivation: ${report.summary.jobsScored.derivationNote}`,
-  );
+  lines.push(`- Jobs scored source: ${report.summary.jobsScored.derivationNote}`);
   lines.push("");
 
   return lines.join("\n");
@@ -68,13 +78,13 @@ function formatPerQueryTable(report: SearchPerformanceReport): string {
   const lines: string[] = ["## Per-query results", ""];
 
   lines.push(
-    "| Query ID | Query | Latency (p50) | Latency (max) | Jobs fetched | Jobs scored | Matches | Fallback |",
+    "| Query ID | Query | Latency (p50) | Latency (max) | Open corpus | Candidates | Jobs scored | Matches | Product fallback | Perf fallback | Tier |",
   );
-  lines.push("|---|---|---:|---:|---:|---:|---:|:---:|");
+  lines.push("|---|---|---:|---:|---:|---:|---:|---:|:---:|:---:|:---:|");
 
   for (const queryResult of report.queries) {
     lines.push(
-      `| \`${queryResult.id}\` | ${queryResult.query} | ${formatLatencyMs(queryResult.latencyMs.p50)} | ${formatLatencyMs(queryResult.latencyMs.max)} | ${formatCount(queryResult.jobsFetched)} | ${formatCount(queryResult.jobsScored)} | ${formatCount(queryResult.totalMatches)} | ${queryResult.fallbackActivated ? "yes" : "no"} |`,
+      `| \`${queryResult.id}\` | ${queryResult.query} | ${formatLatencyMs(queryResult.latencyMs.p50)} | ${formatLatencyMs(queryResult.latencyMs.max)} | ${formatCount(queryResult.openCorpusCount)} | ${formatCount(queryResult.jobsFetched)} | ${formatCount(queryResult.jobsScored)} | ${formatCount(queryResult.totalMatches)} | ${queryResult.diagnostics.productFallbackScoringPass ? "yes" : "no"} | ${queryResult.diagnostics.performanceRecallFallbackUsed ? "yes" : "no"} | ${queryResult.diagnostics.candidateFilterTier} |`,
     );
   }
 
@@ -104,13 +114,19 @@ export function formatSearchPerformanceReportMarkdown(
   lines.push(`- Open jobs in corpus: ${formatCount(report.corpus.openJobs)}`);
   lines.push(`- Aggregate latency: ${formatLatencyStats(report.summary.latencyMs)}`);
   lines.push(
-    `- Jobs scored (derived total across executions): ${formatCount(report.summary.jobsScored.total)}`,
+    `- Jobs scored (instrumented total across executions): ${formatCount(report.summary.jobsScored.total)}`,
   );
   lines.push(
     `- Jobs scored per query: min ${formatCount(report.summary.jobsScored.minPerQuery)}, avg ${formatCount(Math.round(report.summary.jobsScored.avgPerQuery))}, max ${formatCount(report.summary.jobsScored.maxPerQuery)}`,
   );
   lines.push(
-    `- Fallback-activated queries: ${formatCount(report.summary.fallbackActivatedQueryCount)}`,
+    `- Product fallback queries: ${formatCount(report.summary.fallbackActivatedQueryCount)}`,
+  );
+  lines.push(
+    `- Performance recall fallback queries: ${formatCount(report.summary.performanceRecallFallbackQueryCount)}`,
+  );
+  lines.push(
+    `- Candidate filter tier usage: ${formatTierUsage(report.summary.candidateFilterTierUsage)}`,
   );
   lines.push("");
 
