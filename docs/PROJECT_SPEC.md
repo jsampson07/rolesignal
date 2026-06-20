@@ -2,7 +2,7 @@
 
 ## One-Sentence Description
 
-RoleSignal is a company-focused job intelligence platform that ingests public job postings from ATS sources, normalizes inconsistent job data, ranks roles against user intent, and explains why each job matched or was excluded.
+RoleSignal is a company-focused job intelligence platform that ingests public job postings from ATS sources, normalizes inconsistent job data, ranks roles against user intent with explainable deterministic matching, and helps users track new matches at target companies.
 
 ## Problem
 
@@ -24,7 +24,9 @@ At the same time, the user wants to avoid irrelevant roles like:
 - Staff Engineer
 - Principal Engineer
 - Engineering Manager
-- Sales Engineer
+- Sales Engineer (unless explicitly requested)
+
+Specialization makes this harder: a "Frontend Software Engineer" query should not be flooded by generic SWE or unrelated DevOps titles.
 
 ## Target User
 
@@ -32,9 +34,9 @@ A job seeker who has specific companies they care about and wants a focused way 
 
 ## Core Value
 
-"I want to work at these specific companies. Show me only the roles related to my target role, even when company career pages use inconsistent titles, bad filters, or awkward ATS search systems."
+"I want to work at these specific companies. Show me only the roles related to my target role, even when company career pages use inconsistent titles, bad filters, or awkward ATS search systems—and explain why each result matched."
 
-## MVP Features
+## MVP Features (original sketch)
 
 - Company watchlist
 - Company source setup
@@ -54,15 +56,45 @@ A job seeker who has specific companies they care about and wants a focused way 
 
 ## Implementation status
 
-As of `main`, the repo exceeds the original MVP sketch in several areas while remaining local/dev-oriented (not production-deployed):
+As of `main`, the repo exceeds the original MVP sketch while remaining **local/dev/demo-ready** and **portfolio/interview-ready**—not production-deployed.
 
-- **Search:** Public search without login; company slug filtering; experience requirement extraction and display; experience-aware entry/new-grad scoring; compact result cards and job detail drawer.
-- **Auth:** User accounts with register/login/logout; JWT-backed httpOnly cookie sessions; `GET /auth/me`; frontend auth state in nav.
-- **Saved searches:** Per-user ownership (`SavedSearch.userId`); authenticated create/list/apply/check/delete/edit; persisted check runs (`SavedSearchRun` / `SavedSearchMatch`); new-match UI; criteria freshness (**Updated since last check**) when criteria changed since the latest check. No alerts, scheduled checks, or subscriptions.
-- **ATS ingestion:** Greenhouse, Lever, and Ashby connectors; manual sync, async worker ingestion, opt-in scheduled sync.
-- **Admin ingestion:** `ADMIN_EMAILS` comma-separated allowlist determines `isAdmin` on auth responses; ingestion and source-management API routes and `/admin/ingestion` UI require an authenticated admin. `GET /companies` stays public for search and company filtering. Admin status is not stored in the database (`User.isAdmin` does not exist).
+### Implemented
 
-Deferred items from the original MVP list (screenshots, hosted deployment) and new deferred work (alerts, scheduled checks, production hardening) are tracked in [ROADMAP.md](ROADMAP.md).
+| Area | Status |
+| --- | --- |
+| **Search** | Public paginated search; company slug filtering; role-family, seniority, and specialization intent; experience extraction and alignment; match tiers and Direct/Related/Broader grouping; fallback messaging; job detail drawer explanations |
+| **Search performance** | Postgres candidate generation for default paginated search; full-corpus path for saved searches |
+| **Evaluation** | Search audit harness, labeled benchmark, search perf benchmark, ingestion metrics report |
+| **Auth** | Register/login/logout; JWT httpOnly cookie sessions; `GET /auth/me`; frontend auth state |
+| **Saved searches** | Per-user CRUD; apply vs check; persisted runs/matches; new-match badges; edit + criteria freshness; in-app notification bell and acknowledge state |
+| **ATS ingestion** | Greenhouse, Lever, Ashby; manual sync, async worker ingestion, batch enqueue, opt-in scheduled sync |
+| **Lifecycle** | first/last seen, missing run count, closure, reopen |
+| **Admin** | `ADMIN_EMAILS` allowlist; `/admin/ingestion` for companies, sources, discovery, bulk convert, source health, runs |
+| **Source discovery** | Per-company discovery, review, convert, batch discovery, bulk convert |
+| **Worker** | BullMQ ingestion consumer; opt-in scheduled ingestion and saved-search checks |
+
+### In progress / next (planned branches)
+
+| Branch | Goal |
+| --- | --- |
+| `feat/search-live-label-coverage` | Expand sparse live relevance labels for more representative live audit metrics |
+| `feat/job-taxonomy-normalization-confidence` | Improve taxonomy/normalization confidence for safer ranking and future deduplication |
+
+### Deferred
+
+| Item | Notes |
+| --- | --- |
+| Production deployment / hosting | Intentionally local-first for portfolio scope |
+| Email or push alerts | In-app alert state only today |
+| User-facing scheduled alerting product | Worker scheduler is opt-in env behavior |
+| Cross-source deduplication | Deferred until taxonomy confidence improves |
+| Saved-search workflow redesign | Current flow works; larger UX pass later |
+| Screenshots / demo video / hosted demo | Phase 6 polish |
+| PostgreSQL full-text / `pg_trgm` / embeddings | Phase 5 stretch; deterministic path shipped first |
+| Full RBAC / DB-stored admin roles | `ADMIN_EMAILS` allowlist only |
+| Check quotas, subscriptions, billing | Out of scope |
+
+Deferred items and roadmap ordering are tracked in [ROADMAP.md](ROADMAP.md).
 
 ## Out of Scope for MVP
 
@@ -78,4 +110,8 @@ Deferred items from the original MVP list (screenshots, hosted deployment) and n
 - Full semantic embedding search
 - Salary prediction
 - Subscriptions, quotas, or billing for saved-search checks
-- Email or push alerts (may be added later)
+- Email or push alerts (in-app state may exist; outbound delivery deferred)
+
+## Positioning for readers
+
+RoleSignal is a **search/ingestion/relevance-engine project** with measurable internal evaluation (audit harness, labeled benchmark, performance baseline, ingestion metrics)—not a toy CRUD demo. Claims should stay grounded in what the repo actually implements locally.

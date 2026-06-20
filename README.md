@@ -1,30 +1,50 @@
 # RoleSignal
 
-RoleSignal is a company-targeted job intelligence platform and role-matching engine. It helps job seekers find relevant roles at target companies even when career pages use inconsistent titles and weak filters.
+RoleSignal is a company-targeted job intelligence platform and explainable role-matching engine. It helps job seekers find relevant roles at target companies even when career pages use inconsistent titles, weak filters, and awkward ATS search.
 
-This repository is a TypeScript monorepo with a React frontend, Express API, PostgreSQL database, BullMQ worker, and a deterministic search engine that ranks jobs against role intent and explains each result.
+The repo is a TypeScript monorepo with a React frontend, Express API, PostgreSQL database, BullMQ worker, and a **deterministic** search engine that ranks jobs against role intent—including backend, frontend, and fullstack specialization—and explains each result. Ranking is rule-based, not embeddings or LLM-based.
 
-**What works today:**
+RoleSignal is **local/dev/demo-ready** and **portfolio/interview-ready**. It is **not production-deployed** yet. See [docs/ROADMAP.md](docs/ROADMAP.md) for completed milestones, deferred work, and planned branches.
 
-- **Search and ranking** — Deterministic role-family and seniority intent, optional company-targeted filtering, experience-aware entry/new-grad matching, compact result cards, and a job detail drawer with match explanations and experience fields. Public search works without signing in.
-- **Auth and user accounts** — Register, login, logout, and `GET /auth/me` with JWT-backed httpOnly cookie sessions (`rolesignal_session`). Frontend `AuthContext` drives nav auth state.
-- **Per-user saved searches** — Authenticated users can save, apply, check, edit, and delete their own saved searches. Cross-user access returns `404`. Responses do not expose `userId`.
-- **Saved-search checking and editing** — Apply vs **Check for new matches**, persisted `SavedSearchRun` / `SavedSearchMatch` rows, **New match** badges from `newMatchJobIds`, and inline edit for name, role query, and target companies. Criteria freshness shows **Updated since last check** when criteria changed since the latest check; checking again clears the warning.
-- **Company and source management** — `GET /companies` is public for search/company filtering. Company create, ATS source register/list/update, and ingestion endpoints require an authenticated admin (`ADMIN_EMAILS` allowlist).
-- **ATS ingestion** — **Greenhouse, Lever, and Ashby** connectors fetch live postings, store raw payloads, normalize jobs (including experience requirements), upsert idempotently, and record ingestion runs with connector errors.
-- **Admin-gated ingestion UI** — `/admin/ingestion` for admins only: source registration, source management, ingestion enqueue, and run history. Nav link is hidden unless `isAdmin` is true on the current user.
-- **Job lifecycle tracking** — `firstSeenAt`, `lastSeenAt`, `closedAt`, `missingRunCount`, conservative closure, and reopen detection across repeated syncs.
-- **Background worker** — BullMQ consumer for async ingestion and opt-in scheduled sync of enabled sources.
+## Current capabilities
 
-RoleSignal is **local/dev/demo-ready**, not production-deployed or multi-tenant. See [docs/ROADMAP.md](docs/ROADMAP.md) for completed milestones, deferred work, and planned branches.
+- **Explainable search** — Public company-targeted search with role-family, seniority, and specialization intent; experience-aware entry/new-grad matching; match tiers (Strong / Good / Possible / Low-confidence); Direct / Related / Broader result grouping; explicit fallback messaging; job detail drawer with human-readable explanations.
+- **Postgres candidate generation** — Tiered Postgres filters accelerate **default paginated search**. Saved searches and `pagination.mode: "all"` still use the full open-job corpus for correctness.
+- **Auth and user accounts** — Register, login, logout, and `GET /auth/me` with JWT-backed httpOnly cookie sessions (`rolesignal_session`).
+- **Per-user saved searches** — Save, apply, check, edit, and delete owned searches; persisted `SavedSearchRun` / `SavedSearchMatch` rows; **New match** badges; criteria freshness (**Updated since last check**); in-app notification bell with acknowledge state.
+- **ATS ingestion** — **Greenhouse, Lever, and Ashby** connectors fetch live postings, store raw payloads, normalize jobs, upsert idempotently, and record ingestion runs with connector errors.
+- **Job lifecycle tracking** — `firstSeenAt`, `lastSeenAt`, `closedAt`, `missingRunCount`, conservative closure, and reopen detection.
+- **Admin ingestion operations** — `/admin/ingestion` (admin only): company/source management, source discovery and bulk conversion, batch ingestion, source health overview, enqueue sync, run history.
+- **Background worker** — BullMQ consumer for async ingestion; opt-in scheduled ingestion and opt-in scheduled saved-search checks.
+- **Internal evaluation tooling** — Search relevance audit, labeled benchmark, search performance benchmark, and ingestion metrics report CLIs.
+
+## Measurable engineering highlights
+
+These are **latest local benchmark/report** figures from internal engineering artifacts—not production SLA claims. Regenerate with the CLIs in [Internal engineering reports](#internal-engineering-reports).
+
+| Area | Latest local result | Notes |
+| --- | --- | --- |
+| **Search perf (pre candidate generation)** | p50 1.1s, p95 1.8s, max 2.3s; 104,448 jobs scored across 48 timed executions | Baseline on 2,048 open jobs / 31 companies / 16 audit queries |
+| **Search perf (after candidate generation)** | p50 ~765ms, p95 ~1.2s, max ~1.5s; 35,211 jobs scored | Same corpus/query set; avg jobs scored/query ~734 vs ~2,176 before |
+| **Search perf (post title calibration)** | p50 ~779ms, p95 ~1234ms, max ~1385ms | Relevance/ranking fix branch; **no material latency regression** vs post-candidate-gen baseline |
+| **Fixture audit** | P@10 0.44, MRR 1.00 | Controlled fixture/evaluation corpus—not live production quality |
+| **Live audit** | P@10 0.23, MRR 0.73 | **Sparse live labels** (12/16 queries labeled); unlabeled top-K titles count as not relevant in metrics |
+| **Title calibration examples** | Fullstack: generic SWE demoted; staff fullstack promoted. Frontend: unrelated DevOps demoted; true frontend roles promoted | Ranking correctness fixes; not a performance feature |
+| **Tests (latest local validation)** | API 1065, web 204, worker 35 (**1304 total**) | Over **1,300 tests** across the monorepo |
+
+**Important scope notes:**
+
+- Candidate generation applies to **default paginated search only**. Saved-search checks use full-corpus search for correctness—not the faster candidate path.
+- Title calibration fixed ranking defects while preserving recent search performance. It did **not** improve latency.
+- Live audit metrics reflect **label sparsity** on the current ingested corpus; treat them as internal regression signals, not final product-quality scores.
 
 ## Tech stack
 
-- **Frontend:** React, TypeScript, Vite, React Router
+- **Frontend:** React, TypeScript, Vite, React Router, CSS
 - **Backend:** Node.js, Express, TypeScript
 - **Database:** PostgreSQL, Prisma
 - **Queue / worker:** Redis, BullMQ
-- **Testing:** Vitest, Supertest, React Testing Library (roughly 500 tests across API, worker, and web)
+- **Testing:** Vitest, Supertest, React Testing Library (over 1,300 tests across API, worker, and web)
 - **Local infrastructure:** Docker Compose (PostgreSQL and Redis)
 
 ## Prerequisites
@@ -61,6 +81,9 @@ Copy `.env.example` to `.env` and adjust as needed:
 | `JWT_EXPIRES_IN` | No | Token lifetime (default `7d`; supports `Nd` or `Nh`) |
 | `COOKIE_SECURE` | No | Set `true` when serving HTTPS (default off for local dev) |
 | `ADMIN_EMAILS` | No | Comma-separated allowlist of admin emails for ingestion admin access. Empty or unset means no admins. Admin status is derived at runtime from normalized email membership — not stored in the database. |
+| `SOURCE_STALE_THRESHOLD_MS` | No | Source staleness threshold for admin health signals |
+| `INGESTION_SCHEDULER_ENABLED` | No | Opt-in scheduled ingestion in worker (default off) |
+| `SAVED_SEARCH_CHECK_SCHEDULER_ENABLED` | No | Opt-in scheduled saved-search checks in worker (default off) |
 
 To demo ingestion admin, register a user whose email is listed in `ADMIN_EMAILS`, then sign in.
 
@@ -128,23 +151,26 @@ See [apps/worker/README.md](apps/worker/README.md) for scheduled ingestion, CLI 
 1. Open `http://localhost:5173` and search without signing in.
 2. Optionally select one or more target companies using the searchable company selector.
 3. Search for one of the demo queries below.
-4. Review ranked results. Each card shows score, matched signals, penalties, and an experience badge when applicable.
-5. Click a result to open the job detail drawer with metadata, lifecycle timestamps, experience requirements, and match explanation.
+4. Review ranked results: match tier badges, Direct / Related / Broader section headings when applicable, and fallback messaging when broader matches are shown.
+5. Click a result to open the job detail drawer with metadata, lifecycle timestamps, experience requirements, and a readable match explanation.
 6. Note the saved-search panel prompts you to **Sign in** while logged out.
 7. **Register** or **Sign in**, then **Save search** to persist the query and company filter.
 8. **Click** a saved search to apply it (normal search). **Check for new matches** runs a persisted check and surfaces **New match** badges.
-9. **Edit** a saved search (name, query, target companies). After criteria change, **Updated since last check** appears until you check again.
-10. If your account email is in `ADMIN_EMAILS`, open **Ingestion admin** to register a Greenhouse, Lever, or Ashby source and enqueue a sync.
+9. Use the **notification bell** to see unseen new-match alert state; acknowledge alerts from the bell menu.
+10. **Edit** a saved search (name, query, target companies). After criteria change, **Updated since last check** appears until you check again.
+11. If your account email is in `ADMIN_EMAILS`, open **Ingestion admin** for source health, discovery/conversion, source registration, and enqueue sync.
 
-For a fuller scripted demo (auth, saved-search edit/freshness, admin gating), see [docs/DEMO.md](docs/DEMO.md).
+For a fuller scripted demo (match experience, alerts, admin source health, discovery), see [docs/DEMO.md](docs/DEMO.md).
 
 ### Demo queries
 
 | Query | What to expect |
 | --- | --- |
-| `entry level software engineer` | Entry-level software engineering titles (for example, *New Grad Software Engineer*, *Software Engineer I*, *Backend Engineer I*) rank above senior IC, management, sales, and non-SWE roles. |
+| `entry level software engineer` | Entry-level software engineering titles rank above senior IC, management, sales, and non-SWE roles. |
 | `new grad software engineer` | New grad, university, early career, and rotational program titles surface near the top. |
 | `senior software engineer` | *Senior Software Engineer* and related senior IC titles rank above entry-level software engineering roles. |
+| `frontend software engineer` | Frontend-specialized titles rank above unrelated DevOps or generic SWE noise (stronger on live ingested corpus). |
+| `fullstack software engineer` | Fullstack titles and aligned SWE roles rank above generic unrelated software engineer listings. |
 | `sales engineer` | *Sales Engineer*, *Solutions Engineer*, and related pre-sales titles rank above generic software engineering roles. |
 | `backend engineer` | Backend, platform, and infrastructure engineering titles rank above unrelated product, data, and sales roles. |
 | `astronaut surgeon` | No meaningful matches; results should be empty under the relevance cutoff. |
@@ -153,586 +179,155 @@ You can also try the same queries against the API directly:
 
 ```bash
 curl -s "http://localhost:4000/search?query=entry%20level%20software%20engineer"
-curl -s "http://localhost:4000/search?query=new%20grad%20software%20engineer"
-curl -s "http://localhost:4000/search?query=senior%20software%20engineer"
-curl -s "http://localhost:4000/search?query=sales%20engineer"
-curl -s "http://localhost:4000/search?query=backend%20engineer"
-curl -s "http://localhost:4000/search?query=astronaut%20surgeon"
+curl -s "http://localhost:4000/search?query=frontend%20software%20engineer"
+curl -s "http://localhost:4000/search?query=fullstack%20software%20engineer"
 curl -s "http://localhost:4000/search?query=entry%20level%20software%20engineer&companySlugs=lumina-software,harbor-analytics,cedar-networks"
 ```
 
-## API reference
+## Internal engineering reports
+
+These CLIs write JSON and/or Markdown reports under `.tmp/` at the repo root (gitignored). They are internal engineering artifacts for local regression and benchmarking—not deployed observability.
+
+```bash
+# Search relevance audit (fixture mode by default; use --mode=live against local DB corpus)
+pnpm --filter @rolesignal/api search:audit
+pnpm --filter @rolesignal/api search:audit -- --mode=live --top=20
+
+# Search performance benchmark (live DB corpus; paginated candidate-generation path)
+pnpm --filter @rolesignal/api search:perf
+pnpm --filter @rolesignal/api search:perf -- --iterations=3 --warmup
+
+# Ingestion metrics report
+pnpm --filter @rolesignal/api ingestion:report
+pnpm --filter @rolesignal/api ingestion:report -- --recent-hours=24
+```
+
+Run `pnpm --filter @rolesignal/api search:audit -- --help` (and similar) for full flags.
+
+## API reference (abbreviated)
 
 Base URL: `http://localhost:4000`
 
-### `GET /health`
+Full route layout and flows are documented in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Below are the most common endpoints for local development and demos.
 
-Health check.
+### Health and auth
 
-**Response `200`:**
+| Method | Path | Auth | Purpose |
+| --- | --- | --- | --- |
+| `GET` | `/health` | Public | Health check |
+| `POST` | `/auth/register` | Public | Create account and session |
+| `POST` | `/auth/login` | Public | Sign in |
+| `POST` | `/auth/logout` | Session | Sign out |
+| `GET` | `/auth/me` | Optional | Current user or `null`; includes runtime `isAdmin` from `ADMIN_EMAILS` |
 
-```json
-{ "status": "ok" }
-```
+Session auth uses an httpOnly cookie (`rolesignal_session`). Admin status is **not** stored in the database.
 
-### Auth
+### Search and jobs
 
-Session auth uses an httpOnly cookie (`rolesignal_session`) set on register/login. The browser sends it automatically; curl clients must pass `--cookie`.
+| Method | Path | Auth | Purpose |
+| --- | --- | --- | --- |
+| `GET` | `/search` | Public | Rank open jobs against a query |
+| `GET` | `/jobs` | Public | List open jobs with company summary |
+| `GET` | `/companies` | Public (`scope=searchable` default) | Companies for search filtering |
+| `GET` | `/companies?scope=all` | Admin | All companies for admin UI |
 
-#### `POST /auth/register`
-
-Create an account and start a session.
-
-**Request body:**
-
-```json
-{
-  "email": "you@example.com",
-  "password": "your-password"
-}
-```
-
-**Response `201`:**
-
-```json
-{
-  "user": {
-    "id": "...",
-    "email": "you@example.com",
-    "isAdmin": false,
-    "createdAt": "...",
-    "updatedAt": "..."
-  }
-}
-```
-
-`isAdmin` is `true` when the normalized email is in `ADMIN_EMAILS`. Admin status is not stored in the database.
-
-#### `POST /auth/login`
-
-Sign in and refresh the session cookie. **Response `200`:** same user shape as register.
-
-#### `POST /auth/logout`
-
-Clear the session cookie. **Response `204`.**
-
-#### `GET /auth/me`
-
-Return the current user or `null`. Works without a session.
-
-**Response `200` (signed in):**
-
-```json
-{
-  "user": {
-    "id": "...",
-    "email": "you@example.com",
-    "isAdmin": true,
-    "createdAt": "...",
-    "updatedAt": "..."
-  }
-}
-```
-
-**Response `200` (signed out):**
-
-```json
-{ "user": null }
-```
-
-### `GET /companies`
-
-List companies. **Public** — no auth required (supports logged-out search and company filtering).
-
-**Response `200`:**
-
-```json
-{
-  "companies": [
-    {
-      "id": "...",
-      "name": "Lumina Software",
-      "slug": "lumina-software",
-      "websiteUrl": "https://lumina-software.example",
-      "createdAt": "...",
-      "updatedAt": "..."
-    }
-  ]
-}
-```
-
-### `POST /companies`
-
-Create a company. **Requires admin** (authenticated user whose email is in `ADMIN_EMAILS`).
-
-**Request body:**
-
-```json
-{
-  "name": "Acme Corp",
-  "slug": "acme-corp",
-  "websiteUrl": "https://acme.example"
-}
-```
-
-- `name` (required) — non-empty string
-- `slug` (optional) — URL-safe identifier; auto-generated from name when omitted
-- `websiteUrl` (optional) — string or `null`
-
-**Response `201`:**
-
-```json
-{
-  "company": {
-    "id": "...",
-    "name": "Acme Corp",
-    "slug": "acme-corp",
-    "websiteUrl": "https://acme.example",
-    "createdAt": "...",
-    "updatedAt": "..."
-  }
-}
-```
-
-**Response `401`:** not signed in. **Response `403`:** not an admin. **Response `409`:** duplicate slug.
-
-### `GET /jobs`
-
-List open jobs with nested company summary. **Public.**
-
-**Response `200`:**
-
-```json
-{
-  "jobs": [
-    {
-      "id": "...",
-      "companyId": "...",
-      "title": "New Grad Software Engineer",
-      "description": "...",
-      "location": "San Francisco, CA",
-      "jobUrl": "...",
-      "roleFamily": "software_engineering",
-      "seniority": "entry",
-      "employmentType": "full_time",
-      "experienceMinYears": 0,
-      "experienceMaxYears": 2,
-      "experienceRequirementText": "0-2 years of experience",
-      "experienceConfidence": "medium",
-      "status": "open",
-      "firstSeenAt": "...",
-      "lastSeenAt": "...",
-      "closedAt": null,
-      "reopenedAt": null,
-      "missingRunCount": 0,
-      "externalJobId": null,
-      "companySourceId": null,
-      "createdAt": "...",
-      "updatedAt": "...",
-      "company": {
-        "id": "...",
-        "name": "Lumina Software",
-        "slug": "lumina-software",
-        "websiteUrl": "https://lumina-software.example"
-      }
-    }
-  ]
-}
-```
-
-### `POST /companies/:companyId/sources/register`
-
-Register or reuse a `CompanySource` for an existing company. Supports **Greenhouse**, **Lever**, and **Ashby**. Does not run ingestion. **Requires admin.**
-
-**Request body:**
-
-```json
-{
-  "input": "https://boards.greenhouse.io/stripe",
-  "provider": "greenhouse"
-}
-```
-
-- `input` (required) — board/site slug or recognized provider URL (for example, `stripe`, `https://jobs.lever.co/acme`, `https://jobs.ashbyhq.com/exampleco`)
-- `provider` (optional) — `"greenhouse"` (default), `"lever"`, or `"ashby"`
-
-**Response `200`:**
-
-```json
-{
-  "id": "...",
-  "companyId": "...",
-  "provider": "greenhouse",
-  "externalId": "stripe",
-  "displayName": "Stripe Greenhouse board",
-  "enabled": true,
-  "outcome": "created"
-}
-```
-
-`outcome` is `"reused"` when a matching source already exists for the company.
-
-### `GET /companies/:companyId/sources`
-
-List registered ATS sources for a company (including disabled sources). Does not run ingestion. **Requires admin.**
-
-**Response `200`:**
-
-```json
-{
-  "sources": [
-    {
-      "id": "...",
-      "companyId": "...",
-      "provider": "greenhouse",
-      "externalId": "stripe",
-      "displayName": "Stripe Greenhouse board",
-      "enabled": true,
-      "lastSuccessfulRunAt": "...",
-      "createdAt": "...",
-      "updatedAt": "..."
-    }
-  ]
-}
-```
-
-**Response `404`:** company not found.
-
-### `GET /companies/:companyId/sources/:sourceId`
-
-Get one registered source by id within a company. **Requires admin.** A source id that belongs to another company returns `404`.
-
-**Response `200`:** same source object shape as a list item (top-level, not wrapped).
-
-**Response `404`:** company or source not found.
-
-### `PATCH /companies/:companyId/sources/:sourceId`
-
-Update editable source fields. Does not run ingestion. **Requires admin.**
-
-**Request body** (at least one field required):
-
-```json
-{
-  "enabled": false,
-  "displayName": "Stripe careers (Greenhouse)"
-}
-```
-
-- `enabled` (optional boolean)
-- `displayName` (optional string or `null`; empty string clears the label)
-
-**Response `200`:** updated source object (same shape as `GET` one source).
-
-**Response `400`:** missing or invalid body.
-
-**Response `404`:** company or source not found.
-
-### `POST /ingestion/sources/:companySourceId/run`
-
-Run ingestion synchronously for one enabled source. **Requires admin.**
-
-**Response `200`:**
-
-```json
-{
-  "ingestionRunId": "...",
-  "status": "success",
-  "jobsFetched": 12,
-  "jobsCreated": 8,
-  "jobsUpdated": 4,
-  "jobsClosed": 0
-}
-```
-
-**Response `404`:** source not found.
-
-**Response `409`:** source disabled.
-
-**Response `500`:** ingestion failed (includes `ingestionRunId` when available).
-
-### `POST /ingestion/sources/:companySourceId/enqueue`
-
-Enqueue async ingestion via BullMQ. Requires Redis, a running worker, and **admin** auth.
-
-**Request body** (optional):
-
-```json
-{ "triggeredBy": "api-enqueue" }
-```
-
-**Response `202`:**
-
-```json
-{
-  "status": "queued",
-  "queueName": "ingestion",
-  "jobName": "ingest-company-source",
-  "jobId": "...",
-  "companySourceId": "...",
-  "triggeredBy": "api-enqueue"
-}
-```
-
-**Response `503`:** Redis unavailable.
-
-### `GET /ingestion/sources/:companySourceId/runs`
-
-List recent ingestion runs for a source. **Requires admin.** Optional query parameter: `limit` (default 20, max 100).
-
-**Response `200`:**
-
-```json
-{
-  "companySourceId": "...",
-  "runs": [
-    {
-      "id": "...",
-      "status": "success",
-      "triggeredBy": "manual",
-      "startedAt": "...",
-      "finishedAt": "...",
-      "jobsFetched": 12,
-      "jobsCreated": 8,
-      "jobsUpdated": 4,
-      "jobsClosed": 0,
-      "errorMessage": null,
-      "connectorErrors": []
-    }
-  ]
-}
-```
-
-### `GET /ingestion/runs/:ingestionRunId`
-
-Get one ingestion run with company source context and connector errors. **Requires admin.**
-
-**Response `200`:** run object including nested `companySource` and `connectorErrors`.
-
-**Response `404`:** run not found.
-
-### `GET /search?query=...&companySlugs=...`
-
-Rank open jobs against a natural-language query. **Public.** Optionally limit results to selected companies.
-
-**Query parameters:**
+**`GET /search` query parameters:**
 
 - `query` (required) — non-empty search string
-- `companySlugs` (optional) — comma-separated company slugs (for example, `lumina-software,harbor-analytics`). When omitted, search runs across all open jobs. Unknown slugs return an empty result set with `200`.
+- `companySlugs` (optional) — comma-separated company slugs
+- `limit`, `offset` (optional) — pagination for default paginated search
 
-**Response `200`:**
+**Notable response fields:** each result includes `matchTier`, `matchCategory`, `matchedSignals`, `penalties`, and `isFallbackMatch`. `meta` includes pagination (`totalMatches`, `hasMore`, `limit`, `offset`), parsed `queryIntent`, and `matchGrouping` (strict/related/fallback counts and fallback copy).
 
-```json
-{
-  "query": "entry level software engineer",
-  "companySlugs": ["lumina-software", "harbor-analytics"],
-  "results": [
-    {
-      "job": { "...": "..." },
-      "score": 42,
-      "matchedSignals": ["query overlap: software, engineer"],
-      "penalties": ["title contains senior"]
-    }
-  ],
-  "meta": {
-    "resultCount": 1,
-    "searchedCompanySlugs": ["lumina-software", "harbor-analytics"],
-    "searchedCompanyCount": 2
-  }
-}
-```
+Default paginated search uses Postgres candidate generation. Saved-search checks use full-corpus search internally.
 
-Results are sorted by score descending. When scores tie, titles are ordered alphabetically. `companySlugs` is included only when a non-empty company filter was provided. `meta.resultCount` always matches `results.length`. When no company filter is applied, `meta` contains only `resultCount`.
+### Saved searches (authenticated)
 
-**Response `400`:**
+All `/saved-searches*` routes require a session. Cross-user access returns `404`.
 
-```json
-{ "error": "query is required" }
-```
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/saved-searches` | List owned saved searches |
+| `POST` | `/saved-searches` | Create |
+| `GET` | `/saved-searches/:id` | Get one |
+| `PATCH` | `/saved-searches/:id` | Update name, query, companies |
+| `DELETE` | `/saved-searches/:id` | Delete |
+| `POST` | `/saved-searches/:id/runs` | **Persisted check** — creates run/match rows and `newMatchJobIds` |
+| `POST` | `/saved-searches/:id/run` | Non-persistent preview only |
+| `POST` | `/saved-searches/:id/acknowledge-alerts` | Clear unseen bell alert state |
+| `POST` | `/saved-searches/:id/view-new-matches` | Mark new matches viewed |
+| `GET` | `/saved-searches/:id/runs` | Run history summaries |
+| `GET` | `/saved-searches/:id/runs/:runId` | Run detail with per-match metadata |
 
-### Saved searches
+**Apply** (click saved search row in UI) runs `GET /search` only—no persisted run.
 
-Saved searches are **authenticated and per-user**. All `/saved-searches*` routes require a valid session. Cross-user access returns `404`. Responses do not include `userId`.
+### Ingestion and admin (authenticated admin)
 
-The search UI uses two distinct actions:
-
-- **Apply** (click saved search row) — runs `GET /search` with the saved query; no persisted run.
-- **Check for new matches** — runs `POST /saved-searches/:id/runs`; creates `SavedSearchRun` and `SavedSearchMatch` rows and returns `newMatchJobIds`.
-
-`POST /saved-searches/:id/run` is a **non-persistent preview** (no run history); the UI check button does not use it.
-
-After editing criteria (query or target companies), the UI shows **Updated since last check** until the user runs **Check for new matches** again.
-
-#### `GET /saved-searches`
-
-List the current user's saved searches. **Requires auth.**
-
-**Response `200`:**
-
-```json
-{
-  "savedSearches": [
-    {
-      "id": "...",
-      "name": "Entry-level SWE",
-      "query": "entry level software engineer",
-      "companySlugs": ["lumina-software"],
-      "createdAt": "...",
-      "updatedAt": "..."
-    }
-  ]
-}
-```
-
-#### `POST /saved-searches`
-
-Create a saved search. **Requires auth.**
-
-**Request body:**
-
-```json
-{
-  "query": "entry level software engineer",
-  "companySlugs": ["lumina-software", "harbor-analytics"],
-  "name": "Entry-level SWE"
-}
-```
-
-- `query` (required) — non-empty string
-- `companySlugs` (optional) — array of company slugs
-- `name` (optional) — string or `null`
-
-**Response `201`:** `{ "savedSearch": { ... } }`
-
-#### `GET /saved-searches/:id`
-
-Get one saved search owned by the current user. **Response `404`** if not found or not owned.
-
-#### `PATCH /saved-searches/:id`
-
-Update `name`, `query`, and/or `companySlugs` (at least one field required). **Requires auth.**
-
-#### `DELETE /saved-searches/:id`
-
-Delete a saved search. **Response `204`** on success.
-
-#### `POST /saved-searches/:id/run`
-
-**Non-persistent preview.** Re-runs the saved query and returns current search results without creating run history. **Requires auth.**
-
-**Response `200`:**
-
-```json
-{
-  "savedSearch": { "...": "..." },
-  "search": { "...": "same shape as GET /search" }
-}
-```
-
-#### `POST /saved-searches/:id/runs`
-
-**Persisted check.** Creates a `SavedSearchRun`, stores `SavedSearchMatch` rows, and diffs against the prior run to compute new matches. **Requires auth.**
-
-**Response `201`:**
-
-```json
-{
-  "savedSearch": { "...": "..." },
-  "run": {
-    "id": "...",
-    "savedSearchId": "...",
-    "query": "entry level software engineer",
-    "companySlugs": ["lumina-software"],
-    "status": "success",
-    "startedAt": "...",
-    "finishedAt": "...",
-    "matchCount": 2,
-    "newMatchCount": 1
-  },
-  "search": { "...": "same shape as GET /search" },
-  "matches": [
-    {
-      "jobId": "...",
-      "rank": 1,
-      "score": 90,
-      "isNewMatch": true,
-      "matchedSignals": ["..."],
-      "penalties": []
-    }
-  ],
-  "newMatchJobIds": ["..."]
-}
-```
-
-#### `GET /saved-searches/:id/runs`
-
-List run summaries for a saved search (newest first). The UI uses the latest run for check status. Does not include per-match detail. **Requires auth.**
-
-**Response `200`:**
-
-```json
-{
-  "savedSearch": { "...": "..." },
-  "runs": [
-    {
-      "id": "...",
-      "savedSearchId": "...",
-      "query": "...",
-      "companySlugs": ["..."],
-      "status": "success",
-      "startedAt": "...",
-      "finishedAt": "...",
-      "matchCount": 2,
-      "newMatchCount": 1
-    }
-  ]
-}
-```
-
-#### `GET /saved-searches/:id/runs/:runId`
-
-Run detail with per-match metadata (`jobId`, `rank`, `score`, `isNewMatch`, signals, penalties). Does not embed full job objects. **Requires auth.**
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/ingestion/source-health` | Source health overview (rollups, needs-attention, open jobs, recent errors) |
+| `GET` | `/ingestion/sources` | List sources across companies |
+| `POST` | `/ingestion/sources/:companySourceId/run` | Synchronous ingestion |
+| `POST` | `/ingestion/sources/:companySourceId/enqueue` | Async ingestion via BullMQ |
+| `POST` | `/ingestion/sources/batch-runs` | Batch enqueue |
+| `GET` | `/ingestion/sources/:companySourceId/runs` | Recent runs for a source |
+| `GET` | `/ingestion/runs/:ingestionRunId` | Run detail with connector errors |
+| `POST` | `/companies` | Create company |
+| `POST` | `/companies/bulk-import` | Bulk import companies |
+| `POST` | `/companies/:companyId/sources/register` | Register Greenhouse, Lever, or Ashby source |
+| `GET/PATCH` | `/companies/:companyId/sources/:sourceId` | List/get/update sources |
+| `POST` | `/companies/:companyId/source-discoveries/run` | Run ATS discovery for a company |
+| `GET` | `/companies/:companyId/source-discoveries` | List discoveries |
+| `POST` | `/companies/:companyId/source-discoveries/:id/convert` | Convert discovery to source |
+| `GET` | `/source-discoveries/actionable` | Actionable discoveries queue |
+| `POST` | `/source-discoveries/bulk-convert` | Bulk convert discoveries |
+| `POST` | `/source-discoveries/batch-runs` | Batch discovery run |
 
 ## How search scoring works
 
-Search is deterministic rule-based scoring, not embeddings or LLM ranking.
+Search is **deterministic rule-based scoring**, not embeddings, LLM ranking, or semantic search.
 
-1. **Query normalization** — The query is trimmed, lowercased, punctuation is removed, and whitespace is collapsed before matching.
-2. **Role family intent** — The engine infers whether the query targets software engineering, sales engineering, or another focus. A sales query treats generic "engineer" overlap differently from a software engineering query.
-3. **Seniority intent** — The engine detects entry-level, senior IC, and management signals in the query (for example, "entry", "senior", "manager").
-4. **Experience alignment** — For entry-level and new-grad queries, listed experience requirements can add matched signals or penalties (surfaced in result cards and the job detail drawer).
-5. **Matched signals** — Positive evidence is recorded in `matchedSignals` (title/metadata matches, query token overlap, role-family alignment).
-6. **Penalties** — Mismatches reduce the score and are listed in `penalties` (for example, a senior title when the query asks for entry level).
-7. **Ranked results** — Each open job receives a score from 0–100. Jobs scoring below the relevance threshold are omitted. Remaining results are ordered highest score first.
+1. **Query normalization** — Trim, lowercase, strip punctuation, collapse whitespace.
+2. **Intent detection** — Role family, seniority, specialization (backend/frontend/fullstack/platform/etc.), and requested skills.
+3. **Candidate selection** — Default paginated search uses tiered Postgres filters to fetch a candidate set; saved searches and `pagination.mode: "all"` score the full open corpus.
+4. **Scoring** — Title/metadata overlap, role-family alignment, specialization evidence, experience alignment for entry/new-grad intent, and mismatch penalties.
+5. **Match presentation** — Results receive `matchTier` and `matchCategory` (strict / related / broader_fallback). UI groups Direct, Related, and Broader matches with explicit fallback messaging when strict specialization matches are sparse.
+6. **Ranked results** — Scores 0–100; jobs below the relevance threshold are omitted; remaining results ordered highest score first.
 
-Every result includes the explanation fields so you can see why a job ranked where it did.
+Every result includes explanation fields so you can see why a job ranked where it did.
 
 ## How ingestion and lifecycle tracking work
 
-1. **Source registration** — An admin registers a Greenhouse, Lever, or Ashby board/site slug or URL as a `CompanySource` linked to a company (`provider` field selects the connector).
-2. **Fetch and persist** — The connector pulls job listings, stores each raw payload in `raw_job_posts`, and normalizes title, location, URL, taxonomy fields, and experience requirements.
-3. **Upsert jobs** — Normalized jobs are created or updated idempotently with `lastSeenAt` refreshed on every successful sighting.
-4. **Closure rule** — Jobs missing from consecutive successful syncs increment `missingRunCount`; after a configurable threshold, status moves to closed and `closedAt` is set.
-5. **Reopen detection** — A previously closed job that reappears is reopened with `reopenedAt` and lifecycle counters reset.
-6. **Observability** — Each run records counts (`jobsFetched`, `jobsCreated`, `jobsUpdated`, `jobsClosed`) and any connector errors. The ingestion admin UI at `/admin/ingestion` exposes registration, enqueue, and run history for admin users.
+1. **Source registration** — An admin registers a Greenhouse, Lever, or Ashby board/site slug or URL as a `CompanySource` linked to a company.
+2. **Discovery (optional)** — Admin can scan company careers pages for ATS links, review discoveries, and convert them to sources (including bulk conversion).
+3. **Fetch and persist** — Connectors pull listings, store raw payloads in `raw_job_posts`, and normalize title, location, URL, taxonomy fields, and experience requirements.
+4. **Upsert jobs** — Normalized jobs are created or updated idempotently with `lastSeenAt` refreshed on every successful sighting.
+5. **Closure rule** — Jobs missing from consecutive successful syncs increment `missingRunCount`; after a threshold, status moves to closed and `closedAt` is set.
+6. **Reopen detection** — A previously closed job that reappears is reopened with `reopenedAt` and lifecycle counters reset.
+7. **Observability** — Each run records counts and connector errors. Admin UI exposes source health, registration, discovery, enqueue, and run history.
 
 ## Running tests
 
 ```bash
+pnpm typecheck
 pnpm --filter @rolesignal/api test
-pnpm --filter @rolesignal/worker test
 pnpm --filter @rolesignal/web test
+pnpm --filter @rolesignal/worker test
 ```
 
-Vitest covers search ranking, experience alignment, ingestion lifecycle, multi-provider connectors, auth, saved-search routes, company/source routes, repositories, worker job processing, and web display utilities (roughly 500 tests across API, worker, and web as of this docs update).
+The monorepo has over **1,300 tests**. Latest local validation: API **1065**, web **204**, worker **35** (**1304** total).
 
 ## Current limitations
 
 - **Local/dev/demo scope** — Not production-deployed; no hosted multi-tenant environment.
 - **Demo search uses seeded data** — Demo queries exercise hand-authored seed jobs. Live ingested jobs appear in search after a successful ATS sync.
-- **Admin access is an email allowlist** — `ADMIN_EMAILS` gates ingestion admin; there is no `User.isAdmin` column, RBAC, or admin-management UI.
-- **No alerts or scheduled checks** — No in-app notifications, email, quotas, subscriptions, or background saved-search evaluation.
-- **No dedicated check-summary API** — Latest check status is inferred from `GET /saved-searches/:id/runs` (optional polish: `feat/saved-search-check-summary-api`).
+- **Admin access is an email allowlist** — `ADMIN_EMAILS` gates ingestion admin; no `User.isAdmin` column, full RBAC, or admin-management UI.
+- **No email or push alerts** — In-app saved-search alert state exists (bell, badges, acknowledge); no outbound notifications or subscriptions.
+- **Scheduled saved-search checks are opt-in** — Set `SAVED_SEARCH_CHECK_SCHEDULER_ENABLED=true` in the worker; not a user-facing scheduling product yet.
+- **Saved searches use full-corpus search** — Correctness over the faster paginated candidate-generation path.
+- **Live relevance labels are sparse** — Live audit metrics are useful internally but not representative of final search quality without more label coverage.
+- **Cross-source deduplication deferred** — Same job on multiple ATS sources may appear as separate rows.
+- **No embeddings or semantic search** — Matching is deterministic and explainable by design.
 - **Scheduled ingestion is opt-in** — Set `INGESTION_SCHEDULER_ENABLED=true` to enable periodic sync in the worker.
 
 Planned next work is listed in [docs/ROADMAP.md](docs/ROADMAP.md).
@@ -742,7 +337,7 @@ Planned next work is listed in [docs/ROADMAP.md](docs/ROADMAP.md).
 ```text
 apps/api              Express API, search engine, connectors, ingestion, auth, saved searches
 apps/web              React UI (search, auth, saved searches, ingestion admin)
-apps/worker           BullMQ consumer and optional scheduled ingestion
+apps/worker           BullMQ consumer and optional scheduled ingestion / saved-search checks
 packages/shared       Shared TypeScript types
 packages/ingestion-queue
                       BullMQ queue definitions shared by API and worker
@@ -752,9 +347,10 @@ docs                  Project spec, architecture, roadmap, demo guide
 
 ## Further reading
 
-- [docs/DEMO.md](docs/DEMO.md) — scripted local demo (search, auth, saved searches, ingestion admin)
+- [docs/DEMO.md](docs/DEMO.md) — scripted local demo (search, match experience, alerts, admin)
 - [docs/PROJECT_SPEC.md](docs/PROJECT_SPEC.md) — product problem and MVP scope
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — system layout and layering
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — system layout, search/ingestion flows, evaluation tooling
 - [docs/ROADMAP.md](docs/ROADMAP.md) — completed milestones and planned branches
+- [docs/ATS_INGESTION_DESIGN.md](docs/ATS_INGESTION_DESIGN.md) — ingestion pipeline design and implementation notes
 - [apps/worker/README.md](apps/worker/README.md) — worker setup, async ingestion, and scheduling
 - [AGENTS.md](AGENTS.md) — engineering conventions for contributors and AI assistants

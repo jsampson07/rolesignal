@@ -1,18 +1,25 @@
 # RoleSignal Demo Guide
 
-Practical walkthrough for local demos. For setup commands and env vars (`JWT_SECRET`, `ADMIN_EMAILS`, etc.), see [README.md](../README.md).
+Practical walkthrough for local demos and portfolio/interview presentations. For setup commands and env vars (`JWT_SECRET`, `ADMIN_EMAILS`, etc.), see [README.md](../README.md).
 
 **Prerequisites:** API and web running (`pnpm --filter @rolesignal/api dev` and `pnpm --filter @rolesignal/web dev`, or root `pnpm dev` with Redis up).
 
+**Positioning:** RoleSignal is local/dev/demo-ready and portfolio-ready—not production-deployed. Search is deterministic and explainable, not embeddings or LLM ranking.
+
 ---
 
-## Demo A: Public search and match explanations
+## Demo A: Public search, match experience, and explanations
+
+**Talk track:** Users care about specific companies, but ATS titles are inconsistent. RoleSignal ranks by role intent and explains each result.
 
 1. Open `http://localhost:5173` without signing in.
 2. Optionally filter by one or more companies in the company selector (`GET /companies` is public).
-3. Run a demo query, for example `entry level software engineer`.
-4. Review compact result cards: score, matched signals, penalties, and experience badge when present.
-5. Open a result in the job detail drawer. Inspect role metadata, lifecycle timestamps, experience requirement fields, and the match explanation.
+3. Run a demo query, for example `entry level software engineer` or `frontend software engineer`.
+4. Review result cards:
+   - Match tier badges: **Strong match**, **Good match**, **Possible match**, **Low-confidence match**
+   - Section headings when applicable: **Direct matches**, **Related matches**, **Broader matches**
+   - Fallback banner when strict specialization matches are sparse (headline + detail from `meta.matchGrouping`)
+5. Open a result in the job detail drawer. Inspect role metadata, lifecycle timestamps, experience requirement fields, match tier/category, and the readable match explanation (not raw-score-only presentation).
 6. In the **Saved searches** panel, confirm the sign-in prompt: logged-out users cannot save or check searches.
 
 | Query | What to expect |
@@ -20,6 +27,8 @@ Practical walkthrough for local demos. For setup commands and env vars (`JWT_SEC
 | `entry level software engineer` | Entry-level SWE titles rank above senior, management, sales, and unrelated roles. |
 | `new grad software engineer` | New grad / university / early career titles near the top. |
 | `senior software engineer` | Senior IC titles above entry-level SWE. |
+| `frontend software engineer` | Frontend-specialized titles above unrelated DevOps/generic SWE noise (stronger with live ingested corpus). |
+| `fullstack software engineer` | Fullstack and aligned SWE titles above generic unrelated listings. |
 | `sales engineer` | Pre-sales titles above generic SWE. |
 | `backend engineer` | Backend/platform titles above unrelated roles. |
 | `astronaut surgeon` | Empty results under the relevance cutoff. |
@@ -27,6 +36,8 @@ Practical walkthrough for local demos. For setup commands and env vars (`JWT_SEC
 ---
 
 ## Demo B: Auth and per-user saved searches
+
+**Talk track:** Saved searches are per-user, persisted, and diffed across checks.
 
 1. Click **Register** (or **Sign in** if you already have an account).
 2. Create an account with email and password (minimum 8 characters).
@@ -40,20 +51,28 @@ Practical walkthrough for local demos. For setup commands and env vars (`JWT_SEC
 
 **Cross-user isolation:** A second user does not see the first user's saved searches. API access to another user's id returns `404`.
 
----
-
-## Demo C: Edit saved searches and criteria freshness
-
-1. While signed in, click **Edit** on a saved search.
-2. Change the name, role query, and/or target companies, then **Save** (one action persists all changed fields).
-3. The panel shows **Updated since last check** — criteria differ from the latest checked run. Prior new-match/check status is suppressed until you check again.
-4. Click **Check for new matches** — the freshness warning clears and check status reflects the new criteria.
+**Performance note for interviews:** Saved-search checks use **full-corpus search** (`pagination.mode: "all"`) for correctness. They do not use the faster Postgres candidate-generation path used by default paginated search.
 
 ---
 
-## Demo D: Admin-gated ingestion (optional)
+## Demo C: Saved-search alerts, edit, and criteria freshness
 
-Set `ADMIN_EMAILS` in `.env` to include the demo account's email (comma-separated, normalized). Restart the API after changing env vars.
+**Talk track:** The app tracks unseen new-match alert state in-product without email or push notifications.
+
+1. After a check that finds new matches, note the **notification bell** in the nav with unseen count.
+2. Open the bell menu to see which saved searches have unseen alerts; acknowledge from the menu (`POST /saved-searches/:id/acknowledge-alerts`).
+3. Click **Edit** on a saved search.
+4. Change the name, role query, and/or target companies, then **Save** (one action persists all changed fields).
+5. The panel shows **Updated since last check** — criteria differ from the latest checked run. Prior new-match/check status is suppressed until you check again.
+6. Click **Check for new matches** — the freshness warning clears and check status reflects the new criteria.
+
+---
+
+## Demo D: Admin source health overview
+
+**Talk track:** Ingestion is observable—admins can see which sources need attention before diving into run logs.
+
+Set `ADMIN_EMAILS` in `.env` to include the demo account's email. Restart the API after changing env vars.
 
 **Non-admin or logged-out:**
 
@@ -64,11 +83,32 @@ Set `ADMIN_EMAILS` in `.env` to include the demo account's email (comma-separate
 
 1. Sign in with an allowlisted email.
 2. Open **Ingestion admin** (`/admin/ingestion`).
-3. Create or select a company.
-4. Register an ATS source — **Greenhouse**, **Lever**, or **Ashby** with a board/site slug or URL.
-5. Enable the source and **enqueue** ingestion (requires Redis and the worker).
-6. Watch the runs table; open a run in the detail drawer for counts and connector errors.
-7. After a successful sync, new jobs appear in search alongside seeded data.
+3. Review the **Source health overview** panel (`GET /ingestion/source-health`):
+   - Provider rollups, healthy/stale/failing counts
+   - Open job counts and recent connector-error counts
+   - **Needs attention** filter and per-source investigate flow
+4. Use investigate to jump into source/run context for a problematic source.
+
+---
+
+## Demo E: Source discovery and conversion (optional)
+
+**Talk track:** Admins can discover ATS links from careers pages and convert them into ingestible sources, including bulk workflows.
+
+1. In **Ingestion admin**, select or create a company with a careers URL.
+2. Run **source discovery** for the company (`POST /companies/:companyId/source-discoveries/run`).
+3. Review discoveries; **reject** or **convert** individual items.
+4. Optionally use the **actionable discoveries** queue (`GET /source-discoveries/actionable`) and **bulk convert** (`POST /source-discoveries/bulk-convert`).
+5. After conversion, enable the source and enqueue ingestion (requires Redis and worker).
+
+---
+
+## Demo F: Async ingestion (optional)
+
+1. Start the worker: `pnpm --filter @rolesignal/worker dev` (Redis required).
+2. Register or select a Greenhouse, Lever, or Ashby source and **enqueue** ingestion.
+3. Watch the runs table; open a run in the detail drawer for counts and connector errors.
+4. After a successful sync, new jobs appear in search alongside seeded data.
 
 Seed output includes a **Stripe Greenhouse** `companySourceId` for curl-based sync. Admin session cookie required:
 
@@ -82,10 +122,36 @@ curl -s -X POST "http://localhost:4000/ingestion/sources/<companySourceId>/enque
 
 ---
 
+## Demo G: Internal evaluation reports (optional appendix)
+
+**Talk track:** Search and ingestion quality are measured with internal CLIs—not implied production observability.
+
+Regenerate local reports (outputs under `.tmp/`, gitignored):
+
+```bash
+pnpm --filter @rolesignal/api search:audit -- --mode=live
+pnpm --filter @rolesignal/api search:perf -- --iterations=3 --warmup
+pnpm --filter @rolesignal/api ingestion:report
+```
+
+When presenting metrics:
+
+- **Fixture audit** (P@10, MRR) — controlled evaluation corpus
+- **Live audit** — useful regression signal, but **live labels are sparse** (not final product-quality scores)
+- **Search perf** — service-level benchmark on paginated candidate-generation path; cite before/after candidate generation separately from title calibration (ranking correctness, not latency improvement)
+- **Saved searches** — full-corpus path; do not claim candidate-generation perf applies to checks
+
+See [README.md](../README.md#measurable-engineering-highlights) for latest local benchmark figures and caveats.
+
+---
+
 ## What this demo does not show
 
-- Automated alerts, email, or scheduled saved-search checks
-- Check quotas, subscriptions, or production hosting
-- Database-stored admin roles or admin-management UI
+- Production hosting or multi-tenant deployment
+- Email, push, or subscription alerts
+- Full RBAC or database-stored admin roles
+- Embeddings, LLM ranking, or semantic search
+- Cross-source job deduplication
+- User-facing scheduled saved-search product (worker scheduler is opt-in env behavior only)
 
-See [docs/ROADMAP.md](ROADMAP.md) for remaining future work.
+See [docs/ROADMAP.md](ROADMAP.md) for completed work and planned branches. Next likely technical branch: `feat/search-live-label-coverage`.

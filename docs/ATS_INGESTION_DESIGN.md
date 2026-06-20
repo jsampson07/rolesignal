@@ -1,10 +1,27 @@
 # ATS Ingestion Pipeline — Engineering Design
 
-> **Historical design doc.** The ingestion pipeline described here has been implemented for **Greenhouse, Lever, and Ashby**, including raw storage, lifecycle tracking, worker enqueue/schedule, and the `/admin/ingestion` UI. Ingestion and source-management API routes plus the admin UI are gated by an **`ADMIN_EMAILS` env allowlist** (not a database admin role). `GET /companies` remains public for search. For current setup and API behavior, see [README.md](../README.md) and [ROADMAP.md](ROADMAP.md). This file is retained as design context for contributors.
+> **Design + implementation reference.** The ingestion pipeline described here is **implemented** for **Greenhouse, Lever, and Ashby**, including raw storage, lifecycle tracking (closure/reopen), worker enqueue/schedule, source discovery and bulk conversion, admin source health overview, ingestion metrics reporting, and the `/admin/ingestion` UI. Ingestion and source-management API routes plus the admin UI are gated by an **`ADMIN_EMAILS` env allowlist** (not a database admin role). `GET /companies` remains public for search (`scope=searchable` default). For current setup and API behavior, see [README.md](../README.md), [docs/ARCHITECTURE.md](ARCHITECTURE.md), and [ROADMAP.md](ROADMAP.md). Earlier sections retain design rationale; §15 PR sequence is **historical**.
 
-**Original status:** Design (pre-implementation)  
-**Branch target:** `docs/ats-ingestion-design`  
-**Audience:** Contributors implementing Phase 2 ingestion in this monorepo
+**Current status:** Implemented (local/dev/demo scope)  
+**Audience:** Contributors extending ingestion, discovery, or admin observability in this monorepo
+
+## Implementation status (2026)
+
+| Capability | Status |
+| --- | --- |
+| Greenhouse / Lever / Ashby connectors | Shipped |
+| `CompanySource`, `RawJobPost`, `IngestionRun`, `ConnectorError` | Shipped |
+| `Job.externalJobId`, `Job.companySourceId`, upsert by source + external id | Shipped |
+| Lifecycle: `firstSeenAt`, `lastSeenAt`, `closedAt`, `missingRunCount`, reopen | Shipped |
+| Manual sync + async BullMQ enqueue + batch enqueue | Shipped |
+| Opt-in scheduled ingestion (worker) | Shipped |
+| `/admin/ingestion` UI | Shipped |
+| Per-company source discovery + review/convert | Shipped |
+| Batch discovery + bulk convert | Shipped |
+| `GET /ingestion/source-health` + admin health overview UI | Shipped |
+| `pnpm --filter @rolesignal/api ingestion:report` | Shipped |
+| Cross-source deduplication | Deferred |
+| Production deployment | Deferred |
 
 This document describes how RoleSignal should ingest public job postings from applicant tracking systems (ATS), starting with Greenhouse. It is aligned with the codebase (`apps/api`, `apps/worker`, `prisma`, `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, `AGENTS.md`).
 
@@ -12,9 +29,13 @@ This document describes how RoleSignal should ingest public job postings from ap
 
 ## 1. Problem and goal
 
-### Problem
+### Problem (original)
 
-Today, all jobs in PostgreSQL come from `prisma/seed.ts`. Search, ranking, and company filtering work against that static dataset. Users cannot discover roles that appear or disappear on real company career pages, and there is no audit trail for what was fetched from an ATS or when a posting closed.
+Initially, all jobs in PostgreSQL came from `prisma/seed.ts`. Search and ranking needed a path to real ATS data with an audit trail for fetches, normalization, and posting closure.
+
+### Current state
+
+The corpus is **hybrid**: hand-authored seed jobs for local ranking demos plus ingested open jobs from configured `CompanySource` rows. Search reads all `status = open` jobs. Admin tooling covers registration, discovery, conversion, health, runs, and metrics reporting.
 
 ### Goal
 
@@ -51,9 +72,9 @@ Without ingestion, RoleSignal remains a search demo. With ingestion, the same se
 
 ---
 
-## 3. Initial scope: Greenhouse first, Lever later
+## 3. ATS providers: Greenhouse, Lever, and Ashby (all implemented)
 
-### Greenhouse (first connector)
+### Greenhouse
 
 - **Public Job Board API** (no API key for read-only board listings):  
   `GET https://boards-api.greenhouse.io/v1/boards/{board_token}/jobs`
@@ -62,12 +83,17 @@ Without ingestion, RoleSignal remains a search demo. With ingestion, the same se
 - **Configuration per company:** `board_token` (Greenhouse board slug), stored on a future `CompanySource` row.
 - **Realistic MVP companies:** add 1–3 real Greenhouse boards in seed or admin config after schema lands; keep fictional seed companies for local ranking demos if desired.
 
-### Lever (later)
+### Lever
 
-- Different URL shape and JSON schema; implement as a second `AtsProvider` after Greenhouse path is proven.
-- Same normalized external job type and ingestion service; only connector + field mapping differ.
+- Implemented as a second `AtsProvider` with provider-specific URL parsing and field mapping.
+- Same normalized external job type and ingestion service as Greenhouse.
 
-### Explicitly not in first connector PR
+### Ashby
+
+- Implemented as a third `AtsProvider` (`jobs.ashbyhq.com` site slugs and URLs).
+- Registered via `POST /companies/:companyId/sources/register` with `provider: "ashby"`.
+
+### Explicitly not in scope
 
 Workday scraping, LinkedIn, authenticated ATS admin APIs, and “every ATS” (`docs/PROJECT_SPEC.md` out of scope).
 
@@ -79,7 +105,7 @@ Connectors live under **`apps/api/src/connectors/`** (or a shared package later 
 
 ```typescript
 /** Which ATS implementation to use. */
-export type AtsProvider = "greenhouse" | "lever";
+export type AtsProvider = "greenhouse" | "lever" | "ashby";
 
 /** Resolved config for one company source (from DB, validated). */
 export type CompanySourceConfig = {
@@ -233,7 +259,7 @@ Introduce a **`CompanySource`** model (name aligns with ROADMAP `company_sources
 | --- | --- |
 | `id` | cuid primary key |
 | `companyId` | FK → `Company` |
-| `provider` | `greenhouse` \| `lever` |
+| `provider` | `greenhouse` \| `lever` \| `ashby` |
 | `externalId` | Greenhouse `board_token` |
 | `displayName` | Optional label (“Greenhouse board”) |
 | `enabled` | Skip fetch when false |
@@ -262,6 +288,13 @@ Introduce a **`CompanySource`** model (name aligns with ROADMAP `company_sources
 - Validates that the company exists; creates or reuses a row keyed by `(companyId, provider, externalId)`.
 - Returns `outcome: "created" | "reused"` plus source fields. Reuse does not mutate `enabled`, `displayName`, or `lastSuccessfulRunAt`.
 - Does not trigger ingestion automatically; use existing ingestion endpoints with the returned `id`.
+
+**Source discovery (implemented):**
+
+- `POST /companies/:companyId/source-discoveries/run` — scan company careers URL for ATS links.
+- `GET /companies/:companyId/source-discoveries` — list discoveries (optional `status` filter).
+- `POST .../:discoveryId/reject` and `POST .../:discoveryId/convert` — review workflow.
+- `GET /source-discoveries/actionable`, `POST /source-discoveries/bulk-convert`, `POST /source-discoveries/batch-runs` — batch discovery and bulk conversion.
 
 **Linking companies:**
 
@@ -294,15 +327,14 @@ The schema already includes `status`, `firstSeenAt`, and `lastSeenAt` on `Job`. 
 | --- | --- |
 | First time `externalJobId` seen | `firstSeenAt = now`, `lastSeenAt = now`, `status = open` |
 | Seen again on successful run | Update normalized fields; `lastSeenAt = now`; keep `firstSeenAt` |
-| Not seen on successful run | Phase 3: `missingRunCount++`; if ≥ N consecutive successful runs, set `status = closed`, `closedAt = now` |
-| Reappears after close | New open row or reopen same row if same `externalJobId` (prefer **reopen** same row: reset `status = open`, update `lastSeenAt`) |
+| Not seen on successful run | `missingRunCount++`; after threshold consecutive successful runs, set `status = closed`, `closedAt = now` |
+| Reappears after close | **Reopen** same row when same `externalJobId` returns: reset `status = open`, set `reopenedAt`, refresh `lastSeenAt` |
 
-**Phase 2 (minimal):**
+**Implemented behavior:**
 
-- Always bump `lastSeenAt` for fetched ids.
-- Do **not** close jobs until `missingRunCount` / `closedAt` columns exist (ROADMAP Phase 3), **or** implement a conservative `closeAfterMissedRuns = 2` if column added early.
-
-**Phase 3 (ROADMAP):** `closed_at`, `missing_run_count`, documented closure rule.
+- Always bump `lastSeenAt` for fetched ids on successful runs.
+- Conservative closure after repeated misses; reopen detection when the same `externalJobId` reappears.
+- Only `status = open` jobs are searchable.
 
 **Search:** Only `status = open` jobs are searchable (current `findOpenWithCompany` behavior).
 
@@ -333,10 +365,12 @@ The schema already includes `status`, `firstSeenAt`, and `lastSeenAt` on `Job`. 
 | `retryable` | boolean |
 | `rawContext` | JSON snippet (no secrets) |
 
-**Observability MVP:**
+**Observability (implemented):**
 
-- `GET /ingestion/runs?companySourceId=` or `GET /companies/:slug/ingestion-status` returning last run + counts.
-- Log structured lines in API/worker: `ingestion.run.completed` with ids and counts.
+- `GET /ingestion/sources/:companySourceId/runs`, `GET /ingestion/runs/:ingestionRunId` with connector errors
+- `GET /ingestion/source-health` — provider rollups, needs-attention, open jobs, recent connector errors (admin)
+- `/admin/ingestion` UI — source health overview, run history, investigate flow
+- `pnpm --filter @rolesignal/api ingestion:report` — internal metrics report CLI (outputs under `.tmp/ingestion-eval`, gitignored)
 
 ---
 
@@ -387,15 +421,16 @@ The schema already includes `status`, `firstSeenAt`, and `lastSeenAt` on `Job`. 
 
 ---
 
-## 13. Worker / BullMQ / Redis plan (later)
+## 13. Worker / BullMQ / Redis (implemented)
 
 **Current state:**
 
 - `docker-compose.yml` runs Redis on `6379`.
-- `apps/worker/src/index.ts` only logs `REDIS_URL`; no BullMQ dependency yet.
-- `apps/api` has no queue producers.
+- `apps/worker` consumes BullMQ `ingest-company-source` jobs via `@rolesignal/ingestion-queue`.
+- `apps/api` enqueues via `POST /ingestion/sources/:companySourceId/enqueue` and batch endpoints.
+- Opt-in schedulers: `INGESTION_SCHEDULER_ENABLED`, `SAVED_SEARCH_CHECK_SCHEDULER_ENABLED` (see root `.env.example` and `apps/worker/README.md`).
 
-**Target architecture** (unchanged from `docs/ARCHITECTURE.md`):
+**Architecture:**
 
 ```text
 API or cron → enqueue IngestionJob(companySourceId)
@@ -417,24 +452,24 @@ API or cron → enqueue IngestionJob(companySourceId)
 
 ---
 
-## 14. Out of scope for the first implementation
+## 14. Out of scope / deferred
 
-- Lever connector implementation (interface only / stub ok).
-- Closing jobs after missed runs (unless schema PR adds `missingRunCount` early).
-- Saved searches, alerts, auth, admin UI polish.
-- Full-text search / embeddings on descriptions.
+- Cross-source job deduplication (same role on multiple ATS sources).
 - Workday, LinkedIn, scraping non-ATS career pages.
+- Full-text search / embeddings on descriptions (search uses deterministic ranking on normalized fields).
 - Raw payload retention GC, S3 archival.
 - Multi-region rate-limit coordination.
-- Per-job Greenhouse detail fetch if list endpoint is sufficient.
-- Changing search ranking algorithms (ingestion only feeds existing `Job` fields).
-- Prisma schema / migrations in the design-doc PR itself.
+- Production deployment and hosted multi-tenant operations.
+- Email/push alerts for new matches (in-app saved-search alert state exists separately).
+- Full RBAC; admin remains `ADMIN_EMAILS` allowlist.
 
 ---
 
-## 15. Suggested PR sequence after this design doc
+## 15. Suggested PR sequence (historical — completed)
 
-Small, reviewable PRs in dependency order:
+The sequence below guided initial delivery. All items through lifecycle, worker, admin, discovery, source health, and metrics reporting are **shipped** on `main`.
+
+Small, reviewable PRs in dependency order (historical):
 
 | # | PR focus | Delivers |
 | --- | --- | --- |
