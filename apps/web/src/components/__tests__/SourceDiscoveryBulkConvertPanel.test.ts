@@ -36,6 +36,7 @@ const baseProps = {
   newlySurfacedDiscoveryIds: [],
   isLoading: false,
   isRefreshing: false,
+  refreshTimedOut: false,
   isConverting: false,
   errorMessage: null,
   convertRequestErrorMessage: null,
@@ -110,6 +111,18 @@ describe("SourceDiscoveryBulkConvertPanel", () => {
     );
 
     expect(html).not.toContain("new discovered source");
+  });
+
+  it("renders a timeout warning when post-batch refresh times out", () => {
+    const html = renderToStaticMarkup(
+      createElement(SourceDiscoveryBulkConvertPanel, {
+        ...baseProps,
+        refreshTimedOut: true,
+      }),
+    );
+
+    expect(html).toContain("Try Refresh list");
+    expect(html).toContain("admin-status-banner--warning");
   });
 
   it("renders a compact failed conversions section when failures are present", () => {

@@ -162,4 +162,10 @@ describe("SourceHealthOverviewPanel", () => {
       ),
     ).toContain("Failed to load overview");
   });
+
+  it("renders a bounded scroll container for the main source table", () => {
+    const html = renderToStaticMarkup(createElement(SourceHealthOverviewPanel, baseProps));
+
+    expect(html).toContain("admin-table-wrap--scroll-y");
+  });
 });

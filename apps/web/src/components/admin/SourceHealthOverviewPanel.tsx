@@ -265,7 +265,7 @@ export function SourceHealthOverviewPanel({
           {visibleSources.length === 0 ? (
             <p className="admin-panel__message">No sources match these filters.</p>
           ) : (
-            <div className="admin-table-wrap">
+            <div className="admin-table-wrap admin-table-wrap--scroll-y">
               <table className="admin-table admin-table--source-health">
                 <thead>
                   <tr>

@@ -32,6 +32,7 @@ type SourceDiscoveryBulkConvertPanelProps = {
   newlySurfacedDiscoveryIds: readonly string[];
   isLoading: boolean;
   isRefreshing: boolean;
+  refreshTimedOut: boolean;
   isConverting: boolean;
   errorMessage: string | null;
   convertRequestErrorMessage: string | null;
@@ -90,6 +91,7 @@ export function SourceDiscoveryBulkConvertPanel({
   newlySurfacedDiscoveryIds,
   isLoading,
   isRefreshing,
+  refreshTimedOut,
   isConverting,
   errorMessage,
   convertRequestErrorMessage,
@@ -157,6 +159,13 @@ export function SourceDiscoveryBulkConvertPanel({
       {newlySurfacedDiscoveryIds.length > 0 ? (
         <p className={adminStatusBannerClassName("info")} role="status">
           {formatNewDiscoveredSourcesReadyMessage(newlySurfacedDiscoveryIds.length)}
+        </p>
+      ) : null}
+
+      {refreshTimedOut ? (
+        <p className={adminStatusBannerClassName("warning")} role="status">
+          Batch discovery finished, but actionable discoveries may still be updating. Try Refresh
+          list if expected sources are missing.
         </p>
       ) : null}
 

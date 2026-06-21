@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   CompanySourcesRequestError,
@@ -81,7 +81,6 @@ import type {
   RecentBulkConvertFeedback,
 } from "../types/source-discovery.js";
 import type { SourceDiscoveryBatchRun } from "../types/source-discovery-batch.js";
-import { SOURCE_DISCOVERY_RUN_STATUS_COMPLETED } from "../types/source-discovery-batch.js";
 import { formatRunDiscoverySuccessMessage } from "../utils/formatRunDiscoverySuccessMessage.js";
 import { isTerminalIngestionRunStatus } from "../utils/ingestionRunStatus.js";
 import {
@@ -100,13 +99,22 @@ import {
 } from "../admin/discoveryListLoad.js";
 import {
   buildRecentBulkConvertFeedback,
-  deriveNewlySurfacedDiscoveryIds,
   extractRecentlyConvertedSourceIds,
   reconcileNewlySurfacedDiscoveryIds,
 } from "../admin/bulkConvertAdminState.js";
 import {
   buildRecentBatchIngestionFeedback,
+  DEFAULT_BATCH_INGESTION_HEALTH_FILTER,
+  filterBatchIngestionSourcesByHealth,
+  buildBatchIngestionHealthFilterOptions,
+  reconcileBatchIngestionSelection,
+  listSelectableEnabledBatchIngestionSourceIds,
+  type BatchIngestionHealthFilter,
 } from "../admin/batchIngestionAdminState.js";
+import {
+  deriveNewlySurfacedDiscoveryIdsFromRefresh,
+  runTerminalBatchActionableDiscoveryRefresh,
+} from "../admin/batchDiscoveryActionableRefreshState.js";
 import { DEFAULT_SOURCE_HEALTH_OVERVIEW_FILTERS } from "../types/source-health-overview.js";
 import type {
   SourceHealthOverview,
@@ -258,6 +266,8 @@ export function IngestionAdminPage() {
   const [recentBulkConvertFeedback, setRecentBulkConvertFeedback] =
     useState<RecentBulkConvertFeedback | null>(null);
   const [newlySurfacedDiscoveryIds, setNewlySurfacedDiscoveryIds] = useState<string[]>([]);
+  const [actionableDiscoveriesRefreshTimedOut, setActionableDiscoveriesRefreshTimedOut] =
+    useState(false);
 
   const [batchIngestionSources, setBatchIngestionSources] = useState<IngestionSourceListItem[]>([]);
   const [selectedBatchIngestionSourceIds, setSelectedBatchIngestionSourceIds] = useState<string[]>(
@@ -285,6 +295,8 @@ export function IngestionAdminPage() {
   >(null);
   const [isPollingBatchIngestion, setIsPollingBatchIngestion] = useState(false);
   const [batchIngestionPollTimedOut, setBatchIngestionPollTimedOut] = useState(false);
+  const [batchIngestionHealthFilter, setBatchIngestionHealthFilter] =
+    useState<BatchIngestionHealthFilter>(DEFAULT_BATCH_INGESTION_HEALTH_FILTER);
 
   const [batchDiscoveryRun, setBatchDiscoveryRun] = useState<SourceDiscoveryBatchRun | null>(null);
   const [batchDiscoveryRunMode, setBatchDiscoveryRunMode] =
@@ -297,7 +309,8 @@ export function IngestionAdminPage() {
   );
   const batchDiscoveryPollInFlightRef = useRef(false);
   const batchIngestionPollInFlightRef = useRef(false);
-  const actionableDiscoveryIdsBeforeBatchRef = useRef<string[]>([]);
+  const actionableDiscoveriesBeforeBatchRef = useRef<DiscoveredCompanySourceResponse[]>([]);
+  const lastHandledTerminalBatchDiscoveryRunIdRef = useRef<string | null>(null);
   const [dismissedBatchRunId, setDismissedBatchRunId] = useState<string | null>(null);
 
   const [runsPollingTarget, setRunsPollingTarget] = useState<RunsPollingTarget | null>(null);
@@ -483,57 +496,58 @@ export function IngestionAdminPage() {
     [],
   );
 
-  const refreshActionableDiscoveriesAfterBatchCompletion = useCallback(
-    async (
-      beforeDiscoveryIds: readonly string[],
-      options?: { isMounted?: () => boolean },
-    ) => {
-      const isMounted = options?.isMounted ?? (() => true);
+  const refreshActionableDiscoveriesAfterTerminalBatch = useCallback(
+    async (run: SourceDiscoveryBatchRun) => {
+      const beforeDiscoveryIds = actionableDiscoveriesBeforeBatchRef.current.map(
+        (discovery) => discovery.id,
+      );
 
       setIsRefreshingActionableDiscoveries(true);
+      setActionableDiscoveriesRefreshTimedOut(false);
       setActionableDiscoveriesErrorMessage(null);
 
+      let timedOut = false;
+
       try {
-        const response = await fetchActionableSourceDiscoveries();
-        if (!isMounted()) {
-          return;
-        }
-
-        setActionableDiscoveries(response.discoveries);
-        setSelectedBulkDiscoveryIds((currentSelected) =>
-          currentSelected.filter((id) =>
-            response.discoveries.some((discovery) => discovery.id === id),
-          ),
-        );
-        setBulkConvertRowResults((currentRowResults) =>
-          Object.fromEntries(
-            Object.entries(currentRowResults).filter(([id]) =>
-              response.discoveries.some((discovery) => discovery.id === id),
-            ),
-          ),
-        );
-        setNewlySurfacedDiscoveryIds(
-          deriveNewlySurfacedDiscoveryIds(
-            beforeDiscoveryIds,
-            response.discoveries.map((discovery) => discovery.id),
-          ),
-        );
-      } catch (error) {
-        if (!isMounted()) {
-          return;
-        }
-
-        setActionableDiscoveries([]);
-        if (error instanceof SourceDiscoveriesRequestError) {
-          setActionableDiscoveriesErrorMessage(error.message);
-        } else {
-          setActionableDiscoveriesErrorMessage(
-            "Something went wrong while loading actionable discoveries.",
-          );
-        }
+        const result = await runTerminalBatchActionableDiscoveryRefresh({
+          run,
+          beforeDiscoveries: actionableDiscoveriesBeforeBatchRef.current,
+          fetchActionable: async () => {
+            const response = await fetchActionableSourceDiscoveries();
+            return response.discoveries;
+          },
+          onDiscoveries: (discoveries) => {
+            setActionableDiscoveries(discoveries);
+            setSelectedBulkDiscoveryIds((currentSelected) =>
+              currentSelected.filter((id) => discoveries.some((discovery) => discovery.id === id)),
+            );
+            setBulkConvertRowResults((currentRowResults) =>
+              Object.fromEntries(
+                Object.entries(currentRowResults).filter(([id]) =>
+                  discoveries.some((discovery) => discovery.id === id),
+                ),
+              ),
+            );
+            setNewlySurfacedDiscoveryIds(
+              deriveNewlySurfacedDiscoveryIdsFromRefresh(beforeDiscoveryIds, discoveries),
+            );
+          },
+          onError: (error) => {
+            setActionableDiscoveries([]);
+            if (error instanceof SourceDiscoveriesRequestError) {
+              setActionableDiscoveriesErrorMessage(error.message);
+            } else {
+              setActionableDiscoveriesErrorMessage(
+                "Something went wrong while loading actionable discoveries.",
+              );
+            }
+          },
+        });
+        timedOut = result.timedOut;
       } finally {
-        if (isMounted()) {
-          setIsRefreshingActionableDiscoveries(false);
+        setIsRefreshingActionableDiscoveries(false);
+        if (timedOut) {
+          setActionableDiscoveriesRefreshTimedOut(true);
         }
       }
     },
@@ -935,13 +949,6 @@ export function IngestionAdminPage() {
           setIsPollingBatchDiscovery(false);
           clearBulkConvertFeedback();
 
-          if (updatedRun.status === SOURCE_DISCOVERY_RUN_STATUS_COMPLETED) {
-            await refreshActionableDiscoveriesAfterBatchCompletion(
-              actionableDiscoveryIdsBeforeBatchRef.current,
-              { isMounted: () => isMounted },
-            );
-          }
-
           if (shouldRefreshDiscoveriesAfterBatchRun(updatedRun, selectedCompanyId)) {
             void loadDiscoveries(selectedCompanyId!, { refreshing: true });
           }
@@ -962,7 +969,24 @@ export function IngestionAdminPage() {
       window.clearInterval(intervalId);
       setIsPollingBatchDiscovery(false);
     };
-  }, [batchDiscoveryRun, refreshBatchDiscoveryRun, selectedCompanyId, loadDiscoveries, clearBulkConvertFeedback, refreshActionableDiscoveriesAfterBatchCompletion]);
+  }, [batchDiscoveryRun, refreshBatchDiscoveryRun, selectedCompanyId, loadDiscoveries, clearBulkConvertFeedback]);
+
+  useEffect(() => {
+    if (batchDiscoveryRun === null) {
+      return;
+    }
+
+    if (!isTerminalSourceDiscoveryBatchRunStatus(batchDiscoveryRun.status)) {
+      return;
+    }
+
+    if (lastHandledTerminalBatchDiscoveryRunIdRef.current === batchDiscoveryRun.id) {
+      return;
+    }
+
+    lastHandledTerminalBatchDiscoveryRunIdRef.current = batchDiscoveryRun.id;
+    void refreshActionableDiscoveriesAfterTerminalBatch(batchDiscoveryRun);
+  }, [batchDiscoveryRun, refreshActionableDiscoveriesAfterTerminalBatch]);
 
   useEffect(() => {
     if (batchIngestionPollTargets === null || batchIngestionPollTargets.length === 0) {
@@ -1048,6 +1072,18 @@ export function IngestionAdminPage() {
   const eligibleBatchDiscoveryCompanyCount = companies.filter(
     (company) => company.careersUrl !== null && company.careersUrl.trim().length > 0,
   ).length;
+
+  const filteredBatchIngestionSources = useMemo(
+    () => filterBatchIngestionSourcesByHealth(batchIngestionSources, batchIngestionHealthFilter),
+    [batchIngestionSources, batchIngestionHealthFilter],
+  );
+
+  const batchIngestionHealthFilterOptions = useMemo(
+    () => buildBatchIngestionHealthFilterOptions(batchIngestionSources),
+    [batchIngestionSources],
+  );
+
+  const selectedBatchIngestionSourceCount = selectedBatchIngestionSourceIds.length;
 
   const activeBatchDiscoveryRun =
     batchDiscoveryRun !== null && isActiveSourceDiscoveryBatchRunStatus(batchDiscoveryRun.status)
@@ -1297,9 +1333,8 @@ export function IngestionAdminPage() {
     setBatchDiscoveryErrorMessage(null);
     setDismissedBatchRunId(null);
     clearBulkConvertFeedback();
-    actionableDiscoveryIdsBeforeBatchRef.current = actionableDiscoveries.map(
-      (discovery) => discovery.id,
-    );
+    actionableDiscoveriesBeforeBatchRef.current = actionableDiscoveries;
+    setActionableDiscoveriesRefreshTimedOut(false);
     setNewlySurfacedDiscoveryIds([]);
 
     try {
@@ -1462,6 +1497,7 @@ export function IngestionAdminPage() {
   const handleRefreshActionableDiscoveries = () => {
     clearBulkConvertFeedback();
     setNewlySurfacedDiscoveryIds([]);
+    setActionableDiscoveriesRefreshTimedOut(false);
     void loadActionableDiscoveries({ refreshing: true });
   };
 
@@ -1561,9 +1597,21 @@ export function IngestionAdminPage() {
     setBatchIngestionRequestErrorMessage(null);
   };
 
+  const handleBatchIngestionHealthFilterChange = (healthFilter: BatchIngestionHealthFilter) => {
+    setBatchIngestionHealthFilter(healthFilter);
+    const nextVisibleSources = filterBatchIngestionSourcesByHealth(
+      batchIngestionSources,
+      healthFilter,
+    );
+    setSelectedBatchIngestionSourceIds((currentSelected) =>
+      reconcileBatchIngestionSelection(currentSelected, nextVisibleSources),
+    );
+    setBatchIngestionRequestErrorMessage(null);
+  };
+
   const handleSelectAllEnabledBatchIngestionSources = () => {
     setSelectedBatchIngestionSourceIds(
-      batchIngestionSources.filter((source) => source.enabled).map((source) => source.id),
+      listSelectableEnabledBatchIngestionSourceIds(filteredBatchIngestionSources),
     );
     setBatchIngestionRequestErrorMessage(null);
   };
@@ -1783,6 +1831,7 @@ export function IngestionAdminPage() {
         newlySurfacedDiscoveryIds={newlySurfacedDiscoveryIds}
         isLoading={isLoadingActionableDiscoveries}
         isRefreshing={isRefreshingActionableDiscoveries}
+        refreshTimedOut={actionableDiscoveriesRefreshTimedOut}
         isConverting={isBulkConverting}
         errorMessage={actionableDiscoveriesErrorMessage}
         convertRequestErrorMessage={bulkConvertRequestErrorMessage}
@@ -1794,8 +1843,12 @@ export function IngestionAdminPage() {
       />
 
       <SourceIngestionBatchPanel
-        sources={batchIngestionSources}
+        sources={filteredBatchIngestionSources}
+        totalSourceCount={batchIngestionSources.length}
+        healthFilter={batchIngestionHealthFilter}
+        healthFilterOptions={batchIngestionHealthFilterOptions}
         selectedSourceIds={selectedBatchIngestionSourceIds}
+        selectedSourceCount={selectedBatchIngestionSourceCount}
         rowResults={batchIngestionRowResults}
         batchSummary={batchIngestionSummary}
         recentBatchIngestionFeedback={recentBatchIngestionFeedback}
@@ -1809,6 +1862,7 @@ export function IngestionAdminPage() {
         errorMessage={batchIngestionSourcesErrorMessage}
         enqueueRequestErrorMessage={batchIngestionRequestErrorMessage}
         onRefresh={handleRefreshBatchIngestionSources}
+        onHealthFilterChange={handleBatchIngestionHealthFilterChange}
         onToggleSource={handleToggleBatchIngestionSource}
         onSelectAllEnabled={handleSelectAllEnabledBatchIngestionSources}
         onClearSelection={handleClearBatchIngestionSelection}

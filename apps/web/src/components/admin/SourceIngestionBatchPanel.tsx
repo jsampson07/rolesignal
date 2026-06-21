@@ -4,6 +4,7 @@ import type {
   IngestionSourceListItem,
   RecentBatchIngestionFeedback,
 } from "../../types/ingestion.js";
+import type { BatchIngestionHealthFilter } from "../../admin/batchIngestionAdminState.js";
 import {
   FAILED_INGESTION_HEADING,
   formatBatchIngestionSummary,
@@ -25,7 +26,11 @@ import { ingestionRunStatusClassName } from "../../utils/ingestionRunStatus.js";
 
 type SourceIngestionBatchPanelProps = {
   sources: IngestionSourceListItem[];
+  totalSourceCount: number;
+  healthFilter: BatchIngestionHealthFilter;
+  healthFilterOptions: Array<{ value: BatchIngestionHealthFilter; label: string }>;
   selectedSourceIds: string[];
+  selectedSourceCount: number;
   rowResults: Record<string, BatchIngestionRowResult>;
   batchSummary: BatchIngestionSummary | null;
   recentBatchIngestionFeedback: RecentBatchIngestionFeedback | null;
@@ -39,6 +44,7 @@ type SourceIngestionBatchPanelProps = {
   errorMessage: string | null;
   enqueueRequestErrorMessage: string | null;
   onRefresh: () => void;
+  onHealthFilterChange: (healthFilter: BatchIngestionHealthFilter) => void;
   onToggleSource: (companySourceId: string) => void;
   onSelectAllEnabled: () => void;
   onClearSelection: () => void;
@@ -75,7 +81,11 @@ function rowResultClassName(result: BatchIngestionRowResult | undefined): string
 
 export function SourceIngestionBatchPanel({
   sources,
+  totalSourceCount,
+  healthFilter,
+  healthFilterOptions,
   selectedSourceIds,
+  selectedSourceCount,
   rowResults,
   batchSummary,
   recentBatchIngestionFeedback,
@@ -89,16 +99,16 @@ export function SourceIngestionBatchPanel({
   errorMessage,
   enqueueRequestErrorMessage,
   onRefresh,
+  onHealthFilterChange,
   onToggleSource,
   onSelectAllEnabled,
   onClearSelection,
   onEnqueueSelected,
 }: SourceIngestionBatchPanelProps) {
-  const selectedCount = selectedSourceIds.length;
   const enabledSources = sources.filter((source) => source.enabled);
   const isBusy = isEnqueueing;
   const isRefreshDisabled = isLoading || isRefreshing || isBusy;
-  const isEnqueueDisabled = selectedCount === 0 || isBusy;
+  const isEnqueueDisabled = selectedSourceCount === 0 || isBusy;
   const recentQueued = recentBatchIngestionFeedback?.queued ?? [];
   const recentFailed = recentBatchIngestionFeedback?.failed ?? [];
   const recentlyConvertedSourceIdSet = new Set(recentlyConvertedSourceIds);
@@ -135,7 +145,7 @@ export function SourceIngestionBatchPanel({
         <button
           type="button"
           className="admin-button admin-button--secondary"
-          disabled={isBusy || selectedCount === 0}
+          disabled={isBusy || selectedSourceCount === 0}
           onClick={onClearSelection}
         >
           Clear selection
@@ -146,9 +156,34 @@ export function SourceIngestionBatchPanel({
           disabled={isEnqueueDisabled}
           onClick={onEnqueueSelected}
         >
-          {isEnqueueing ? "Enqueueing…" : `Run ingestion for selected (${selectedCount})`}
+          {isEnqueueing ? "Enqueueing…" : `Run ingestion for selected (${selectedSourceCount})`}
         </button>
       </div>
+
+      {!isLoading && totalSourceCount > 0 ? (
+        <div className="admin-source-health-overview__filters admin-batch-ingestion-controls">
+          <label className="admin-field">
+            <span className="admin-field__label">Health status</span>
+            <select
+              className="admin-field__input"
+              value={healthFilter}
+              onChange={(event) =>
+                onHealthFilterChange(event.target.value as BatchIngestionHealthFilter)
+              }
+            >
+              {healthFilterOptions.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <span className="admin-source-health-overview__attention-hint">
+            Showing {sources.length} of {totalSourceCount} sources
+            {selectedSourceCount > 0 ? ` · ${selectedSourceCount} selected` : ""}
+          </span>
+        </div>
+      ) : null}
 
       {enqueueRequestErrorMessage ? (
         <p
@@ -230,12 +265,16 @@ export function SourceIngestionBatchPanel({
         <p className={adminStatusBannerClassName("info")}>Loading verified sources…</p>
       ) : null}
 
-      {!isLoading && !errorMessage && sources.length === 0 ? (
+      {!isLoading && !errorMessage && totalSourceCount === 0 ? (
         <p className={adminStatusBannerClassName("info")}>No verified company sources registered yet.</p>
       ) : null}
 
+      {!isLoading && !errorMessage && totalSourceCount > 0 && sources.length === 0 ? (
+        <p className={adminStatusBannerClassName("info")}>No sources match this health filter.</p>
+      ) : null}
+
       {!isLoading && !errorMessage && sources.length > 0 ? (
-        <div className="admin-table-wrap">
+        <div className="admin-table-wrap admin-table-wrap--scroll-y">
           <table className="admin-table admin-table--batch-ingestion">
             <thead>
               <tr>

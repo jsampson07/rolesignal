@@ -2651,6 +2651,18 @@ a:focus-visible {
   overflow-x: auto;
 }
 
+.admin-table-wrap--scroll-y {
+  max-height: min(42rem, 60vh);
+  overflow-x: auto;
+  overflow-y: auto;
+}
+
+.admin-table-wrap--scroll-y .admin-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
 .admin-table {
   width: 100%;
   border-collapse: collapse;
