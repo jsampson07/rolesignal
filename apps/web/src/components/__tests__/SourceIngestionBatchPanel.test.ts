@@ -28,7 +28,11 @@ const source: IngestionSourceListItem = {
 
 const baseProps = {
   sources: [source],
+  totalSourceCount: 1,
+  healthFilter: "all" as const,
+  healthFilterOptions: [{ value: "all" as const, label: "All statuses (1)" }],
   selectedSourceIds: [],
+  selectedSourceCount: 0,
   rowResults: {},
   batchSummary: null,
   recentBatchIngestionFeedback: null,
@@ -42,6 +46,7 @@ const baseProps = {
   errorMessage: null,
   enqueueRequestErrorMessage: null,
   onRefresh: () => {},
+  onHealthFilterChange: () => {},
   onToggleSource: () => {},
   onSelectAllEnabled: () => {},
   onClearSelection: () => {},
@@ -84,5 +89,48 @@ describe("SourceIngestionBatchPanel", () => {
 
     expect(html).toContain("Still waiting for worker updates");
     expect(html).toContain("admin-status-banner--warning");
+  });
+
+  it("renders a bounded scroll container for the source table", () => {
+    const html = renderToStaticMarkup(createElement(SourceIngestionBatchPanel, baseProps));
+
+    expect(html).toContain("admin-table-wrap--scroll-y");
+  });
+
+  it("renders health filter options with counts and selected count hint", () => {
+    const html = renderToStaticMarkup(
+      createElement(SourceIngestionBatchPanel, {
+        ...baseProps,
+        selectedSourceCount: 1,
+        selectedSourceIds: ["src_1"],
+        healthFilterOptions: [
+          { value: "all", label: "All statuses (2)" },
+          { value: "never_run", label: "Never ingested (1)" },
+        ],
+        totalSourceCount: 2,
+      }),
+    );
+
+    expect(html).toContain("Never ingested (1)");
+    expect(html).toContain("Showing 1 of 2 sources");
+    expect(html).toContain("1 selected");
+  });
+
+  it("keeps disabled source checkboxes disabled", () => {
+    const html = renderToStaticMarkup(
+      createElement(SourceIngestionBatchPanel, {
+        ...baseProps,
+        sources: [
+          {
+            ...source,
+            id: "src_disabled",
+            enabled: false,
+            healthStatus: "disabled",
+          },
+        ],
+      }),
+    );
+
+    expect(html).toContain('disabled=""');
   });
 });
