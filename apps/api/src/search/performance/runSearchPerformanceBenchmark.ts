@@ -9,6 +9,7 @@ import {
   computeJobsScoredSummary,
   computeLatencyMsStats,
   computeQueryLatencyMsStats,
+  computeSegmentTimingsSummary,
   toQueryMatchGrouping,
 } from "./aggregateSearchPerformance.js";
 import { SEARCH_PERFORMANCE_QUERY_SET } from "./performanceQuerySet.js";
@@ -195,6 +196,7 @@ export async function runSearchPerformanceBenchmark(
 
   const queryResults: SearchPerformanceQueryResult[] = [];
   const allLatencyRuns: number[] = [];
+  const allSegmentTimings: SearchExecutionDiagnostics["timingsMs"][] = [];
 
   for (const definition of queryDefinitions) {
     const latencyRuns: number[] = [];
@@ -211,6 +213,7 @@ export async function runSearchPerformanceBenchmark(
         });
         lastResponse = benchmarkResult.response;
         lastDiagnostics = benchmarkResult.diagnostics;
+        allSegmentTimings.push(benchmarkResult.diagnostics.timingsMs);
       } catch (error) {
         throw wrapLiveModeError(error);
       }
@@ -241,6 +244,7 @@ export async function runSearchPerformanceBenchmark(
         performanceRecallFallbackUsed: diagnostics.performanceRecallFallbackUsed,
         productFallbackScoringPass: diagnostics.productFallbackScoringPass,
         scoringPassCount: diagnostics.scoringPassCount,
+        timingsMs: diagnostics.timingsMs,
       },
     });
   }
@@ -277,6 +281,7 @@ export async function runSearchPerformanceBenchmark(
     }),
     summary: {
       latencyMs: computeLatencyMsStats(allLatencyRuns),
+      segmentTimingsMs: computeSegmentTimingsSummary({ timingsMs: allSegmentTimings }),
       jobsScored: computeJobsScoredSummary({
         jobsScoredPerQuery,
         executionCount: iterations,

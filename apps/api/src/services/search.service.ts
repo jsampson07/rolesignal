@@ -1,5 +1,7 @@
+import { performance } from "node:perf_hooks";
+
 import { toJobResponse } from "../mappers/job.mapper.js";
-import { jobRepository, type JobWithCompany } from "../repositories/job.repository.js";
+import { jobRepository } from "../repositories/job.repository.js";
 import { buildSearchQueryIntentMeta } from "../search/buildSearchQueryIntentMeta.js";
 import {
   classifyMatchTier,
@@ -18,6 +20,7 @@ import { filterRelevantResults } from "../search/relevance.js";
 import {
   buildSearchExecutionDiagnostics,
   resolveSearchCandidates,
+  type SearchCandidateJob,
 } from "../search/resolveSearchCandidates.js";
 import { scoreJob } from "../search/scoreJob.js";
 import type { SearchExecutionDiagnostics } from "../search/searchCandidate.types.js";
@@ -48,6 +51,10 @@ export type SearchServiceBenchmarkResult = {
   response: SearchResponse;
   diagnostics: SearchExecutionDiagnostics;
 };
+
+function elapsedMs(startedAt: number): number {
+  return performance.now() - startedAt;
+}
 
 function fullTitleMatchRank(matchedSignals: readonly string[]): number {
   if (matchedSignals.includes("exact full title match")) {
@@ -85,7 +92,7 @@ function comparePresentedResults(left: SearchResultItem, right: SearchResultItem
   return compareRankedResults(left, right);
 }
 
-function toJobForScoring(job: JobWithCompany): JobForScoring {
+function toJobForScoring(job: SearchCandidateJob): JobForScoring {
   return {
     title: job.title,
     description: job.description,
@@ -101,12 +108,13 @@ function toJobForScoring(job: JobWithCompany): JobForScoring {
 }
 
 function scoreJobsForQuery(
-  jobs: JobWithCompany[],
+  jobs: SearchCandidateJob[],
   normalizedQuery: string,
+  parsedIntent?: QueryIntentV2,
 ): ScoredSearchResult[] {
   return jobs
     .map((job) => {
-      const scoring = scoreJob(normalizedQuery, toJobForScoring(job));
+      const scoring = scoreJob(normalizedQuery, toJobForScoring(job), parsedIntent);
 
       return {
         job: toJobResponse(job),
@@ -157,16 +165,27 @@ function countByCategory(
 }
 
 function buildSearchResults(
-  jobs: JobWithCompany[],
+  jobs: SearchCandidateJob[],
   normalizedQuery: string,
   parsedIntent: QueryIntentV2,
 ): {
   results: SearchResultItem[];
   matchGrouping: SearchMatchGroupingMeta;
   productFallbackScoringPass: boolean;
+  scoringMs: number;
+  classificationMs: number;
 } {
-  const primaryScored = scoreJobsForQuery(jobs, normalizedQuery);
+  let scoringMs = 0;
+  let classificationMs = 0;
+
+  let scoringStartedAt = performance.now();
+  const primaryScored = scoreJobsForQuery(jobs, normalizedQuery, parsedIntent);
+  scoringMs += elapsedMs(scoringStartedAt);
+
+  let classificationStartedAt = performance.now();
   const primaryResults = presentPrimaryResults(primaryScored, parsedIntent);
+  classificationMs += elapsedMs(classificationStartedAt);
+
   const strictMatchCount = countByCategory(primaryResults, "strict");
   const relatedMatchCount = countByCategory(primaryResults, "related");
 
@@ -175,6 +194,8 @@ function buildSearchResults(
       results: primaryResults,
       matchGrouping: buildInactiveMatchGrouping(strictMatchCount, relatedMatchCount),
       productFallbackScoringPass: false,
+      scoringMs,
+      classificationMs,
     };
   }
 
@@ -184,12 +205,20 @@ function buildSearchResults(
       results: primaryResults,
       matchGrouping: buildInactiveMatchGrouping(0, 0),
       productFallbackScoringPass: false,
+      scoringMs,
+      classificationMs,
     };
   }
 
   const fallbackNormalizedQuery = buildQuerySearchText(fallbackPlan.fallbackQuery);
+
+  scoringStartedAt = performance.now();
   const fallbackScored = scoreJobsForQuery(jobs, fallbackNormalizedQuery);
+  scoringMs += elapsedMs(scoringStartedAt);
+
+  classificationStartedAt = performance.now();
   const fallbackResults = presentFallbackResults(fallbackScored);
+  classificationMs += elapsedMs(classificationStartedAt);
 
   return {
     results: fallbackResults,
@@ -199,6 +228,8 @@ function buildSearchResults(
       fallbackPlan.matchGrouping.fallbackDetail,
     ),
     productFallbackScoringPass: true,
+    scoringMs,
+    classificationMs,
   };
 }
 
@@ -266,11 +297,16 @@ async function loadJobsForSearch(input: {
   companySlugs: string[] | undefined;
   useCandidateGeneration: boolean;
 }): Promise<{
-  jobs: JobWithCompany[];
+  jobs: SearchCandidateJob[];
   candidateDiagnostics: Omit<
     SearchExecutionDiagnostics,
-    "jobsScored" | "productFallbackScoringPass" | "scoringPassCount"
-  >;
+    "jobsScored" | "productFallbackScoringPass" | "scoringPassCount" | "timingsMs"
+  > & {
+    timingsMs: Pick<
+      SearchExecutionDiagnostics["timingsMs"],
+      "candidateCountMs" | "candidateFetchMs"
+    >;
+  };
 }> {
   const companyFilter =
     input.companySlugs && input.companySlugs.length > 0
@@ -278,7 +314,9 @@ async function loadJobsForSearch(input: {
       : undefined;
 
   if (!input.useCandidateGeneration) {
+    const fetchStartedAt = performance.now();
     const jobs = await jobRepository.findOpenWithCompany(companyFilter);
+    const candidateFetchMs = elapsedMs(fetchStartedAt);
     const openCorpusCount = jobs.length;
 
     return {
@@ -288,6 +326,10 @@ async function loadJobsForSearch(input: {
         candidateCount: jobs.length,
         candidateFilterTier: "full_corpus",
         performanceRecallFallbackUsed: false,
+        timingsMs: {
+          candidateCountMs: 0,
+          candidateFetchMs,
+        },
       },
     };
   }
@@ -328,13 +370,20 @@ async function executeSearch(
     useCandidateGeneration,
   });
 
-  const { results: rankedResults, matchGrouping, productFallbackScoringPass } =
-    buildSearchResults(jobs, normalizedQuery, parsedIntent);
+  const {
+    results: rankedResults,
+    matchGrouping,
+    productFallbackScoringPass,
+    scoringMs,
+    classificationMs,
+  } = buildSearchResults(jobs, normalizedQuery, parsedIntent);
 
   const diagnostics = options?.includeDiagnostics
     ? buildSearchExecutionDiagnostics({
         candidateDiagnostics,
         productFallbackScoringPass,
+        scoringMs,
+        classificationMs,
       })
     : null;
 

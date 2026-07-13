@@ -20,6 +20,13 @@ export type SearchCandidateFilterResult = {
   tier: Exclude<CandidateFilterTier, "full_corpus">;
 };
 
+export type SearchExecutionTimingsMs = {
+  candidateCountMs: number;
+  candidateFetchMs: number;
+  scoringMs: number;
+  classificationMs: number;
+};
+
 export type SearchExecutionDiagnostics = {
   openCorpusCount: number;
   candidateCount: number;
@@ -28,6 +35,7 @@ export type SearchExecutionDiagnostics = {
   performanceRecallFallbackUsed: boolean;
   productFallbackScoringPass: boolean;
   scoringPassCount: number;
+  timingsMs: SearchExecutionTimingsMs;
 };
 
 export type JobCandidateMatchFields = {

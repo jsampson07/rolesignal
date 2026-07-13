@@ -10,6 +10,7 @@ vi.mock("../../repositories/job.repository.js", () => ({
     countOpenJobs: vi.fn(),
     countOpenSearchCandidates: vi.fn(),
     findOpenSearchCandidates: vi.fn(),
+    findOpenSearchCandidatesForScoring: vi.fn(),
   },
 }));
 
@@ -104,6 +105,7 @@ describe("searchService", () => {
     vi.mocked(jobRepository.countOpenJobs).mockReset();
     vi.mocked(jobRepository.countOpenSearchCandidates).mockReset();
     vi.mocked(jobRepository.findOpenSearchCandidates).mockReset();
+    vi.mocked(jobRepository.findOpenSearchCandidatesForScoring).mockReset();
 
     vi.mocked(jobRepository.countOpenJobs).mockResolvedValue(100);
     vi.mocked(jobRepository.countOpenSearchCandidates).mockResolvedValue(10);

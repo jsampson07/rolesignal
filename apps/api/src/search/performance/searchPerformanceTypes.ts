@@ -1,7 +1,7 @@
 import type { SearchMatchGroupingMeta } from "../search.types.js";
-import type { CandidateFilterTier } from "../searchCandidate.types.js";
+import type { CandidateFilterTier, SearchExecutionTimingsMs } from "../searchCandidate.types.js";
 
-export const SEARCH_PERFORMANCE_REPORT_SCHEMA_VERSION = 2 as const;
+export const SEARCH_PERFORMANCE_REPORT_SCHEMA_VERSION = 3 as const;
 
 export type SearchPerformanceMode = "live" | "fixtures";
 
@@ -84,6 +84,14 @@ export type SearchPerformanceQueryDiagnostics = {
   performanceRecallFallbackUsed: boolean;
   productFallbackScoringPass: boolean;
   scoringPassCount: number;
+  timingsMs: SearchExecutionTimingsMs;
+};
+
+export type SearchPerformanceSegmentTimingsSummary = {
+  candidateCountMs: LatencyMsStats;
+  candidateFetchMs: LatencyMsStats;
+  scoringMs: LatencyMsStats;
+  classificationMs: LatencyMsStats;
 };
 
 export type SearchPerformanceQueryResult = {
@@ -101,6 +109,7 @@ export type SearchPerformanceQueryResult = {
 
 export type SearchPerformanceReportSummary = {
   latencyMs: LatencyMsStats;
+  segmentTimingsMs: SearchPerformanceSegmentTimingsSummary;
   jobsScored: JobsScoredSummary;
   fallbackActivatedQueryCount: number;
   benchmarkExecutionCount: number;

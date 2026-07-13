@@ -6,7 +6,9 @@ import type {
   SearchPerformanceMatchGroupingSource,
   SearchPerformanceQueryDiagnostics,
   SearchPerformanceQueryMatchGrouping,
+  SearchPerformanceSegmentTimingsSummary,
 } from "./searchPerformanceTypes.js";
+import type { SearchExecutionTimingsMs } from "../searchCandidate.types.js";
 
 export const JOBS_SCORED_INSTRUMENTATION_NOTE =
   "Instrumented from searchService.searchForBenchmark() diagnostics (candidateCount × scoringPassCount).";
@@ -136,6 +138,29 @@ export function computeCandidateFilterTierUsage(
   }
 
   return usage;
+}
+
+export function computeSegmentTimingsSummary(input: {
+  timingsMs: readonly SearchExecutionTimingsMs[];
+}): SearchPerformanceSegmentTimingsSummary {
+  const candidateCountMs: number[] = [];
+  const candidateFetchMs: number[] = [];
+  const scoringMs: number[] = [];
+  const classificationMs: number[] = [];
+
+  for (const timings of input.timingsMs) {
+    candidateCountMs.push(timings.candidateCountMs);
+    candidateFetchMs.push(timings.candidateFetchMs);
+    scoringMs.push(timings.scoringMs);
+    classificationMs.push(timings.classificationMs);
+  }
+
+  return {
+    candidateCountMs: computeLatencyMsStats(candidateCountMs),
+    candidateFetchMs: computeLatencyMsStats(candidateFetchMs),
+    scoringMs: computeLatencyMsStats(scoringMs),
+    classificationMs: computeLatencyMsStats(classificationMs),
+  };
 }
 
 export function toQueryMatchGrouping(

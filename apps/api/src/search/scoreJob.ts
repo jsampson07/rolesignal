@@ -1801,8 +1801,9 @@ function scoreBroadCategoryJob(
 export function scoreJob(
   normalizedQuery: string,
   job: JobForScoring,
+  parsedIntent?: QueryIntentV2,
 ): JobScoreResult {
-  const intent = parseQueryIntent(normalizedQuery);
+  const intent = parsedIntent ?? parseQueryIntent(normalizedQuery);
 
   if (intent.isBroadCategoryQuery) {
     return applyTitleClosenessToResult(

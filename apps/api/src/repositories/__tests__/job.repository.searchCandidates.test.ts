@@ -45,10 +45,10 @@ describe("jobRepository search candidate methods", () => {
     });
   });
 
-  it("fetches candidate rows with company include and stable ordering", async () => {
+  it("fetches scoring candidate rows with a slim projection and no pre-scoring sort", async () => {
     vi.mocked(prisma.job.findMany).mockResolvedValue([]);
 
-    await jobRepository.findOpenSearchCandidates({
+    await jobRepository.findOpenSearchCandidatesForScoring({
       AND: [{ status: "open" }, { OR: [{ title: { contains: "engineer", mode: "insensitive" } }] }],
     });
 
@@ -56,8 +56,26 @@ describe("jobRepository search candidate methods", () => {
       where: {
         AND: [{ status: "open" }, { OR: [{ title: { contains: "engineer", mode: "insensitive" } }] }],
       },
-      include: { company: true },
-      orderBy: [{ company: { name: "asc" } }, { title: "asc" }],
+      select: expect.objectContaining({
+        id: true,
+        title: true,
+        description: true,
+        roleFamily: true,
+        seniority: true,
+        skills: true,
+        company: {
+          select: {
+            id: true,
+            name: true,
+            slug: true,
+            websiteUrl: true,
+          },
+        },
+      }),
     });
+
+    const call = vi.mocked(prisma.job.findMany).mock.calls[0]?.[0];
+    expect(call).not.toHaveProperty("orderBy");
+    expect(call).not.toHaveProperty("include");
   });
 });
