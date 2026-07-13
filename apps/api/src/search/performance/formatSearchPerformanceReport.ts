@@ -74,6 +74,27 @@ function formatMethodologySection(report: SearchPerformanceReport): string {
   return lines.join("\n");
 }
 
+function formatSegmentTimingsSection(report: SearchPerformanceReport): string {
+  const segments = report.summary.segmentTimingsMs;
+  const lines: string[] = ["## Pipeline segment timings", ""];
+
+  lines.push(
+    `- Candidate count (DB): p50 ${formatLatencyMs(segments.candidateCountMs.p50)}, p95 ${formatLatencyMs(segments.candidateCountMs.p95)}, max ${formatLatencyMs(segments.candidateCountMs.max)}`,
+  );
+  lines.push(
+    `- Candidate fetch (DB): p50 ${formatLatencyMs(segments.candidateFetchMs.p50)}, p95 ${formatLatencyMs(segments.candidateFetchMs.p95)}, max ${formatLatencyMs(segments.candidateFetchMs.max)}`,
+  );
+  lines.push(
+    `- Scoring (in-memory): p50 ${formatLatencyMs(segments.scoringMs.p50)}, p95 ${formatLatencyMs(segments.scoringMs.p95)}, max ${formatLatencyMs(segments.scoringMs.max)}`,
+  );
+  lines.push(
+    `- Classification (in-memory): p50 ${formatLatencyMs(segments.classificationMs.p50)}, p95 ${formatLatencyMs(segments.classificationMs.p95)}, max ${formatLatencyMs(segments.classificationMs.max)}`,
+  );
+  lines.push("");
+
+  return lines.join("\n");
+}
+
 function formatPerQueryTable(report: SearchPerformanceReport): string {
   const lines: string[] = ["## Per-query results", ""];
 
@@ -114,6 +135,9 @@ export function formatSearchPerformanceReportMarkdown(
   lines.push(`- Open jobs in corpus: ${formatCount(report.corpus.openJobs)}`);
   lines.push(`- Aggregate latency: ${formatLatencyStats(report.summary.latencyMs)}`);
   lines.push(
+    `- Pipeline segment p50: count ${formatLatencyMs(report.summary.segmentTimingsMs.candidateCountMs.p50)}, fetch ${formatLatencyMs(report.summary.segmentTimingsMs.candidateFetchMs.p50)}, scoring ${formatLatencyMs(report.summary.segmentTimingsMs.scoringMs.p50)}, classification ${formatLatencyMs(report.summary.segmentTimingsMs.classificationMs.p50)}`,
+  );
+  lines.push(
     `- Jobs scored (instrumented total across executions): ${formatCount(report.summary.jobsScored.total)}`,
   );
   lines.push(
@@ -134,6 +158,7 @@ export function formatSearchPerformanceReportMarkdown(
   lines.push("## Aggregate latency", "");
   lines.push(`- ${formatLatencyStats(report.summary.latencyMs)}`);
   lines.push("");
+  lines.push(formatSegmentTimingsSection(report));
 
   lines.push("## Environment", "");
   lines.push(`- Node: ${report.environment.nodeVersion}`);

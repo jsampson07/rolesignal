@@ -7,6 +7,7 @@ import {
   computeLatencyMsStats,
   computePercentile,
   computeQueryLatencyMsStats,
+  computeSegmentTimingsSummary,
   JOBS_SCORED_INSTRUMENTATION_NOTE,
   toQueryMatchGrouping,
 } from "../aggregateSearchPerformance.js";
@@ -107,6 +108,62 @@ describe("computeJobsScoredSummary", () => {
   });
 });
 
+describe("computeSegmentTimingsSummary", () => {
+  it("aggregates segment timing stats across benchmark runs", () => {
+    expect(
+      computeSegmentTimingsSummary({
+        timingsMs: [
+          {
+            candidateCountMs: 10,
+            candidateFetchMs: 20,
+            scoringMs: 100,
+            classificationMs: 5,
+          },
+          {
+            candidateCountMs: 30,
+            candidateFetchMs: 40,
+            scoringMs: 200,
+            classificationMs: 15,
+          },
+        ],
+      }),
+    ).toEqual({
+      candidateCountMs: {
+        min: 10,
+        max: 30,
+        avg: 20,
+        p50: 20,
+        p95: 29,
+        sampleCount: 2,
+      },
+      candidateFetchMs: {
+        min: 20,
+        max: 40,
+        avg: 30,
+        p50: 30,
+        p95: 39,
+        sampleCount: 2,
+      },
+      scoringMs: {
+        min: 100,
+        max: 200,
+        avg: 150,
+        p50: 150,
+        p95: 195,
+        sampleCount: 2,
+      },
+      classificationMs: {
+        min: 5,
+        max: 15,
+        avg: 10,
+        p50: 10,
+        p95: 14.5,
+        sampleCount: 2,
+      },
+    });
+  });
+});
+
 describe("computeCandidateFilterTierUsage", () => {
   it("counts tier usage across query diagnostics", () => {
     expect(
@@ -119,6 +176,12 @@ describe("computeCandidateFilterTierUsage", () => {
           performanceRecallFallbackUsed: false,
           productFallbackScoringPass: false,
           scoringPassCount: 1,
+          timingsMs: {
+            candidateCountMs: 1,
+            candidateFetchMs: 2,
+            scoringMs: 3,
+            classificationMs: 4,
+          },
         },
         {
           openCorpusCount: 100,
@@ -128,6 +191,12 @@ describe("computeCandidateFilterTierUsage", () => {
           performanceRecallFallbackUsed: true,
           productFallbackScoringPass: false,
           scoringPassCount: 1,
+          timingsMs: {
+            candidateCountMs: 5,
+            candidateFetchMs: 6,
+            scoringMs: 7,
+            classificationMs: 8,
+          },
         },
       ]),
     ).toEqual({

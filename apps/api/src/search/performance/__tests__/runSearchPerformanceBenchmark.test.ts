@@ -56,6 +56,12 @@ function buildMockBenchmarkResult(input: {
       performanceRecallFallbackUsed: input.performanceRecallFallbackUsed ?? false,
       productFallbackScoringPass,
       scoringPassCount,
+      timingsMs: {
+        candidateCountMs: 12,
+        candidateFetchMs: 34,
+        scoringMs: 56,
+        classificationMs: 7,
+      },
     },
   };
 }
@@ -93,6 +99,7 @@ describe("formatSearchPerformanceReport", () => {
     expect(markdown).toContain("Excludes HTTP routing, auth, and JSON serialization");
     expect(markdown).toContain("Not production API latency");
     expect(markdown).toContain("## Per-query results");
+    expect(markdown).toContain("## Pipeline segment timings");
     expect(markdown).toContain("Open jobs in corpus: 100");
     expect(markdown).toContain("Candidate filter tier usage");
 

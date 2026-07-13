@@ -9,6 +9,41 @@ const openJobOrderBy: Prisma.JobOrderByWithRelationInput[] = [
   { title: "asc" },
 ];
 
+const openJobSearchCandidateSelect = {
+  id: true,
+  companyId: true,
+  title: true,
+  description: true,
+  location: true,
+  jobUrl: true,
+  roleFamily: true,
+  seniority: true,
+  employmentType: true,
+  experienceMinYears: true,
+  experienceMaxYears: true,
+  experienceRequirementText: true,
+  experienceConfidence: true,
+  skills: true,
+  status: true,
+  firstSeenAt: true,
+  lastSeenAt: true,
+  closedAt: true,
+  reopenedAt: true,
+  missingRunCount: true,
+  externalJobId: true,
+  companySourceId: true,
+  createdAt: true,
+  updatedAt: true,
+  company: {
+    select: {
+      id: true,
+      name: true,
+      slug: true,
+      websiteUrl: true,
+    },
+  },
+} satisfies Prisma.JobSelect;
+
 function buildOpenJobBaseWhere(options?: { companySlugs?: string[] }): Prisma.JobWhereInput {
   const companySlugs = options?.companySlugs;
 
@@ -46,13 +81,20 @@ export const jobRepository = {
     return prisma.job.count({ where });
   },
 
-  findOpenSearchCandidates(where: Prisma.JobWhereInput) {
+  findOpenSearchCandidatesForScoring(where: Prisma.JobWhereInput) {
     return prisma.job.findMany({
       where,
-      include: openJobInclude,
-      orderBy: openJobOrderBy,
+      select: openJobSearchCandidateSelect,
     });
+  },
+
+  /** @deprecated Use findOpenSearchCandidatesForScoring for the paginated search path. */
+  findOpenSearchCandidates(where: Prisma.JobWhereInput) {
+    return this.findOpenSearchCandidatesForScoring(where);
   },
 };
 
 export type JobWithCompany = Awaited<ReturnType<typeof jobRepository.findOpenWithCompany>>[number];
+export type JobSearchCandidateWithCompany = Awaited<
+  ReturnType<typeof jobRepository.findOpenSearchCandidatesForScoring>
+>[number];

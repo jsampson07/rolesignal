@@ -1,4 +1,10 @@
-import { jobRepository, type JobWithCompany } from "../repositories/job.repository.js";
+import { performance } from "node:perf_hooks";
+
+import {
+  jobRepository,
+  type JobSearchCandidateWithCompany,
+  type JobWithCompany,
+} from "../repositories/job.repository.js";
 import {
   buildFallbackUnionIntent,
   buildSearchCandidateFilter,
@@ -7,9 +13,12 @@ import { buildFallbackPlan, isFallbackEligible } from "./deriveFallbackSearch.js
 import type {
   CandidateFilterTier,
   SearchExecutionDiagnostics,
+  SearchExecutionTimingsMs,
 } from "./searchCandidate.types.js";
 import { DEFAULT_MIN_CANDIDATES } from "./searchCandidate.types.js";
 import type { QueryIntentV2 } from "./search.types.js";
+
+export type SearchCandidateJob = JobSearchCandidateWithCompany | JobWithCompany;
 
 export type ResolveSearchCandidatesInput = {
   parsedIntent: QueryIntentV2;
@@ -18,11 +27,13 @@ export type ResolveSearchCandidatesInput = {
 };
 
 type ResolveSearchCandidatesResult = {
-  jobs: JobWithCompany[];
+  jobs: SearchCandidateJob[];
   diagnostics: Omit<
     SearchExecutionDiagnostics,
-    "jobsScored" | "productFallbackScoringPass" | "scoringPassCount"
-  >;
+    "jobsScored" | "productFallbackScoringPass" | "scoringPassCount" | "timingsMs"
+  > & {
+    timingsMs: Pick<SearchExecutionTimingsMs, "candidateCountMs" | "candidateFetchMs">;
+  };
 };
 
 const FILTER_TIERS = ["A", "B", "C"] as const satisfies readonly Exclude<
@@ -43,13 +54,20 @@ function buildUnionIntent(parsedIntent: QueryIntentV2): QueryIntentV2 | undefine
   return buildFallbackUnionIntent(fallbackPlan.fallbackQuery);
 }
 
+function elapsedMs(startedAt: number): number {
+  return performance.now() - startedAt;
+}
+
 async function loadFullOpenCorpus(
   companySlugs: string[] | undefined,
   openCorpusCount: number,
+  timingsMs: Pick<SearchExecutionTimingsMs, "candidateCountMs" | "candidateFetchMs">,
 ): Promise<ResolveSearchCandidatesResult> {
+  const fetchStartedAt = performance.now();
   const jobs = await jobRepository.findOpenWithCompany(
     companySlugs ? { companySlugs } : undefined,
   );
+  timingsMs.candidateFetchMs += elapsedMs(fetchStartedAt);
 
   return {
     jobs,
@@ -58,6 +76,7 @@ async function loadFullOpenCorpus(
       candidateCount: jobs.length,
       candidateFilterTier: "full_corpus",
       performanceRecallFallbackUsed: true,
+      timingsMs,
     },
   };
 }
@@ -69,10 +88,16 @@ export async function resolveSearchCandidates(
   const companySlugs =
     input.companySlugs && input.companySlugs.length > 0 ? input.companySlugs : undefined;
   const unionIntent = buildUnionIntent(input.parsedIntent);
+  const timingsMs = {
+    candidateCountMs: 0,
+    candidateFetchMs: 0,
+  };
 
+  const openCorpusStartedAt = performance.now();
   const openCorpusCount = await jobRepository.countOpenJobs(
     companySlugs ? { companySlugs } : undefined,
   );
+  timingsMs.candidateCountMs += elapsedMs(openCorpusStartedAt);
 
   for (const tier of FILTER_TIERS) {
     const filter = buildSearchCandidateFilter({
@@ -82,22 +107,26 @@ export async function resolveSearchCandidates(
       unionIntent,
     });
 
+    const candidateCountStartedAt = performance.now();
     const candidateCount = await jobRepository.countOpenSearchCandidates(filter.where);
+    timingsMs.candidateCountMs += elapsedMs(candidateCountStartedAt);
 
     if (candidateCount < minCandidates && tier !== "C") {
       continue;
     }
 
     if (candidateCount < minCandidates) {
-      return loadFullOpenCorpus(companySlugs, openCorpusCount);
+      return loadFullOpenCorpus(companySlugs, openCorpusCount, timingsMs);
     }
 
     const usedFullCorpus = openCorpusCount > 0 && candidateCount >= openCorpusCount;
     if (usedFullCorpus) {
-      return loadFullOpenCorpus(companySlugs, openCorpusCount);
+      return loadFullOpenCorpus(companySlugs, openCorpusCount, timingsMs);
     }
 
-    const jobs = await jobRepository.findOpenSearchCandidates(filter.where);
+    const fetchStartedAt = performance.now();
+    const jobs = await jobRepository.findOpenSearchCandidatesForScoring(filter.where);
+    timingsMs.candidateFetchMs += elapsedMs(fetchStartedAt);
 
     return {
       jobs,
@@ -106,16 +135,19 @@ export async function resolveSearchCandidates(
         candidateCount,
         candidateFilterTier: tier,
         performanceRecallFallbackUsed: false,
+        timingsMs,
       },
     };
   }
 
-  return loadFullOpenCorpus(companySlugs, openCorpusCount);
+  return loadFullOpenCorpus(companySlugs, openCorpusCount, timingsMs);
 }
 
 export function buildSearchExecutionDiagnostics(input: {
   candidateDiagnostics: ResolveSearchCandidatesResult["diagnostics"];
   productFallbackScoringPass: boolean;
+  scoringMs: number;
+  classificationMs: number;
 }): SearchExecutionDiagnostics {
   const scoringPassCount = input.productFallbackScoringPass ? 2 : 1;
 
@@ -124,5 +156,11 @@ export function buildSearchExecutionDiagnostics(input: {
     productFallbackScoringPass: input.productFallbackScoringPass,
     scoringPassCount,
     jobsScored: input.candidateDiagnostics.candidateCount * scoringPassCount,
+    timingsMs: {
+      candidateCountMs: input.candidateDiagnostics.timingsMs.candidateCountMs,
+      candidateFetchMs: input.candidateDiagnostics.timingsMs.candidateFetchMs,
+      scoringMs: input.scoringMs,
+      classificationMs: input.classificationMs,
+    },
   };
 }
