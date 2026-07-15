@@ -2,6 +2,7 @@ import { performance } from "node:perf_hooks";
 
 import { toJobResponse } from "../mappers/job.mapper.js";
 import { jobRepository } from "../repositories/job.repository.js";
+import { appliedJobsService } from "./applied-jobs.service.js";
 import { buildSearchQueryIntentMeta } from "../search/buildSearchQueryIntentMeta.js";
 import {
   classifyMatchTier,
@@ -45,6 +46,8 @@ export type SearchServiceOptions = {
   companySlugs?: string[];
   pagination?: SearchPaginationMode;
   includeDiagnostics?: boolean;
+  userId?: string;
+  excludeJobIds?: string[];
 };
 
 export type SearchServiceBenchmarkResult = {
@@ -295,6 +298,7 @@ export function paginateSearchResponse(
 async function loadJobsForSearch(input: {
   parsedIntent: QueryIntentV2;
   companySlugs: string[] | undefined;
+  excludeJobIds: string[] | undefined;
   useCandidateGeneration: boolean;
 }): Promise<{
   jobs: SearchCandidateJob[];
@@ -312,10 +316,18 @@ async function loadJobsForSearch(input: {
     input.companySlugs && input.companySlugs.length > 0
       ? { companySlugs: input.companySlugs }
       : undefined;
+  const excludeFilter =
+    input.excludeJobIds && input.excludeJobIds.length > 0
+      ? { excludeJobIds: input.excludeJobIds }
+      : undefined;
+  const openJobOptions =
+    companyFilter || excludeFilter
+      ? { ...companyFilter, ...excludeFilter }
+      : undefined;
 
   if (!input.useCandidateGeneration) {
     const fetchStartedAt = performance.now();
-    const jobs = await jobRepository.findOpenWithCompany(companyFilter);
+    const jobs = await jobRepository.findOpenWithCompany(openJobOptions);
     const candidateFetchMs = elapsedMs(fetchStartedAt);
     const openCorpusCount = jobs.length;
 
@@ -337,12 +349,28 @@ async function loadJobsForSearch(input: {
   const resolved = await resolveSearchCandidates({
     parsedIntent: input.parsedIntent,
     companySlugs: input.companySlugs,
+    excludeJobIds: input.excludeJobIds,
   });
 
   return {
     jobs: resolved.jobs,
     candidateDiagnostics: resolved.diagnostics,
   };
+}
+
+async function resolveExcludeJobIds(
+  options?: SearchServiceOptions,
+): Promise<string[] | undefined> {
+  if (options?.excludeJobIds && options.excludeJobIds.length > 0) {
+    return options.excludeJobIds;
+  }
+
+  if (options?.userId) {
+    const appliedJobIds = await appliedJobsService.listAppliedJobIds(options.userId);
+    return appliedJobIds.length > 0 ? appliedJobIds : undefined;
+  }
+
+  return undefined;
 }
 
 async function executeSearch(
@@ -363,10 +391,12 @@ async function executeSearch(
     offset: 0,
   };
   const useCandidateGeneration = paginationMode.mode !== "all";
+  const excludeJobIds = await resolveExcludeJobIds(options);
 
   const { jobs, candidateDiagnostics } = await loadJobsForSearch({
     parsedIntent,
     companySlugs,
+    excludeJobIds,
     useCandidateGeneration,
   });
 

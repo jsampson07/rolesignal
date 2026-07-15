@@ -1,5 +1,10 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 
+import {
+  AppliedJobsRequestError,
+  markJobApplied,
+} from "../api/applied-jobs.js";
 import { CompaniesRequestError, fetchCompanies } from "../api/companies.js";
 import {
   acknowledgeSavedSearchAlerts,
@@ -12,6 +17,7 @@ import {
   updateSavedSearch,
 } from "../api/saved-searches.js";
 import { SearchRequestError, appendSearchPage, searchJobs } from "../api/search.js";
+import { AppliedPromptDialog } from "../components/AppliedPromptDialog.js";
 import { CompanySelector } from "../components/CompanySelector.js";
 import { JobDetailDrawer } from "../components/JobDetailDrawer.js";
 import { SavedSearchesPanel } from "../components/SavedSearchesPanel.js";
@@ -20,6 +26,7 @@ import { SearchQueryIntentPanel } from "../components/SearchQueryIntentPanel.js"
 import { SearchResultCard } from "../components/SearchResultCard.js";
 import { useAuth } from "../context/AuthContext.js";
 import { useSavedSearchAlerts } from "../context/SavedSearchAlertsContext.js";
+import { useAppliedJobReturnPrompt } from "../hooks/useAppliedJobReturnPrompt.js";
 import type { SavedSearch, UpdateSavedSearchRequest } from "../types/saved-search.js";
 import type { CompanyResponse, SearchResponse, SearchResultItem } from "../types/search.js";
 import type { CheckedSearchResultsSummary } from "../utils/savedSearchDisplay.js";
@@ -46,6 +53,11 @@ import {
   resolveMatchCategory,
   shouldShowSearchResultSectionHeading,
 } from "../utils/matchPresentation.js";
+import {
+  SAVE_APPLIED_AUTH_REASON,
+  stashPendingAppliedJobId,
+  type SaveAppliedAuthLocationState,
+} from "../utils/pendingAppliedJob.js";
 
 type ResultsSummary = SearchResultsSummary | CheckedSearchResultsSummary;
 
@@ -83,6 +95,7 @@ function renderResultsSummary(summary: ResultsSummary) {
 }
 
 export function SearchPage() {
+  const navigate = useNavigate();
   const { user, isLoading: isAuthLoading } = useAuth();
   const isAuthenticated = user !== null;
   const {
@@ -97,6 +110,7 @@ export function SearchPage() {
     pendingApplySavedSearchId,
     clearPendingApplySavedSearch,
   } = useSavedSearchAlerts();
+  const { promptJob, beginViewJobPosting, clearPrompt } = useAppliedJobReturnPrompt();
   const [query, setQuery] = useState("");
   const [companies, setCompanies] = useState<CompanyResponse[]>([]);
   const [selectedCompanySlugs, setSelectedCompanySlugs] = useState<string[]>([]);
@@ -128,6 +142,8 @@ export function SearchPage() {
   const [checkedNewMatchCount, setCheckedNewMatchCount] = useState(0);
   const [manualCheckSavedSearchId, setManualCheckSavedSearchId] = useState<string | null>(null);
   const [manualCheckNewMatchCount, setManualCheckNewMatchCount] = useState(0);
+  const [isMarkingApplied, setIsMarkingApplied] = useState(false);
+  const [appliedPromptError, setAppliedPromptError] = useState<string | null>(null);
   const detailsTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   const clearCheckedMatchContext = useCallback(() => {
@@ -595,6 +611,104 @@ export function SearchPage() {
     detailsTriggerRef.current = null;
   };
 
+  const removeJobFromResults = useCallback((jobId: string) => {
+    setSearchResponse((current) => {
+      if (current === null) {
+        return current;
+      }
+
+      const filteredResults = current.results.filter((result) => result.job.id !== jobId);
+      if (filteredResults.length === current.results.length) {
+        return current;
+      }
+
+      const removedCount = current.results.length - filteredResults.length;
+      const nextTotalMatches = Math.max(0, current.meta.totalMatches - removedCount);
+
+      return {
+        ...current,
+        results: filteredResults,
+        meta: {
+          ...current.meta,
+          resultCount: nextTotalMatches,
+          totalMatches: nextTotalMatches,
+          returnedCount: filteredResults.length,
+          hasMore: filteredResults.length < nextTotalMatches,
+        },
+      };
+    });
+    setNewMatchJobIds((current) => {
+      if (current === null || !current.has(jobId)) {
+        return current;
+      }
+      const next = new Set(current);
+      next.delete(jobId);
+      return next;
+    });
+    setSelectedResult((current) => (current?.job.id === jobId ? null : current));
+  }, []);
+
+  const handleViewJobPosting = useCallback(
+    (result: SearchResultItem) => {
+      if (!result.job.jobUrl) {
+        return;
+      }
+
+      setAppliedPromptError(null);
+      beginViewJobPosting({
+        jobId: result.job.id,
+        title: result.job.title,
+        companyName: result.job.company.name,
+        jobUrl: result.job.jobUrl,
+      });
+    },
+    [beginViewJobPosting],
+  );
+
+  const handleAppliedPromptNo = useCallback(() => {
+    setAppliedPromptError(null);
+    setIsMarkingApplied(false);
+    clearPrompt();
+  }, [clearPrompt]);
+
+  const handleAppliedPromptYes = useCallback(async () => {
+    if (promptJob === null || isMarkingApplied) {
+      return;
+    }
+
+    setAppliedPromptError(null);
+
+    if (!isAuthenticated) {
+      stashPendingAppliedJobId(promptJob.jobId);
+      clearPrompt();
+      const state: SaveAppliedAuthLocationState = { reason: SAVE_APPLIED_AUTH_REASON };
+      navigate("/login", { state });
+      return;
+    }
+
+    setIsMarkingApplied(true);
+    try {
+      await markJobApplied(promptJob.jobId);
+      removeJobFromResults(promptJob.jobId);
+      clearPrompt();
+    } catch (error) {
+      setAppliedPromptError(
+        error instanceof AppliedJobsRequestError
+          ? error.message
+          : "Something went wrong while saving this application.",
+      );
+    } finally {
+      setIsMarkingApplied(false);
+    }
+  }, [
+    clearPrompt,
+    isAuthenticated,
+    isMarkingApplied,
+    navigate,
+    promptJob,
+    removeJobFromResults,
+  ]);
+
   return (
     <main className="app">
       <header className="app__header">
@@ -809,6 +923,7 @@ export function SearchPage() {
                     result={result}
                     isNewMatch={newMatchJobIds?.has(result.job.id) ?? false}
                     onViewDetails={handleViewDetails}
+                    onViewJobPosting={handleViewJobPosting}
                   />
                 </li>
               );
@@ -829,7 +944,23 @@ export function SearchPage() {
         </section>
       ) : null}
 
-      <JobDetailDrawer result={selectedResult} onClose={handleCloseJobDetails} />
+      <JobDetailDrawer
+        result={selectedResult}
+        onClose={handleCloseJobDetails}
+        onViewJobPosting={handleViewJobPosting}
+      />
+
+      {promptJob ? (
+        <AppliedPromptDialog
+          job={promptJob}
+          isSubmitting={isMarkingApplied}
+          errorMessage={appliedPromptError}
+          onYes={() => {
+            void handleAppliedPromptYes();
+          }}
+          onNo={handleAppliedPromptNo}
+        />
+      ) : null}
     </main>
   );
 }

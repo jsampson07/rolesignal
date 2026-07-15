@@ -329,6 +329,7 @@ describe("savedSearchService.runSavedSearch", () => {
     expect(searchService.search).toHaveBeenCalledWith("entry level software engineer", {
       companySlugs: ["lumina-software", "harbor-analytics"],
       pagination: { mode: "all" },
+      userId,
     });
     expect(result).toEqual({
       savedSearch: savedSearchResponse,
@@ -361,6 +362,7 @@ describe("savedSearchService.runSavedSearch", () => {
     expect(searchService.search).toHaveBeenCalledWith("entry level software engineer", {
       companySlugs: undefined,
       pagination: { mode: "all" },
+      userId,
     });
     expect(result).toEqual({
       savedSearch: publicSavedSearchResponse(allCompaniesRecord),
@@ -719,6 +721,7 @@ describe("savedSearchService.createSavedSearchRun", () => {
     expect(searchService.search).toHaveBeenCalledWith("entry level software engineer", {
       companySlugs: ["lumina-software", "harbor-analytics"],
       pagination: { mode: "all" },
+      userId,
     });
 
     const persistedMatches =

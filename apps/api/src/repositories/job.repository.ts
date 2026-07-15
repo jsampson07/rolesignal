@@ -44,13 +44,20 @@ const openJobSearchCandidateSelect = {
   },
 } satisfies Prisma.JobSelect;
 
-function buildOpenJobBaseWhere(options?: { companySlugs?: string[] }): Prisma.JobWhereInput {
+function buildOpenJobBaseWhere(options?: {
+  companySlugs?: string[];
+  excludeJobIds?: string[];
+}): Prisma.JobWhereInput {
   const companySlugs = options?.companySlugs;
+  const excludeJobIds = options?.excludeJobIds;
 
   return {
     status: JOB_STATUS_OPEN,
     ...(companySlugs && companySlugs.length > 0
       ? { company: { slug: { in: companySlugs } } }
+      : {}),
+    ...(excludeJobIds && excludeJobIds.length > 0
+      ? { id: { notIn: excludeJobIds } }
       : {}),
   };
 }
@@ -63,7 +70,7 @@ export const jobRepository = {
     });
   },
 
-  findOpenWithCompany(options?: { companySlugs?: string[] }) {
+  findOpenWithCompany(options?: { companySlugs?: string[]; excludeJobIds?: string[] }) {
     return prisma.job.findMany({
       where: buildOpenJobBaseWhere(options),
       include: openJobInclude,
@@ -71,7 +78,7 @@ export const jobRepository = {
     });
   },
 
-  countOpenJobs(options?: { companySlugs?: string[] }) {
+  countOpenJobs(options?: { companySlugs?: string[]; excludeJobIds?: string[] }) {
     return prisma.job.count({
       where: buildOpenJobBaseWhere(options),
     });

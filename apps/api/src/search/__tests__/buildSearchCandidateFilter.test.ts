@@ -43,6 +43,21 @@ describe("buildSearchCandidateFilter", () => {
     );
   });
 
+  it("excludes applied job ids when provided", () => {
+    const intent = intentForQuery("software engineer");
+    const filter = buildSearchCandidateFilter({
+      intent,
+      tier: "A",
+      excludeJobIds: ["job-applied-1", "job-applied-2"],
+    });
+
+    expect(filter.where).toEqual(
+      expect.objectContaining({
+        AND: expect.arrayContaining([{ id: { notIn: ["job-applied-1", "job-applied-2"] } }]),
+      }),
+    );
+  });
+
   it("builds broader tier C filters than tier A for specialized queries", () => {
     const intent = intentForQuery("entry level backend engineer");
     const tierA = buildSearchCandidateFilter({ intent, tier: "A" });

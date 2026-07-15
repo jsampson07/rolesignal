@@ -83,11 +83,18 @@ function buildCompanyConstraint(companySlugs: string[] | undefined): Prisma.JobW
   return { company: { slug: { in: companySlugs } } };
 }
 
-function buildBaseConstraints(companySlugs: string[] | undefined): Prisma.JobWhereInput[] {
+function buildBaseConstraints(
+  companySlugs: string[] | undefined,
+  excludeJobIds?: string[],
+): Prisma.JobWhereInput[] {
   const constraints: Prisma.JobWhereInput[] = [{ status: JOB_STATUS_OPEN }];
   const companyConstraint = buildCompanyConstraint(companySlugs);
   if (companyConstraint) {
     constraints.push(companyConstraint);
+  }
+
+  if (excludeJobIds && excludeJobIds.length > 0) {
+    constraints.push({ id: { notIn: excludeJobIds } });
   }
 
   return constraints;
@@ -377,7 +384,7 @@ function combineWhere(
 export function buildSearchCandidateFilter(
   input: BuildSearchCandidateFilterInput,
 ): SearchCandidateFilterResult {
-  const baseConstraints = buildBaseConstraints(input.companySlugs);
+  const baseConstraints = buildBaseConstraints(input.companySlugs, input.excludeJobIds);
   const primaryConditions = buildRecallConditionsForIntent(input.intent, input.tier);
   const unionConditions =
     input.unionIntent !== undefined

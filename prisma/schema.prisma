@@ -8,12 +8,13 @@ datasource db {
 }
 
 model User {
-  id            String        @id @default(cuid())
-  email         String        @unique
-  passwordHash  String
-  createdAt     DateTime      @default(now())
-  updatedAt     DateTime      @updatedAt
-  savedSearches SavedSearch[]
+  id              String               @id @default(cuid())
+  email           String               @unique
+  passwordHash    String
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+  savedSearches   SavedSearch[]
+  jobApplications UserJobApplication[]
 }
 
 model Company {
@@ -186,6 +187,7 @@ model Job {
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @updatedAt
   savedSearchMatches SavedSearchMatch[]
+  userApplications   UserJobApplication[]
 
   @@unique([companySourceId, externalJobId])
   @@index([companyId])
@@ -193,6 +195,21 @@ model Job {
   @@index([status])
   @@index([status, roleFamily])
   @@index([status, seniority])
+}
+
+model UserJobApplication {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  jobId     String
+  job       Job      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  appliedAt DateTime @default(now())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, jobId])
+  @@index([userId])
+  @@index([jobId])
 }
 
 model SavedSearch {

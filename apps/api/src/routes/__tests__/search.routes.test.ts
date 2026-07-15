@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 
 vi.mock("../../services/search.service.js", () => ({
@@ -8,6 +8,8 @@ vi.mock("../../services/search.service.js", () => ({
 }));
 
 import { createApp } from "../../app.js";
+import { AUTH_COOKIE_NAME } from "../../lib/auth-cookie.js";
+import { signAuthToken } from "../../lib/jwt.js";
 import { DEFAULT_SEARCH_LIMIT } from "../../search/parseSearchPagination.js";
 import { searchService } from "../../services/search.service.js";
 import type { SearchResponse } from "../../search/search.types.js";
@@ -15,6 +17,11 @@ import type { SearchResponse } from "../../search/search.types.js";
 const app = createApp();
 
 const now = new Date("2026-01-01T00:00:00.000Z");
+const userId = "user_1";
+
+function authCookie(forUserId: string = userId): string {
+  return `${AUTH_COOKIE_NAME}=${signAuthToken(forUserId)}`;
+}
 
 function mockSearchMeta(overrides?: Partial<SearchResponse["meta"]>): SearchResponse["meta"] {
   return {
@@ -80,7 +87,12 @@ function mockSearchResult(overrides?: Partial<SearchResponse>): SearchResponse {
 
 describe("GET /search", () => {
   beforeEach(() => {
+    process.env.JWT_SECRET = "test-jwt-secret";
     vi.mocked(searchService.search).mockReset();
+  });
+
+  afterEach(() => {
+    delete process.env.JWT_SECRET;
   });
 
   it("returns 400 when query is missing", async () => {
@@ -105,6 +117,23 @@ describe("GET /search", () => {
     expect(response.status).toBe(400);
     expect(response.body).toEqual({ error: "query is required" });
     expect(searchService.search).not.toHaveBeenCalled();
+  });
+
+  it("passes authenticated userId to the search service", async () => {
+    const payload = mockSearchResult();
+    vi.mocked(searchService.search).mockResolvedValue(payload);
+
+    const response = await request(app)
+      .get("/search")
+      .set("Cookie", authCookie())
+      .query({ query: "entry level software engineer" });
+
+    expect(response.status).toBe(200);
+    expect(searchService.search).toHaveBeenCalledWith("entry level software engineer", {
+      companySlugs: undefined,
+      pagination: { mode: "paginated", limit: DEFAULT_SEARCH_LIMIT, offset: 0 },
+      userId,
+    });
   });
 
   it("returns 200 with query, results, and meta.resultCount for an unfiltered search", async () => {

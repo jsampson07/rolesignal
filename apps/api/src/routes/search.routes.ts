@@ -1,5 +1,6 @@
 import { Router } from "express";
 
+import { optionalAuth } from "../middleware/auth.middleware.js";
 import { parseCompanySlugs } from "../search/parseCompanySlugs.js";
 import {
   parseSearchPagination,
@@ -9,7 +10,7 @@ import { searchService } from "../services/search.service.js";
 
 const searchRouter = Router();
 
-searchRouter.get("/search", async (req, res) => {
+searchRouter.get("/search", optionalAuth, async (req, res) => {
   const queryParam = req.query.query;
 
   if (typeof queryParam !== "string" || queryParam.trim().length === 0) {
@@ -46,7 +47,11 @@ searchRouter.get("/search", async (req, res) => {
   }
 
   try {
-    const results = await searchService.search(queryParam, { companySlugs, pagination });
+    const results = await searchService.search(queryParam, {
+      companySlugs,
+      pagination,
+      ...(req.userId !== undefined ? { userId: req.userId } : {}),
+    });
     res.status(200).json(results);
   } catch (error) {
     console.error("GET /search failed:", error);
