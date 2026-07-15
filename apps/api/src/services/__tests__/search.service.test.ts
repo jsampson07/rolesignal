@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DEFAULT_SEARCH_LIMIT } from "../../search/parseSearchPagination.js";
 import { jobRepository } from "../../repositories/job.repository.js";
+import { appliedJobsService } from "../applied-jobs.service.js";
 import { paginateSearchResponse, searchService } from "../search.service.js";
 
 vi.mock("../../repositories/job.repository.js", () => ({
@@ -11,6 +12,13 @@ vi.mock("../../repositories/job.repository.js", () => ({
     countOpenSearchCandidates: vi.fn(),
     findOpenSearchCandidates: vi.fn(),
     findOpenSearchCandidatesForScoring: vi.fn(),
+  },
+}));
+
+vi.mock("../applied-jobs.service.js", () => ({
+  appliedJobsService: {
+    listAppliedJobIds: vi.fn(),
+    markJobApplied: vi.fn(),
   },
 }));
 
@@ -106,6 +114,7 @@ describe("searchService", () => {
     vi.mocked(jobRepository.countOpenSearchCandidates).mockReset();
     vi.mocked(jobRepository.findOpenSearchCandidates).mockReset();
     vi.mocked(jobRepository.findOpenSearchCandidatesForScoring).mockReset();
+    vi.mocked(appliedJobsService.listAppliedJobIds).mockReset();
 
     vi.mocked(jobRepository.countOpenJobs).mockResolvedValue(100);
     vi.mocked(jobRepository.countOpenSearchCandidates).mockResolvedValue(10);
@@ -123,6 +132,32 @@ describe("searchService", () => {
     expect(jobRepository.countOpenJobs).toHaveBeenCalledWith({
       companySlugs: ["lumina-software", "harbor-analytics"],
     });
+  });
+
+  it("excludes applied jobs when userId is provided", async () => {
+    vi.mocked(appliedJobsService.listAppliedJobIds).mockResolvedValue(["job-applied"]);
+    vi.mocked(jobRepository.findOpenWithCompany).mockResolvedValue([]);
+
+    await searchService.search("entry level software engineer", {
+      userId: "user_1",
+      pagination: { mode: "all" },
+    });
+
+    expect(appliedJobsService.listAppliedJobIds).toHaveBeenCalledWith("user_1");
+    expect(jobRepository.findOpenWithCompany).toHaveBeenCalledWith({
+      excludeJobIds: ["job-applied"],
+    });
+  });
+
+  it("does not load applied jobs for anonymous search", async () => {
+    vi.mocked(jobRepository.findOpenWithCompany).mockResolvedValue([]);
+
+    await searchService.search("entry level software engineer", {
+      pagination: { mode: "all" },
+    });
+
+    expect(appliedJobsService.listAppliedJobIds).not.toHaveBeenCalled();
+    expect(jobRepository.findOpenWithCompany).toHaveBeenCalledWith(undefined);
   });
 
   it("uses the full open corpus for pagination mode all", async () => {

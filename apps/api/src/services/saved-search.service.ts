@@ -151,11 +151,13 @@ async function getSavedSearchOrThrow(
 
 async function executeSavedSearchQuery(
   savedSearch: SavedSearchResponse,
+  userId: string | null | undefined,
 ): Promise<SearchResponse> {
   return searchService.search(savedSearch.query, {
     companySlugs:
       savedSearch.companySlugs.length > 0 ? savedSearch.companySlugs : undefined,
     pagination: { mode: "all" },
+    ...(userId ? { userId } : {}),
   });
 }
 
@@ -224,7 +226,7 @@ async function runPersistentSavedSearchCheck(
     query: savedSearch.query,
     companySlugs: savedSearch.companySlugs,
   };
-  const fullSearch = await executeSavedSearchQuery(savedSearch);
+  const fullSearch = await executeSavedSearchQuery(savedSearch, record.userId);
   const previouslyMatchedJobIds = new Set(
     await savedSearchRunRepository.findPreviouslyMatchedJobIds(savedSearchId, criteria),
   );
@@ -360,7 +362,7 @@ export const savedSearchService = {
 
   async runSavedSearch(id: string, userId: string): Promise<RunSavedSearchResponse> {
     const savedSearch = await getSavedSearchOrThrow(id, userId);
-    const fullSearch = await executeSavedSearchQuery(savedSearch);
+    const fullSearch = await executeSavedSearchQuery(savedSearch, userId);
 
     return { savedSearch, search: toFirstPageSearchResponse(fullSearch) };
   },

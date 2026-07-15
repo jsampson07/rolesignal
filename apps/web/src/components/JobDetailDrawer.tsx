@@ -31,6 +31,7 @@ import { MatchSignalList } from "./MatchSignalList.js";
 type JobDetailDrawerProps = {
   result: SearchResultItem | null;
   onClose: () => void;
+  onViewJobPosting?: (result: SearchResultItem) => void;
 };
 
 function DetailField({
@@ -48,7 +49,7 @@ function DetailField({
   );
 }
 
-export function JobDetailDrawer({ result, onClose }: JobDetailDrawerProps) {
+export function JobDetailDrawer({ result, onClose, onViewJobPosting }: JobDetailDrawerProps) {
   const titleId = useId();
   const closeButtonRef = useRef<HTMLButtonElement>(null);
 
@@ -220,6 +221,12 @@ export function JobDetailDrawer({ result, onClose }: JobDetailDrawerProps) {
               href={job.jobUrl}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={(event) => {
+                if (onViewJobPosting) {
+                  event.preventDefault();
+                  onViewJobPosting(result);
+                }
+              }}
             >
               View job posting
             </a>

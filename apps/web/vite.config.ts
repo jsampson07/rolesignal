@@ -11,6 +11,7 @@ export default defineConfig({
       "/ingestion": "http://localhost:4000",
       "/source-discoveries": "http://localhost:4000",
       "/auth": "http://localhost:4000",
+      "/applied-jobs": "http://localhost:4000",
     },
   },
 });

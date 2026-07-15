@@ -1,6 +1,7 @@
 import cookieParser from "cookie-parser";
 import express from "express";
 
+import { appliedJobsRouter } from "./routes/applied-jobs.routes.js";
 import { authRouter } from "./routes/auth.routes.js";
 import { companiesRouter } from "./routes/companies.routes.js";
 import { healthRouter } from "./routes/health.routes.js";
@@ -18,6 +19,7 @@ export const createApp = () => {
   app.use(healthRouter);
   app.use("/auth", authRouter);
   app.use(searchRouter);
+  app.use("/applied-jobs", appliedJobsRouter);
   app.use("/saved-searches", savedSearchesRouter);
   app.use("/companies", companiesRouter);
   app.use("/ingestion", ingestionRouter);

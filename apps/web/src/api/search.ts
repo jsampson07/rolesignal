@@ -74,7 +74,7 @@ export async function searchJobs(
   let response: Response;
 
   try {
-    response = await fetch(url);
+    response = await fetch(url, { credentials: "include" });
   } catch {
     throw new SearchRequestError("Could not reach the API. Is the backend running?");
   }

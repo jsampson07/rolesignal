@@ -23,6 +23,7 @@ export type SearchCandidateJob = JobSearchCandidateWithCompany | JobWithCompany;
 export type ResolveSearchCandidatesInput = {
   parsedIntent: QueryIntentV2;
   companySlugs?: string[];
+  excludeJobIds?: string[];
   minCandidates?: number;
 };
 
@@ -58,14 +59,32 @@ function elapsedMs(startedAt: number): number {
   return performance.now() - startedAt;
 }
 
+function openJobFilterOptions(
+  companySlugs: string[] | undefined,
+  excludeJobIds: string[] | undefined,
+): { companySlugs?: string[]; excludeJobIds?: string[] } | undefined {
+  const options: { companySlugs?: string[]; excludeJobIds?: string[] } = {};
+  if (companySlugs && companySlugs.length > 0) {
+    options.companySlugs = companySlugs;
+  }
+  if (excludeJobIds && excludeJobIds.length > 0) {
+    options.excludeJobIds = excludeJobIds;
+  }
+
+  return options.companySlugs !== undefined || options.excludeJobIds !== undefined
+    ? options
+    : undefined;
+}
+
 async function loadFullOpenCorpus(
   companySlugs: string[] | undefined,
+  excludeJobIds: string[] | undefined,
   openCorpusCount: number,
   timingsMs: Pick<SearchExecutionTimingsMs, "candidateCountMs" | "candidateFetchMs">,
 ): Promise<ResolveSearchCandidatesResult> {
   const fetchStartedAt = performance.now();
   const jobs = await jobRepository.findOpenWithCompany(
-    companySlugs ? { companySlugs } : undefined,
+    openJobFilterOptions(companySlugs, excludeJobIds),
   );
   timingsMs.candidateFetchMs += elapsedMs(fetchStartedAt);
 
@@ -87,6 +106,8 @@ export async function resolveSearchCandidates(
   const minCandidates = input.minCandidates ?? DEFAULT_MIN_CANDIDATES;
   const companySlugs =
     input.companySlugs && input.companySlugs.length > 0 ? input.companySlugs : undefined;
+  const excludeJobIds =
+    input.excludeJobIds && input.excludeJobIds.length > 0 ? input.excludeJobIds : undefined;
   const unionIntent = buildUnionIntent(input.parsedIntent);
   const timingsMs = {
     candidateCountMs: 0,
@@ -95,7 +116,7 @@ export async function resolveSearchCandidates(
 
   const openCorpusStartedAt = performance.now();
   const openCorpusCount = await jobRepository.countOpenJobs(
-    companySlugs ? { companySlugs } : undefined,
+    openJobFilterOptions(companySlugs, excludeJobIds),
   );
   timingsMs.candidateCountMs += elapsedMs(openCorpusStartedAt);
 
@@ -105,6 +126,7 @@ export async function resolveSearchCandidates(
       tier,
       companySlugs,
       unionIntent,
+      excludeJobIds,
     });
 
     const candidateCountStartedAt = performance.now();
@@ -116,12 +138,12 @@ export async function resolveSearchCandidates(
     }
 
     if (candidateCount < minCandidates) {
-      return loadFullOpenCorpus(companySlugs, openCorpusCount, timingsMs);
+      return loadFullOpenCorpus(companySlugs, excludeJobIds, openCorpusCount, timingsMs);
     }
 
     const usedFullCorpus = openCorpusCount > 0 && candidateCount >= openCorpusCount;
     if (usedFullCorpus) {
-      return loadFullOpenCorpus(companySlugs, openCorpusCount, timingsMs);
+      return loadFullOpenCorpus(companySlugs, excludeJobIds, openCorpusCount, timingsMs);
     }
 
     const fetchStartedAt = performance.now();
@@ -140,7 +162,7 @@ export async function resolveSearchCandidates(
     };
   }
 
-  return loadFullOpenCorpus(companySlugs, openCorpusCount, timingsMs);
+  return loadFullOpenCorpus(companySlugs, excludeJobIds, openCorpusCount, timingsMs);
 }
 
 export function buildSearchExecutionDiagnostics(input: {

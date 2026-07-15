@@ -13,6 +13,8 @@ export type BuildSearchCandidateFilterInput = {
   companySlugs?: string[];
   /** When product fallback is eligible, union recall conditions from this intent. */
   unionIntent?: QueryIntentV2;
+  /** Job IDs to exclude (e.g. jobs the user has marked as applied). */
+  excludeJobIds?: string[];
 };
 
 export type SearchCandidateFilterResult = {

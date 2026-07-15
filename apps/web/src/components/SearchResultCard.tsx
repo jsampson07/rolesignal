@@ -25,6 +25,7 @@ type SearchResultCardProps = {
   result: SearchResultItem;
   isNewMatch?: boolean;
   onViewDetails: (result: SearchResultItem, trigger: HTMLButtonElement | null) => void;
+  onViewJobPosting?: (result: SearchResultItem) => void;
 };
 
 function getCompactFreshnessBadge(job: SearchResultItem["job"]) {
@@ -36,7 +37,12 @@ function getCompactFreshnessBadge(job: SearchResultItem["job"]) {
   return badge;
 }
 
-export function SearchResultCard({ result, isNewMatch = false, onViewDetails }: SearchResultCardProps) {
+export function SearchResultCard({
+  result,
+  isNewMatch = false,
+  onViewDetails,
+  onViewJobPosting,
+}: SearchResultCardProps) {
   const viewDetailsRef = useRef<HTMLButtonElement>(null);
   const { job, score, matchedSignals, penalties } = result;
   const freshnessBadge = getCompactFreshnessBadge(job);
@@ -93,6 +99,12 @@ export function SearchResultCard({ result, isNewMatch = false, onViewDetails }: 
             href={job.jobUrl}
             target="_blank"
             rel="noopener noreferrer"
+            onClick={(event) => {
+              if (onViewJobPosting) {
+                event.preventDefault();
+                onViewJobPosting(result);
+              }
+            }}
           >
             View job posting
           </a>
