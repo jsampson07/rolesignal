@@ -24,6 +24,7 @@ import { SavedSearchesPanel } from "../components/SavedSearchesPanel.js";
 import { SaveSearchForm } from "../components/SaveSearchForm.js";
 import { SearchQueryIntentPanel } from "../components/SearchQueryIntentPanel.js";
 import { SearchResultCard } from "../components/SearchResultCard.js";
+import { SuccessToast } from "../components/SuccessToast.js";
 import { useAuth } from "../context/AuthContext.js";
 import { useSavedSearchAlerts } from "../context/SavedSearchAlertsContext.js";
 import { useAppliedJobReturnPrompt } from "../hooks/useAppliedJobReturnPrompt.js";
@@ -54,8 +55,10 @@ import {
   shouldShowSearchResultSectionHeading,
 } from "../utils/matchPresentation.js";
 import {
+  APPLIED_MARK_SUCCESS_MESSAGE,
   SAVE_APPLIED_AUTH_REASON,
   stashPendingAppliedJobId,
+  takeAppliedMarkSuccess,
   type SaveAppliedAuthLocationState,
 } from "../utils/pendingAppliedJob.js";
 import {
@@ -103,6 +106,10 @@ function renderResultsSummary(summary: ResultsSummary) {
 
 function readInitialSearchRestore(): SearchRestoreReady | null {
   return takeSearchRestoreReady();
+}
+
+function readInitialAppliedSuccessToast(): string | null {
+  return takeAppliedMarkSuccess() ? APPLIED_MARK_SUCCESS_MESSAGE : null;
 }
 
 export function SearchPage() {
@@ -160,6 +167,10 @@ export function SearchPage() {
   const [manualCheckNewMatchCount, setManualCheckNewMatchCount] = useState(0);
   const [isMarkingApplied, setIsMarkingApplied] = useState(false);
   const [appliedPromptError, setAppliedPromptError] = useState<string | null>(null);
+  const [appliedSuccessToast, setAppliedSuccessToast] = useState<string | null>(
+    readInitialAppliedSuccessToast,
+  );
+  const [fadingAppliedJobId, setFadingAppliedJobId] = useState<string | null>(null);
   const detailsTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   const clearCheckedMatchContext = useCallback(() => {
@@ -736,9 +747,12 @@ export function SearchPage() {
 
     setIsMarkingApplied(true);
     try {
-      await markJobApplied(promptJob.jobId);
-      removeJobFromResults(promptJob.jobId);
+      const appliedJobId = promptJob.jobId;
+      await markJobApplied(appliedJobId);
       clearPrompt();
+      setSelectedResult((current) => (current?.job.id === appliedJobId ? null : current));
+      setAppliedSuccessToast(APPLIED_MARK_SUCCESS_MESSAGE);
+      setFadingAppliedJobId(appliedJobId);
     } catch (error) {
       setAppliedPromptError(
         error instanceof AppliedJobsRequestError
@@ -755,10 +769,41 @@ export function SearchPage() {
     navigate,
     promptJob,
     query,
-    removeJobFromResults,
     searchResponse,
     selectedCompanySlugs,
   ]);
+
+  const handleAppliedResultFadeEnd = useCallback(
+    (jobId: string) => {
+      if (fadingAppliedJobId !== jobId) {
+        return;
+      }
+      removeJobFromResults(jobId);
+      setFadingAppliedJobId(null);
+    },
+    [fadingAppliedJobId, removeJobFromResults],
+  );
+
+  useEffect(() => {
+    if (fadingAppliedJobId === null) {
+      return;
+    }
+
+    const jobId = fadingAppliedJobId;
+    const timer = window.setTimeout(() => {
+      setFadingAppliedJobId((current) => {
+        if (current !== jobId) {
+          return current;
+        }
+        removeJobFromResults(jobId);
+        return null;
+      });
+    }, 700);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [fadingAppliedJobId, removeJobFromResults]);
 
   return (
     <main className="app">
@@ -951,11 +996,28 @@ export function SearchPage() {
                   )
                 : null;
 
+              const isFadingApplied = fadingAppliedJobId === result.job.id;
+
               return (
                 <li
                   key={result.job.id}
-                  className="search-results__item"
+                  className={[
+                    "search-results__item",
+                    isFadingApplied ? "search-results__item--fading-applied" : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
                   data-job-id={result.job.id}
+                  onAnimationEnd={
+                    isFadingApplied
+                      ? (event) => {
+                          if (event.target !== event.currentTarget) {
+                            return;
+                          }
+                          handleAppliedResultFadeEnd(result.job.id);
+                        }
+                      : undefined
+                  }
                 >
                   {sectionHeading ? (
                     <div
@@ -1014,6 +1076,15 @@ export function SearchPage() {
             void handleAppliedPromptYes();
           }}
           onNo={handleAppliedPromptNo}
+        />
+      ) : null}
+
+      {appliedSuccessToast ? (
+        <SuccessToast
+          message={appliedSuccessToast}
+          onDismiss={() => {
+            setAppliedSuccessToast(null);
+          }}
         />
       ) : null}
     </main>
