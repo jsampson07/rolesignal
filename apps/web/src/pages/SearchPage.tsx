@@ -58,6 +58,13 @@ import {
   stashPendingAppliedJobId,
   type SaveAppliedAuthLocationState,
 } from "../utils/pendingAppliedJob.js";
+import {
+  scrollToRestoredSearchPosition,
+  stashSearchRestoreContext,
+  takeSearchRestoreReady,
+  claimSearchRestoreSideEffects,
+  type SearchRestoreReady,
+} from "../utils/searchRestore.js";
 
 type ResultsSummary = SearchResultsSummary | CheckedSearchResultsSummary;
 
@@ -94,6 +101,10 @@ function renderResultsSummary(summary: ResultsSummary) {
   );
 }
 
+function readInitialSearchRestore(): SearchRestoreReady | null {
+  return takeSearchRestoreReady();
+}
+
 export function SearchPage() {
   const navigate = useNavigate();
   const { user, isLoading: isAuthLoading } = useAuth();
@@ -111,10 +122,15 @@ export function SearchPage() {
     clearPendingApplySavedSearch,
   } = useSavedSearchAlerts();
   const { promptJob, beginViewJobPosting, clearPrompt } = useAppliedJobReturnPrompt();
-  const [query, setQuery] = useState("");
+  const [searchRestore] = useState<SearchRestoreReady | null>(readInitialSearchRestore);
+  const [query, setQuery] = useState(() => searchRestore?.query ?? "");
   const [companies, setCompanies] = useState<CompanyResponse[]>([]);
-  const [selectedCompanySlugs, setSelectedCompanySlugs] = useState<string[]>([]);
-  const [searchResponse, setSearchResponse] = useState<SearchResponse | null>(null);
+  const [selectedCompanySlugs, setSelectedCompanySlugs] = useState<string[]>(
+    () => searchRestore?.companySlugs ?? [],
+  );
+  const [searchResponse, setSearchResponse] = useState<SearchResponse | null>(
+    () => searchRestore?.searchResponse ?? null,
+  );
   const [isLoadingCompanies, setIsLoadingCompanies] = useState(true);
   const [companiesErrorMessage, setCompaniesErrorMessage] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -292,6 +308,28 @@ export function SearchPage() {
       resetToLoggedOutState();
     }
   }, [user?.id, isAuthLoading, resetToLoggedOutState]);
+
+  useEffect(() => {
+    if (searchRestore === null || !claimSearchRestoreSideEffects(searchRestore)) {
+      return;
+    }
+
+    if (searchRestore.searchResponse === null) {
+      void runSearch(searchRestore.query, searchRestore.companySlugs).then((response) => {
+        requestAnimationFrame(() => {
+          scrollToRestoredSearchPosition({
+            ...searchRestore,
+            searchResponse: response,
+          });
+        });
+      });
+      return;
+    }
+
+    requestAnimationFrame(() => {
+      scrollToRestoredSearchPosition(searchRestore);
+    });
+  }, [searchRestore, runSearch]);
 
   const handleApplySavedSearch = useCallback(
     async (savedSearch: SavedSearch) => {
@@ -679,7 +717,17 @@ export function SearchPage() {
     setAppliedPromptError(null);
 
     if (!isAuthenticated) {
+      const anchorIndex =
+        searchResponse?.results.findIndex((result) => result.job.id === promptJob.jobId) ?? -1;
       stashPendingAppliedJobId(promptJob.jobId);
+      stashSearchRestoreContext({
+        query,
+        companySlugs: selectedCompanySlugs,
+        loadedResultCount: searchResponse?.results.length ?? 0,
+        anchorJobId: promptJob.jobId,
+        anchorIndex: anchorIndex >= 0 ? anchorIndex : 0,
+        scrollY: window.scrollY,
+      });
       clearPrompt();
       const state: SaveAppliedAuthLocationState = { reason: SAVE_APPLIED_AUTH_REASON };
       navigate("/login", { state });
@@ -706,7 +754,10 @@ export function SearchPage() {
     isMarkingApplied,
     navigate,
     promptJob,
+    query,
     removeJobFromResults,
+    searchResponse,
+    selectedCompanySlugs,
   ]);
 
   return (
@@ -901,7 +952,11 @@ export function SearchPage() {
                 : null;
 
               return (
-                <li key={result.job.id} className="search-results__item">
+                <li
+                  key={result.job.id}
+                  className="search-results__item"
+                  data-job-id={result.job.id}
+                >
                   {sectionHeading ? (
                     <div
                       className={[

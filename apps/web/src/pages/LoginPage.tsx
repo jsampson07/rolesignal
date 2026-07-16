@@ -11,6 +11,7 @@ import {
   readPendingAppliedJobId,
   type SaveAppliedAuthLocationState,
 } from "../utils/pendingAppliedJob.js";
+import { prepareSearchRestoreAfterAuth } from "../utils/searchRestore.js";
 
 function isSaveAppliedAuthState(state: unknown): state is SaveAppliedAuthLocationState {
   return (
@@ -62,6 +63,7 @@ export function LoginPage() {
     try {
       await login({ email, password });
       await completePendingAppliedJobMark();
+      await prepareSearchRestoreAfterAuth();
       navigate("/");
     } catch (error) {
       setErrorMessage(
