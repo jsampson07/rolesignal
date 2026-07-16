@@ -1017,6 +1017,21 @@ a:focus-visible {
   gap: 0.75rem;
 }
 
+.search-results__item--fading-applied {
+  pointer-events: none;
+  animation: applied-result-fade-out 1500ms ease forwards;
+}
+
+@keyframes applied-result-fade-out {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+  }
+}
+
 .search-results__section-heading {
   margin-top: 0.25rem;
 }
@@ -3046,5 +3061,41 @@ a:focus-visible {
   background: var(--rs-error-bg);
   color: var(--rs-error);
   box-shadow: inset 0 0 0 1px rgba(198, 40, 40, 0.2);
+}
+
+.success-toast {
+  position: fixed;
+  top: 1.25rem;
+  right: 1.25rem;
+  z-index: 300;
+  max-width: min(22rem, calc(100vw - 2.5rem));
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--rs-success);
+  border-radius: var(--rs-radius-sm);
+  background: var(--rs-success-bg);
+  color: var(--rs-success-text);
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.4;
+  box-shadow: var(--rs-shadow-md);
+  animation: success-toast-enter 180ms ease-out;
+  opacity: 1;
+  transition: opacity 280ms ease;
+}
+
+.success-toast--fading {
+  opacity: 0;
+}
+
+@keyframes success-toast-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-0.35rem);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 

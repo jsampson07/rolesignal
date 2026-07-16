@@ -9,6 +9,7 @@ import {
   SAVE_APPLIED_AUTH_REASON,
   clearPendingAppliedJobId,
   readPendingAppliedJobId,
+  stashAppliedMarkSuccess,
   type SaveAppliedAuthLocationState,
 } from "../utils/pendingAppliedJob.js";
 import { prepareSearchRestoreAfterAuth } from "../utils/searchRestore.js";
@@ -22,19 +23,21 @@ function isSaveAppliedAuthState(state: unknown): state is SaveAppliedAuthLocatio
   );
 }
 
-async function completePendingAppliedJobMark(): Promise<void> {
+async function completePendingAppliedJobMark(): Promise<boolean> {
   const pendingJobId = readPendingAppliedJobId();
   if (pendingJobId === null) {
-    return;
+    return false;
   }
 
   try {
     await markJobApplied(pendingJobId);
+    return true;
   } catch (error) {
     if (!(error instanceof AppliedJobsRequestError)) {
       throw error;
     }
     // Auth succeeded; applied mark can be retried later from search.
+    return false;
   } finally {
     clearPendingAppliedJobId();
   }
@@ -62,7 +65,10 @@ export function LoginPage() {
 
     try {
       await login({ email, password });
-      await completePendingAppliedJobMark();
+      const marked = await completePendingAppliedJobMark();
+      if (marked) {
+        stashAppliedMarkSuccess();
+      }
       await prepareSearchRestoreAfterAuth();
       navigate("/");
     } catch (error) {
