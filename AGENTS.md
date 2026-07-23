@@ -105,7 +105,7 @@ When updating docs:
 - Live audit P@10/MRR must mention **sparse live label** caveats.
 - Fixture audit metrics are evaluation-corpus figures—not live production quality.
 - Do not claim embeddings, LLM ranking, semantic search, hybrid search, or production deployment unless implemented and evidenced in repo.
-- Do not invent test counts; monorepo has over **1,300 tests** (latest local validation: API 1065, web 204, worker 35).
+- Do not invent test counts; monorepo has over **1,300 tests** (latest local validation: API 1078, web 244, worker 35).
 - Keep docs synchronized with actual endpoints in `apps/api/src/routes/` and UI routes in `apps/web/src/App.tsx`.
 
 ## AI Usage Rules

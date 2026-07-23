@@ -67,6 +67,7 @@ As of `main`, the repo exceeds the original MVP sketch while remaining **local/d
 | **Evaluation** | Search audit harness, labeled benchmark, search perf benchmark, ingestion metrics report |
 | **Auth** | Register/login/logout; JWT httpOnly cookie sessions; `GET /auth/me`; frontend auth state |
 | **Saved searches** | Per-user CRUD; apply vs check; persisted runs/matches; new-match badges; edit + criteria freshness; in-app notification bell and acknowledge state |
+| **Applied jobs** | Mark-as-applied (`POST /applied-jobs`); search UI return prompt; authenticated search excludes applied job IDs (list/unmark deferred) |
 | **ATS ingestion** | Greenhouse, Lever, Ashby; manual sync, async worker ingestion, batch enqueue, opt-in scheduled sync |
 | **Lifecycle** | first/last seen, missing run count, closure, reopen |
 | **Admin** | `ADMIN_EMAILS` allowlist; `/admin/ingestion` for companies, sources, discovery, bulk convert, source health, runs |
@@ -75,9 +76,15 @@ As of `main`, the repo exceeds the original MVP sketch while remaining **local/d
 
 ### In progress / next (planned branches)
 
+Ordered for seeker-facing value and measurable before/after evidence—see [ROADMAP.md](ROADMAP.md) for full measurement tables.
+
 | Branch | Goal |
 | --- | --- |
-| `feat/search-live-label-coverage` | Expand sparse live relevance labels for more representative live audit metrics |
+| `feat/search-live-label-coverage` | Expand sparse live relevance labels so live audit metrics are attributable |
+| `feat/search-relevance-live-corpus` | Ranking fixes on the ingested corpus, proven with audit deltas |
+| `feat/search-perf-at-scale` | Improve interactive search latency on multi-thousand-job corpora |
+| `feat/applied-jobs-management` | List/unmark applied jobs to complete the applied-job loop |
+| `feat/saved-search-check-summary-api` | Dedicated latest-check summary for clearer seeker UX |
 | `feat/job-taxonomy-normalization-confidence` | Improve taxonomy/normalization confidence for safer ranking and future deduplication |
 
 ### Deferred
@@ -86,6 +93,7 @@ As of `main`, the repo exceeds the original MVP sketch while remaining **local/d
 | --- | --- |
 | Production deployment / hosting | Intentionally local-first for portfolio scope |
 | Email or push alerts | In-app alert state only today |
+| Applied-job list / unmark | Mark + search exclusion shipped; management UI deferred |
 | User-facing scheduled alerting product | Worker scheduler is opt-in env behavior |
 | Cross-source deduplication | Deferred until taxonomy confidence improves |
 | Saved-search workflow redesign | Current flow works; larger UX pass later |
@@ -100,7 +108,7 @@ Deferred items and roadmap ordering are tracked in [ROADMAP.md](ROADMAP.md).
 
 - Workday scraping
 - Resume tailoring
-- Auto-applying to jobs
+- Auto-applying to jobs (marking a job as applied for search exclusion is in-product; submitting applications to ATS sites is out of scope)
 - Payments
 - Chrome extension
 - Mobile app

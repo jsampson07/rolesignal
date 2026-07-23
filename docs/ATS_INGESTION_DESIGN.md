@@ -12,9 +12,11 @@
 | Greenhouse / Lever / Ashby connectors | Shipped |
 | `CompanySource`, `RawJobPost`, `IngestionRun`, `ConnectorError` | Shipped |
 | `Job.externalJobId`, `Job.companySourceId`, upsert by source + external id | Shipped |
-| Lifecycle: `firstSeenAt`, `lastSeenAt`, `closedAt`, `missingRunCount`, reopen | Shipped |
+| Lifecycle: `firstSeenAt`, `lastSeenAt`, `closedAt`, `missingRunCount`, reopen (`reopenedAt`); close after 3 missing successful runs | Shipped |
+| Experience fields on ingest (`experienceMinYears` / `MaxYears` / `RequirementText` / `Confidence`) | Shipped |
 | Manual sync + async BullMQ enqueue + batch enqueue | Shipped |
 | Opt-in scheduled ingestion (worker) | Shipped |
+| Source-discovery batch worker (`run-source-discovery-batch`) | Shipped |
 | `/admin/ingestion` UI | Shipped |
 | Per-company source discovery + review/convert | Shipped |
 | Batch discovery + bulk convert | Shipped |
@@ -23,7 +25,7 @@
 | Cross-source deduplication | Deferred |
 | Production deployment | Deferred |
 
-This document describes how RoleSignal should ingest public job postings from applicant tracking systems (ATS), starting with Greenhouse. It is aligned with the codebase (`apps/api`, `apps/worker`, `prisma`, `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, `AGENTS.md`).
+This document is the ingestion **design + implementation** reference for Greenhouse, Lever, and Ashby. Earlier sections retain design rationale (including Greenhouse-first sequencing); the status table above is the shipped checklist. Aligned with `apps/api`, `apps/worker`, `prisma`, `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, and `AGENTS.md`.
 
 ---
 
@@ -52,23 +54,23 @@ The pipeline must respect project layering: connectors fetch and normalize; serv
 
 ---
 
-## 2. Why ATS ingestion is the next step after seeded search
+## 2. Why ATS ingestion followed seeded search (historical rationale)
 
-Phase 1 delivered the product’s core value on **controlled data**: seeded companies, normalized `Job` rows, deterministic search with explanations, and API/UI integration. That validates ranking behavior (entry-level vs senior, sales vs SWE, company filters) without network or ATS variability.
+Phase 1 delivered the product’s core value on **controlled data**: seeded companies, normalized `Job` rows, deterministic search with explanations, and API/UI integration. That validated ranking behavior (entry-level vs senior, sales vs SWE, company filters) without network or ATS variability.
 
-Ingestion is the natural next step because:
+Ingestion was the natural next step. The gaps below are **historical** (pre-Phase 2); they are shipped now—see the status table at the top.
 
-| Already in place | Still missing |
+| Already in place (Phase 1) | Was missing then (now shipped) |
 | --- | --- |
-| `Company` + `Job` Prisma models with `status`, `firstSeenAt`, `lastSeenAt` | Link from company → external ATS configuration |
-| Search reads **open** jobs via `jobRepository.findOpenWithCompany` | Fresh data from real career pages |
-| Normalized fields (`roleFamily`, `seniority`, `employmentType`) used by ranking | Population of those fields from ATS text (initially heuristic) |
-| Docker Compose **PostgreSQL + Redis**, `apps/worker` scaffold | Scheduled/triggered ingestion jobs |
-| Architecture doc ingestion flow (high level) | Tables and code for raw storage, runs, errors |
+| `Company` + `Job` with `status`, `firstSeenAt`, `lastSeenAt` | `CompanySource` linking company → ATS config |
+| Search reads **open** jobs | Fresh data from real career pages via connectors |
+| Normalized fields used by ranking | Population of taxonomy + experience fields from ATS text |
+| Docker Compose **PostgreSQL + Redis**, worker scaffold | Manual/async/scheduled ingestion + discovery workers |
+| Architecture ingestion flow (high level) | Raw storage, runs, errors, source health, metrics report |
 
-Without ingestion, RoleSignal remains a search demo. With ingestion, the same search engine becomes useful against target companies’ live boards—matching the product spec’s “company-focused job intelligence” positioning.
+Without ingestion, RoleSignal remains a search demo. With ingestion, the same search engine runs against target companies’ live boards—matching the product spec’s “company-focused job intelligence” positioning.
 
-`docs/ROADMAP.md` Phase 2 (“Company Sources and Greenhouse Ingestion”) matches this sequencing.
+`docs/ROADMAP.md` Phase 2 (company sources and ATS ingestion for Greenhouse/Lever/Ashby) matches this sequencing.
 
 ---
 
@@ -80,8 +82,8 @@ Without ingestion, RoleSignal remains a search demo. With ingestion, the same se
   `GET https://boards-api.greenhouse.io/v1/boards/{board_token}/jobs`
 - Optional per-job detail for full description:  
   `GET https://boards-api.greenhouse.io/v1/boards/{board_token}/jobs/{job_id}`
-- **Configuration per company:** `board_token` (Greenhouse board slug), stored on a future `CompanySource` row.
-- **Realistic MVP companies:** add 1–3 real Greenhouse boards in seed or admin config after schema lands; keep fictional seed companies for local ranking demos if desired.
+- **Configuration per company:** `board_token` (Greenhouse board slug), stored on `CompanySource.externalId`.
+- **Local seed:** fictional ranking companies plus a Stripe Greenhouse demo `CompanySource` for manual/async ingestion testing; additional boards via admin registration or discovery.
 
 ### Lever
 
@@ -99,9 +101,9 @@ Workday scraping, LinkedIn, authenticated ATS admin APIs, and “every ATS” (`
 
 ---
 
-## 4. Proposed connector interface
+## 4. Connector interface (implemented)
 
-Connectors live under **`apps/api/src/connectors/`** (or a shared package later if the worker needs the same types—see §13). Each ATS implements a small, testable interface.
+Connectors live under **`apps/api/src/connectors/`**. Types live in `apps/api/src/connectors/types.ts` (see §13 for worker package boundary notes). Each ATS implements a small, testable interface.
 
 ```typescript
 /** Which ATS implementation to use. */
@@ -194,16 +196,16 @@ End-to-end flow for one company source (manual trigger first; worker later):
 4. **Normalize** — Map each external job to internal fields. Reuse search-layer helpers where sensible (e.g. seniority/role family detection from title) without coupling connector to search scoring.
 5. **Map to Company/Job** — `companyId` from `CompanySource`; job row keyed by stable **external job id** (new column, see §8).
 6. **Upsert jobs** — Insert new jobs with `firstSeenAt = now`, `lastSeenAt = now`, `status = open`. Update existing: refresh normalized fields, set `lastSeenAt = now`, keep `firstSeenAt` unchanged.
-7. **Lifecycle (same run, after upserts)** — Jobs previously open for this source whose `externalJobId` was **not** in the fetch set: increment miss counter or close per §9 (full closure rules can be Phase 3; first slice may only update `lastSeenAt` on seen jobs).
+7. **Lifecycle (same run, after upserts)** — Jobs previously open for this source whose `externalJobId` was **not** in the fetch set: increment `missingRunCount` or close after three consecutive successful misses (`JOB_MISSING_RUN_CLOSE_THRESHOLD = 3`); reopen when a closed id reappears.
 8. **Finish run** — Update run: `status = success | partial | failed`, counts (`fetched`, `created`, `updated`, `closed`, `errors`), `finishedAt`.
 
 **Search impact:** `GET /search` and `jobRepository.findOpenWithCompany` continue to query `Job` where `status = open`. No change to search route contract; ingested jobs appear automatically once open and normalized.
 
 ---
 
-## 6. Proposed normalized external job type
+## 6. Normalized external job type (implemented)
 
-Provider-agnostic shape produced by connectors and consumed by the ingestion service. Lives in **`packages/shared`** (or `apps/api/src/connectors/types.ts` until shared types grow).
+Provider-agnostic shape produced by connectors and consumed by the ingestion service. Canonical location today: **`apps/api/src/connectors/types.ts`**.
 
 ```typescript
 export type NormalizedExternalJob = {
@@ -239,28 +241,26 @@ export type NormalizedExternalJob = {
 | `status` | `open` when seen; `closed` when lifecycle rules fire |
 | `firstSeenAt` / `lastSeenAt` | Set by ingestion service, not connector |
 
-**New persistence fields (future migration, not in this doc PR):**
+**Persistence fields (shipped in schema):**
 
-- `Job.externalJobId` (string, required for ingested rows)
+- `Job.externalJobId` (string, set for ingested rows)
 - `Job.companySourceId` (FK, optional for seed-only jobs)
 - Unique constraint: `@@unique([companySourceId, externalJobId])`
 
-Seed jobs can keep `externalJobId` null and no `companySourceId` until migrated or left as demo-only rows.
+Seed jobs keep `externalJobId` / `companySourceId` null as demo-only rows alongside ingested open jobs.
 
 ---
 
-## 7. Company ATS configuration approach
+## 7. Company ATS configuration (`CompanySource`, shipped)
 
-Introduce a **`CompanySource`** model (name aligns with ROADMAP `company_sources` table).
-
-**Proposed fields:**
+**Fields (Prisma):**
 
 | Field | Purpose |
 | --- | --- |
 | `id` | cuid primary key |
 | `companyId` | FK → `Company` |
-| `provider` | `greenhouse` \| `lever` \| `ashby` |
-| `externalId` | Greenhouse `board_token` |
+| `provider` | `greenhouse` \| `lever` \| `ashby` (string in DB; typed in connectors) |
+| `externalId` | Provider board/site slug (e.g. Greenhouse `board_token`) |
 | `displayName` | Optional label (“Greenhouse board”) |
 | `enabled` | Skip fetch when false |
 | `lastSuccessfulRunAt` | For admin UI / health |
@@ -268,10 +268,10 @@ Introduce a **`CompanySource`** model (name aligns with ROADMAP `company_sources
 
 **Configuration rules:**
 
-- One company may have **multiple sources** in the future (e.g. Greenhouse + Lever); MVP can assume **one active source per company**.
+- One company may have **multiple sources** (e.g. Greenhouse + Lever); uniqueness is `(companyId, provider, externalId)`.
 - Validate `externalId` with Zod per provider before save.
-- **No secrets** in MVP Greenhouse public board API; store only board token slug.
-- Delete/archive and slug-based routes remain later follow-ups.
+- **No secrets** for public board APIs; store only the board/site slug or parsed URL token.
+- Hard delete/archive UX remains a later follow-up; disable via `enabled` today.
 
 **Company source management (implemented):**
 
@@ -281,10 +281,11 @@ Introduce a **`CompanySource`** model (name aligns with ROADMAP `company_sources
 - Responses include `id`, `companyId`, `provider`, `externalId`, `displayName`, `enabled`, `lastSuccessfulRunAt`, `createdAt`, `updatedAt`.
 - Does not trigger ingestion; use existing ingestion endpoints separately.
 
-**Greenhouse source registration (implemented):**
+**Greenhouse / Lever / Ashby source registration (implemented):**
 
-- `POST /companies/:companyId/sources/register` with body `{ "input": "<board token or Greenhouse URL>" }`.
-- Parses bare board tokens, `boards.greenhouse.io/{token}` URLs, and `boards-api.greenhouse.io/v1/boards/{token}/jobs` URLs.
+- `POST /companies/:companyId/sources/register` with body `{ "input": "<board/site token or ATS URL>" }` (provider inferred/validated from input).
+- Greenhouse: bare board tokens, `boards.greenhouse.io/{token}` URLs, and `boards-api.greenhouse.io/v1/boards/{token}/jobs` URLs.
+- Lever and Ashby: provider-specific URL/slug parsing in their connector modules.
 - Validates that the company exists; creates or reuses a row keyed by `(companyId, provider, externalId)`.
 - Returns `outcome: "created" | "reused"` plus source fields. Reuse does not mutate `enabled`, `displayName`, or `lastSuccessfulRunAt`.
 - Does not trigger ingestion automatically; use existing ingestion endpoints with the returned `id`.
@@ -319,21 +320,21 @@ Introduce a **`CompanySource`** model (name aligns with ROADMAP `company_sources
 
 ---
 
-## 9. Job lifecycle tracking plan
+## 9. Job lifecycle tracking (shipped)
 
-The schema already includes `status`, `firstSeenAt`, and `lastSeenAt` on `Job`. Ingestion owns updating them.
+Ingestion owns updating `status`, `firstSeenAt`, `lastSeenAt`, `closedAt`, `missingRunCount`, and `reopenedAt` on `Job`.
 
 | Event | Behavior |
 | --- | --- |
 | First time `externalJobId` seen | `firstSeenAt = now`, `lastSeenAt = now`, `status = open` |
 | Seen again on successful run | Update normalized fields; `lastSeenAt = now`; keep `firstSeenAt` |
-| Not seen on successful run | `missingRunCount++`; after threshold consecutive successful runs, set `status = closed`, `closedAt = now` |
-| Reappears after close | **Reopen** same row when same `externalJobId` returns: reset `status = open`, set `reopenedAt`, refresh `lastSeenAt` |
+| Not seen on successful run | `missingRunCount++`; after **`JOB_MISSING_RUN_CLOSE_THRESHOLD = 3`** consecutive successful runs, set `status = closed`, `closedAt = now` |
+| Reappears after close | **Reopen** same row when same `externalJobId` returns: `status = open`, clear `closedAt`, reset `missingRunCount`, set `reopenedAt`, refresh `lastSeenAt` |
 
 **Implemented behavior:**
 
 - Always bump `lastSeenAt` for fetched ids on successful runs.
-- Conservative closure after repeated misses; reopen detection when the same `externalJobId` reappears.
+- Conservative closure after three misses; reopen detection when the same `externalJobId` reappears.
 - Only `status = open` jobs are searchable.
 
 **Search:** Only `status = open` jobs are searchable (current `findOpenWithCompany` behavior).
@@ -390,11 +391,11 @@ The schema already includes `status`, `firstSeenAt`, and `lastSeenAt` on `Job`. 
 - Connector throws `ConnectorError`; service catches and maps to run status.
 - **Idempotent upserts** make retries safe.
 
-### Retry (when BullMQ exists)
+### Retry (BullMQ worker, shipped)
 
 - Max 3 attempts, exponential backoff (e.g. 5s, 30s, 2m).
 - Do not retry non-retryable errors.
-- Manual `POST /ingestion/run` bypasses queue for local dev.
+- Manual `POST /ingestion/sources/:companySourceId/run` bypasses the queue for local/admin sync; `POST .../enqueue` uses BullMQ.
 
 ### Rate limiting
 
@@ -440,13 +441,13 @@ API or cron → enqueue IngestionJob(companySourceId)
            → PostgreSQL
 ```
 
-**Recommendations:**
+**Current worker jobs (shipped):**
 
-1. Add `bullmq` + `ioredis` to **`apps/worker`** first; API enqueues via thin client or shared `packages/ingestion-queue` later.
-2. **Single job name:** `ingest-company-source` with payload `{ companySourceId, triggeredBy }`.
-3. **Concurrency:** 1 per `companySourceId` (job id dedupe) to avoid parallel double-writes.
-4. **Scheduled ingestion:** BullMQ repeatable job or external cron hitting `POST /ingestion/run-all` in MVP before repeatables.
-5. **Share ingestion service** between API (manual) and worker by moving orchestration to `apps/api/src/services/ingestion.service.ts` and importing from worker via workspace package boundary—or duplicate thin wrapper in worker that calls shared package (prefer **`packages/ingestion`** or expand `packages/shared` only when types + service interfaces are stable).
+1. **`ingest-company-source`** — payload `{ companySourceId, triggeredBy? }`; API enqueues via `packages/ingestion-queue`.
+2. **`run-source-discovery-batch`** — payload `{ runId, triggeredBy? }` for admin batch discovery.
+3. **Concurrency:** prefer one active ingest per `companySourceId` (job id dedupe) to avoid parallel double-writes.
+4. **Scheduled ingestion:** opt-in env `INGESTION_SCHEDULER_ENABLED=true` (interval via `INGESTION_SCHEDULER_INTERVAL_MS`); not a public cron HTTP route.
+5. **Shared orchestration:** worker processors call into API-side ingestion / discovery services; queue contracts live in `packages/ingestion-queue`.
 
 **Environment:** `REDIS_URL=redis://localhost:6379` (document in `.env.example`).
 
@@ -516,11 +517,13 @@ Board token example: company careers URL often contains `boards.greenhouse.io/{b
 
 ---
 
-## Appendix C: Open questions (resolve in implementation PRs)
+## Appendix C: Open questions (mostly resolved; leftovers)
 
-1. **HTML descriptions** — Strip tags at normalize time vs store raw HTML in `raw_job_posts` only?
-2. **Seed coexistence** — Keep fictional jobs without `companySourceId`, or migrate demo to hybrid?
-3. **Package boundary** — `packages/shared` vs `packages/ingestion` for connector types used by worker?
-4. **List vs detail fetch** — Does Greenhouse list payload include enough `content` for ranking, or is detail required?
+| Question | Resolution / current state |
+| --- | --- |
+| **HTML descriptions** | Raw payloads stay in `raw_job_posts`; normalized `Job.description` is connector/normalizer output (further HTML stripping remains optional polish). |
+| **Seed coexistence** | **Hybrid corpus shipped:** fictional seed jobs without `companySourceId` plus ingested open jobs. |
+| **Package boundary** | Queue contracts in `packages/ingestion-queue`; connector types remain under `apps/api/src/connectors/` for now. |
+| **List vs detail fetch** | Greenhouse list fetch is the primary path; optional detail fetch only when list payload lacks description content. |
 
-These do not block the connector skeleton PR once schema PR lands.
+Further normalization confidence work is tracked in [ROADMAP.md](ROADMAP.md), not as an open ingestion-blocker.

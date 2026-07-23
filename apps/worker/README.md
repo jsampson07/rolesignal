@@ -60,7 +60,7 @@ pnpm --filter @rolesignal/worker dev
 Watch worker logs for `[saved-search-scheduler]` lines. Poll run history via the API:
 
 ```bash
-curl -s -b "rolesignal_auth=<token>" "http://localhost:4000/saved-searches/<savedSearchId>/runs"
+curl -s -b "rolesignal_session=<token>" "http://localhost:4000/saved-searches/<savedSearchId>/runs"
 ```
 
 Scheduler ticks run sequentially per saved search, do not overlap with an in-flight tick, and skip recently checked searches using the cooldown window. Manual and scheduled runs are not distinguished in the database.

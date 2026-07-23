@@ -22,6 +22,8 @@ Practical walkthrough for local demos and portfolio/interview presentations. For
 5. Open a result in the job detail drawer. Inspect role metadata, lifecycle timestamps, experience requirement fields, match tier/category, and the readable match explanation (not raw-score-only presentation).
 6. In the **Saved searches** panel, confirm the sign-in prompt: logged-out users cannot save or check searches.
 
+When signed in later, applied jobs are excluded from search results (see Demo D).
+
 | Query | What to expect |
 | --- | --- |
 | `entry level software engineer` | Entry-level SWE titles rank above senior, management, sales, and unrelated roles. |
@@ -68,7 +70,21 @@ Practical walkthrough for local demos and portfolio/interview presentations. For
 
 ---
 
-## Demo D: Admin source health overview
+## Demo D: Applied jobs (mark and exclude from search)
+
+**Talk track:** Seekers should not keep rediscovering roles they already applied to. RoleSignal records applied state per user and filters those jobs out of authenticated search.
+
+1. Sign in, run a search, and open a result's external posting (or otherwise navigate away from a job you care about).
+2. Return to the search UI. When the **Did you apply?** prompt appears, choose **Yes**.
+3. Confirm the job fades out / leaves the result list and a short success toast appears.
+4. Re-run the same search while still signed in — the applied job should not resurface.
+5. Optional API check: `POST /applied-jobs` with `{ "jobId": "..." }` and the session cookie.
+
+**Limits to call out:** There is no list/unmark surface yet (roadmap: `feat/applied-jobs-management`). Marking is write-once from the current product UX.
+
+---
+
+## Demo E: Admin source health overview
 
 **Talk track:** Ingestion is observable—admins can see which sources need attention before diving into run logs.
 
@@ -91,7 +107,7 @@ Set `ADMIN_EMAILS` in `.env` to include the demo account's email. Restart the AP
 
 ---
 
-## Demo E: Source discovery and conversion (optional)
+## Demo F: Source discovery and conversion (optional)
 
 **Talk track:** Admins can discover ATS links from careers pages and convert them into ingestible sources, including bulk workflows.
 
@@ -103,7 +119,7 @@ Set `ADMIN_EMAILS` in `.env` to include the demo account's email. Restart the AP
 
 ---
 
-## Demo F: Async ingestion (optional)
+## Demo G: Async ingestion (optional)
 
 1. Start the worker: `pnpm --filter @rolesignal/worker dev` (Redis required).
 2. Register or select a Greenhouse, Lever, or Ashby source and **enqueue** ingestion.
@@ -122,7 +138,7 @@ curl -s -X POST "http://localhost:4000/ingestion/sources/<companySourceId>/enque
 
 ---
 
-## Demo G: Internal evaluation reports (optional appendix)
+## Demo H: Internal evaluation reports (optional appendix)
 
 **Talk track:** Search and ingestion quality are measured with internal CLIs—not implied production observability.
 
@@ -136,12 +152,12 @@ pnpm --filter @rolesignal/api ingestion:report
 
 When presenting metrics:
 
-- **Fixture audit** (P@10, MRR) — controlled evaluation corpus
-- **Live audit** — useful regression signal, but **live labels are sparse** (not final product-quality scores)
-- **Search perf** — service-level benchmark on paginated candidate-generation path; cite before/after candidate generation separately from title calibration (ranking correctness, not latency improvement)
+- **Fixture audit** (P@10, MRR) — controlled evaluation corpus (latest local: P@10 0.44, MRR 1.00)
+- **Live audit** — useful regression signal, but **live labels are sparse** (12/16 labeled; latest local P@10 0.30, MRR 0.62)—not final product-quality scores
+- **Search perf** — service-level benchmark on paginated candidate-generation path; cite **open-job corpus size** (latest local ~7.6k jobs, multi-second p50). Keep historical ~2k-job candidate-generation wins separate from current large-corpus latency work
 - **Saved searches** — full-corpus path; do not claim candidate-generation perf applies to checks
 
-See [README.md](../README.md#measurable-engineering-highlights) for latest local benchmark figures and caveats.
+See [README.md](../README.md#measurable-engineering-highlights) for latest local benchmark figures and caveats, and [ROADMAP.md](ROADMAP.md) for the measurement-first next-branch order.
 
 ---
 
@@ -153,5 +169,6 @@ See [README.md](../README.md#measurable-engineering-highlights) for latest local
 - Embeddings, LLM ranking, or semantic search
 - Cross-source job deduplication
 - User-facing scheduled saved-search product (worker scheduler is opt-in env behavior only)
+- Applied-job list / unmark management (mark + search exclusion only)
 
-See [docs/ROADMAP.md](ROADMAP.md) for completed work and planned branches. Next likely technical branch: `feat/search-live-label-coverage`.
+See [docs/ROADMAP.md](ROADMAP.md) for completed work and the recommended next branch: **`feat/search-live-label-coverage`**.

@@ -12,30 +12,34 @@ RoleSignal is **local/dev/demo-ready** and **portfolio/interview-ready**. It is 
 - **Postgres candidate generation** — Tiered Postgres filters accelerate **default paginated search**. Saved searches and `pagination.mode: "all"` still use the full open-job corpus for correctness.
 - **Auth and user accounts** — Register, login, logout, and `GET /auth/me` with JWT-backed httpOnly cookie sessions (`rolesignal_session`).
 - **Per-user saved searches** — Save, apply, check, edit, and delete owned searches; persisted `SavedSearchRun` / `SavedSearchMatch` rows; **New match** badges; criteria freshness (**Updated since last check**); in-app notification bell with acknowledge state.
+- **Applied jobs** — After opening an external posting, signed-in users can mark a job as applied (`POST /applied-jobs`); subsequent authenticated search excludes those jobs so they do not keep resurfacing.
 - **ATS ingestion** — **Greenhouse, Lever, and Ashby** connectors fetch live postings, store raw payloads, normalize jobs, upsert idempotently, and record ingestion runs with connector errors.
 - **Job lifecycle tracking** — `firstSeenAt`, `lastSeenAt`, `closedAt`, `missingRunCount`, conservative closure, and reopen detection.
 - **Admin ingestion operations** — `/admin/ingestion` (admin only): company/source management, source discovery and bulk conversion, batch ingestion, source health overview, enqueue sync, run history.
-- **Background worker** — BullMQ consumer for async ingestion; opt-in scheduled ingestion and opt-in scheduled saved-search checks.
+- **Background worker** — BullMQ consumers for async ingestion and source-discovery batch jobs; opt-in scheduled ingestion and opt-in scheduled saved-search checks.
 - **Internal evaluation tooling** — Search relevance audit, labeled benchmark, search performance benchmark, and ingestion metrics report CLIs.
 
 ## Measurable engineering highlights
 
-These are **latest local benchmark/report** figures from internal engineering artifacts—not production SLA claims. Regenerate with the CLIs in [Internal engineering reports](#internal-engineering-reports).
+These are **latest local benchmark/report** figures from internal engineering artifacts—not production SLA claims. Regenerate with the CLIs in [Internal engineering reports](#internal-engineering-reports). Always cite corpus size when comparing latency or live relevance.
 
 | Area | Latest local result | Notes |
 | --- | --- | --- |
-| **Search perf (pre candidate generation)** | p50 1.1s, p95 1.8s, max 2.3s; 104,448 jobs scored across 48 timed executions | Baseline on 2,048 open jobs / 31 companies / 16 audit queries |
-| **Search perf (after candidate generation)** | p50 ~765ms, p95 ~1.2s, max ~1.5s; 35,211 jobs scored | Same corpus/query set; avg jobs scored/query ~734 vs ~2,176 before |
-| **Search perf (post title calibration)** | p50 ~779ms, p95 ~1234ms, max ~1385ms | Relevance/ranking fix branch; **no material latency regression** vs post-candidate-gen baseline |
+| **Corpus snapshot** | ~7,618 open jobs; ~73 sources / ~144 companies (`ingestion:report`) | Hybrid seed + ingested ATS data; grows as sources sync |
+| **Search perf (current corpus, candidate generation)** | p50 ~3.7s, p95 ~5.8s, max ~6.2s; 131,025 jobs scored across 48 timed executions | Live `search:perf` on **7,618** open jobs / 16 audit queries / 3 iterations + warmup |
+| **Search perf (historical ~2k corpus, after candidate generation)** | p50 ~765ms, p95 ~1.2s, max ~1.5s; 35,211 jobs scored | Prior local baseline on ~2,048 open jobs—useful smaller-corpus reference, not current latency |
+| **Search perf (historical ~2k corpus, pre candidate generation)** | p50 1.1s, p95 1.8s, max 2.3s; 104,448 jobs scored across 48 timed executions | Same smaller-corpus era; avg jobs scored/query ~2,176 before filters |
+| **Search perf (historical ~2k corpus, post title calibration)** | p50 ~779ms, p95 ~1234ms, max ~1385ms | Relevance/ranking fix on smaller corpus; **no material latency regression** vs post-candidate-gen baseline then |
 | **Fixture audit** | P@10 0.44, MRR 1.00 | Controlled fixture/evaluation corpus—not live production quality |
-| **Live audit** | P@10 0.23, MRR 0.73 | **Sparse live labels** (12/16 queries labeled); unlabeled top-K titles count as not relevant in metrics |
+| **Live audit** | P@10 0.30, MRR 0.62 | **Sparse live labels** (12/16 queries labeled); unlabeled top-K titles count as not relevant in metrics |
 | **Title calibration examples** | Fullstack: generic SWE demoted; staff fullstack promoted. Frontend: unrelated DevOps demoted; true frontend roles promoted | Ranking correctness fixes; not a performance feature |
-| **Tests (latest local validation)** | API 1065, web 204, worker 35 (**1304 total**) | Over **1,300 tests** across the monorepo |
+| **Tests (latest local validation)** | API 1078, web 244, worker 35 (**1357 total**) | Over **1,300 tests** across the monorepo |
 
 **Important scope notes:**
 
 - Candidate generation applies to **default paginated search only**. Saved-search checks use full-corpus search for correctness—not the faster candidate path.
-- Title calibration fixed ranking defects while preserving recent search performance. It did **not** improve latency.
+- Title calibration fixed ranking defects while preserving then-current search performance. It did **not** improve latency.
+- Current multi-thousand-job latency is a known product gap; see [docs/ROADMAP.md](docs/ROADMAP.md) (`feat/search-perf-at-scale`).
 - Live audit metrics reflect **label sparsity** on the current ingested corpus; treat them as internal regression signals, not final product-quality scores.
 
 ## Tech stack
@@ -83,7 +87,10 @@ Copy `.env.example` to `.env` and adjust as needed:
 | `ADMIN_EMAILS` | No | Comma-separated allowlist of admin emails for ingestion admin access. Empty or unset means no admins. Admin status is derived at runtime from normalized email membership — not stored in the database. |
 | `SOURCE_STALE_THRESHOLD_MS` | No | Source staleness threshold for admin health signals |
 | `INGESTION_SCHEDULER_ENABLED` | No | Opt-in scheduled ingestion in worker (default off) |
+| `INGESTION_SCHEDULER_INTERVAL_MS` | No | Scheduled ingestion interval (default `3600000`; minimum `60000`) |
 | `SAVED_SEARCH_CHECK_SCHEDULER_ENABLED` | No | Opt-in scheduled saved-search checks in worker (default off) |
+| `SAVED_SEARCH_CHECK_SCHEDULER_INTERVAL_MS` | No | Scheduled saved-search check interval (default `3600000`; minimum `60000`) |
+| `SAVED_SEARCH_CHECK_COOLDOWN_MS` | No | Per-search cooldown between scheduled checks (default equals interval) |
 
 To demo ingestion admin, register a user whose email is listed in `ADMIN_EMAILS`, then sign in.
 
@@ -156,11 +163,12 @@ See [apps/worker/README.md](apps/worker/README.md) for scheduled ingestion, CLI 
 6. Note the saved-search panel prompts you to **Sign in** while logged out.
 7. **Register** or **Sign in**, then **Save search** to persist the query and company filter.
 8. **Click** a saved search to apply it (normal search). **Check for new matches** runs a persisted check and surfaces **New match** badges.
-9. Use the **notification bell** to see unseen new-match alert state; acknowledge alerts from the bell menu.
-10. **Edit** a saved search (name, query, target companies). After criteria change, **Updated since last check** appears until you check again.
-11. If your account email is in `ADMIN_EMAILS`, open **Ingestion admin** for source health, discovery/conversion, source registration, and enqueue sync.
+9. Open an external posting from a result, return to the app, and (when signed in) answer the **applied?** prompt—**Yes** marks the job applied and removes it from subsequent authenticated search results.
+10. Use the **notification bell** to see unseen new-match alert state; acknowledge alerts from the bell menu.
+11. **Edit** a saved search (name, query, target companies). After criteria change, **Updated since last check** appears until you check again.
+12. If your account email is in `ADMIN_EMAILS`, open **Ingestion admin** for source health, discovery/conversion, source registration, and enqueue sync.
 
-For a fuller scripted demo (match experience, alerts, admin source health, discovery), see [docs/DEMO.md](docs/DEMO.md).
+For a fuller scripted demo (match experience, applied jobs, alerts, admin source health, discovery), see [docs/DEMO.md](docs/DEMO.md).
 
 ### Demo queries
 
@@ -226,7 +234,7 @@ Session auth uses an httpOnly cookie (`rolesignal_session`). Admin status is **n
 
 | Method | Path | Auth | Purpose |
 | --- | --- | --- | --- |
-| `GET` | `/search` | Public | Rank open jobs against a query |
+| `GET` | `/search` | Public (optional session) | Rank open jobs against a query; with a session, excludes the user's applied jobs |
 | `GET` | `/jobs` | Public | List open jobs with company summary |
 | `GET` | `/companies` | Public (`scope=searchable` default) | Companies for search filtering |
 | `GET` | `/companies?scope=all` | Admin | All companies for admin UI |
@@ -240,6 +248,14 @@ Session auth uses an httpOnly cookie (`rolesignal_session`). Admin status is **n
 **Notable response fields:** each result includes `matchTier`, `matchCategory`, `matchedSignals`, `penalties`, and `isFallbackMatch`. `meta` includes pagination (`totalMatches`, `hasMore`, `limit`, `offset`), parsed `queryIntent`, and `matchGrouping` (strict/related/fallback counts and fallback copy).
 
 Default paginated search uses Postgres candidate generation. Saved-search checks use full-corpus search internally.
+
+### Applied jobs (authenticated)
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `POST` | `/applied-jobs` | Mark a job as applied (`{ "jobId": "..." }`); subsequent authenticated search excludes it |
+
+There is no list/unmark API yet—see [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ### Saved searches (authenticated)
 
@@ -274,14 +290,18 @@ All `/saved-searches*` routes require a session. Cross-user access returns `404`
 | `GET` | `/ingestion/runs/:ingestionRunId` | Run detail with connector errors |
 | `POST` | `/companies` | Create company |
 | `POST` | `/companies/bulk-import` | Bulk import companies |
+| `PATCH` | `/companies/:companyId` | Update company fields |
 | `POST` | `/companies/:companyId/sources/register` | Register Greenhouse, Lever, or Ashby source |
 | `GET/PATCH` | `/companies/:companyId/sources/:sourceId` | List/get/update sources |
 | `POST` | `/companies/:companyId/source-discoveries/run` | Run ATS discovery for a company |
 | `GET` | `/companies/:companyId/source-discoveries` | List discoveries |
 | `POST` | `/companies/:companyId/source-discoveries/:id/convert` | Convert discovery to source |
+| `POST` | `/companies/:companyId/source-discoveries/:id/reject` | Reject a discovery |
 | `GET` | `/source-discoveries/actionable` | Actionable discoveries queue |
 | `POST` | `/source-discoveries/bulk-convert` | Bulk convert discoveries |
-| `POST` | `/source-discoveries/batch-runs` | Batch discovery run |
+| `POST` | `/source-discoveries/batch-runs` | Enqueue batch discovery run |
+| `GET` | `/source-discoveries/batch-runs` | List batch discovery runs |
+| `GET` | `/source-discoveries/batch-runs/:runId` | Batch discovery run detail |
 
 ## How search scoring works
 
@@ -289,10 +309,11 @@ Search is **deterministic rule-based scoring**, not embeddings, LLM ranking, or 
 
 1. **Query normalization** — Trim, lowercase, strip punctuation, collapse whitespace.
 2. **Intent detection** — Role family, seniority, specialization (backend/frontend/fullstack/platform/etc.), and requested skills.
-3. **Candidate selection** — Default paginated search uses tiered Postgres filters to fetch a candidate set; saved searches and `pagination.mode: "all"` score the full open corpus.
-4. **Scoring** — Title/metadata overlap, role-family alignment, specialization evidence, experience alignment for entry/new-grad intent, and mismatch penalties.
-5. **Match presentation** — Results receive `matchTier` and `matchCategory` (strict / related / broader_fallback). UI groups Direct, Related, and Broader matches with explicit fallback messaging when strict specialization matches are sparse.
-6. **Ranked results** — Scores 0–100; jobs below the relevance threshold are omitted; remaining results ordered highest score first.
+3. **Applied-job exclusion** — If the request has a session, exclude job IDs the user has marked applied.
+4. **Candidate selection** — Default paginated search uses tiered Postgres filters to fetch a candidate set; saved searches and `pagination.mode: "all"` score the full open corpus.
+5. **Scoring** — Title/metadata overlap, role-family alignment, specialization evidence, experience alignment for entry/new-grad intent, and mismatch penalties.
+6. **Match presentation** — Results receive `matchTier` and `matchCategory` (strict / related / broader_fallback). UI groups Direct, Related, and Broader matches with explicit fallback messaging when strict specialization matches are sparse.
+7. **Ranked results** — Scores 0–100; jobs below the relevance threshold are omitted; remaining results ordered highest score first.
 
 Every result includes explanation fields so you can see why a job ranked where it did.
 
@@ -302,7 +323,7 @@ Every result includes explanation fields so you can see why a job ranked where i
 2. **Discovery (optional)** — Admin can scan company careers pages for ATS links, review discoveries, and convert them to sources (including bulk conversion).
 3. **Fetch and persist** — Connectors pull listings, store raw payloads in `raw_job_posts`, and normalize title, location, URL, taxonomy fields, and experience requirements.
 4. **Upsert jobs** — Normalized jobs are created or updated idempotently with `lastSeenAt` refreshed on every successful sighting.
-5. **Closure rule** — Jobs missing from consecutive successful syncs increment `missingRunCount`; after a threshold, status moves to closed and `closedAt` is set.
+5. **Closure rule** — Jobs missing from consecutive successful syncs increment `missingRunCount`; after **3** misses (`JOB_MISSING_RUN_CLOSE_THRESHOLD`), status moves to closed and `closedAt` is set.
 6. **Reopen detection** — A previously closed job that reappears is reopened with `reopenedAt` and lifecycle counters reset.
 7. **Observability** — Each run records counts and connector errors. Admin UI exposes source health, registration, discovery, enqueue, and run history.
 
@@ -315,7 +336,7 @@ pnpm --filter @rolesignal/web test
 pnpm --filter @rolesignal/worker test
 ```
 
-The monorepo has over **1,300 tests**. Latest local validation: API **1065**, web **204**, worker **35** (**1304** total).
+The monorepo has over **1,300 tests**. Latest local validation: API **1078**, web **244**, worker **35** (**1357** total).
 
 ## Current limitations
 
@@ -323,8 +344,10 @@ The monorepo has over **1,300 tests**. Latest local validation: API **1065**, we
 - **Demo search uses seeded data** — Demo queries exercise hand-authored seed jobs. Live ingested jobs appear in search after a successful ATS sync.
 - **Admin access is an email allowlist** — `ADMIN_EMAILS` gates ingestion admin; no `User.isAdmin` column, full RBAC, or admin-management UI.
 - **No email or push alerts** — In-app saved-search alert state exists (bell, badges, acknowledge); no outbound notifications or subscriptions.
+- **Applied-job management is partial** — Mark-as-applied and search exclusion ship; list/unmark UI and APIs are not built yet.
 - **Scheduled saved-search checks are opt-in** — Set `SAVED_SEARCH_CHECK_SCHEDULER_ENABLED=true` in the worker; not a user-facing scheduling product yet.
 - **Saved searches use full-corpus search** — Correctness over the faster paginated candidate-generation path.
+- **Large-corpus search latency** — Latest local `search:perf` on ~7.6k open jobs is multi-second p50; improving this is tracked on the roadmap.
 - **Live relevance labels are sparse** — Live audit metrics are useful internally but not representative of final search quality without more label coverage.
 - **Cross-source deduplication deferred** — Same job on multiple ATS sources may appear as separate rows.
 - **No embeddings or semantic search** — Matching is deterministic and explainable by design.
@@ -337,7 +360,7 @@ Planned next work is listed in [docs/ROADMAP.md](docs/ROADMAP.md).
 ```text
 apps/api              Express API, search engine, connectors, ingestion, auth, saved searches
 apps/web              React UI (search, auth, saved searches, ingestion admin)
-apps/worker           BullMQ consumer and optional scheduled ingestion / saved-search checks
+apps/worker           BullMQ consumers (ingestion + source-discovery batch) and optional scheduled ingestion / saved-search checks
 packages/shared       Shared TypeScript types
 packages/ingestion-queue
                       BullMQ queue definitions shared by API and worker

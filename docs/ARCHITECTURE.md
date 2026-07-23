@@ -28,10 +28,8 @@ Express API
 Redis + BullMQ
   ↓
 Worker Process
-  ↓
-ATS Connectors (Greenhouse, Lever, Ashby)
-  ↓
-PostgreSQL
+  ├─ ingest-company-source → ATS Connectors (Greenhouse, Lever, Ashby) → PostgreSQL
+  └─ run-source-discovery-batch → careers-page discovery → PostgreSQL
 ```
 
 ## Main Apps and Packages
@@ -40,7 +38,7 @@ PostgreSQL
 | --- | --- |
 | `apps/api` | Express API: search, auth, saved searches, ingestion, companies, source discovery, evaluation CLIs |
 | `apps/web` | React UI: search, auth, saved searches, admin-gated ingestion admin |
-| `apps/worker` | BullMQ consumer; opt-in scheduled ingestion and saved-search checks |
+| `apps/worker` | BullMQ consumers for ingestion and source-discovery batch jobs; opt-in scheduled ingestion and saved-search checks |
 | `packages/shared` | Shared TypeScript types |
 | `packages/ingestion-queue` | BullMQ queue definitions shared by API and worker |
 | `prisma` | Schema, migrations, seed data |
@@ -66,12 +64,14 @@ The API uses this separation:
 - **Sessions** — Register/login issue a JWT stored in an httpOnly cookie (`rolesignal_session`). `requireAuth` middleware attaches `userId`; `optionalAuth` allows anonymous access where needed.
 - **Admin gate** — `isAdmin` on user responses is computed at runtime from normalized membership in the `ADMIN_EMAILS` env allowlist. `requireAdmin` middleware guards ingestion, source-management, and discovery routes.
 - **Public read paths** — `GET /search`, `GET /jobs`, and `GET /companies` (default `scope=searchable`) do not require auth.
+- **Applied jobs** — Authenticated `POST /applied-jobs` records a `UserJobApplication`. When `GET /search` runs with a session, applied job IDs are excluded from candidates so users stop rediscovering roles they already applied to.
 
 ## Search and ranking flow
 
 ```text
 User query
   → normalize text and parse intent (role family, seniority, specialization, skills)
+  → resolve exclusions (optional): authenticated user → exclude applied job IDs
   → resolve candidates:
        paginated default → Postgres tiered candidate filters (A → B → C → full corpus fallback)
        saved search / mode:all → full open-job corpus
@@ -81,7 +81,7 @@ User query
   → attach meta: queryIntent, matchGrouping, pagination
 ```
 
-Search is public for `GET /search`; no session required.
+Search is public for `GET /search`; no session required. With a session, applied jobs are filtered out of results.
 
 ### Candidate generation scope
 
@@ -136,6 +136,18 @@ Check with new matches
 
 Opt-in worker scheduler can run persisted checks on a timer (`SAVED_SEARCH_CHECK_SCHEDULER_ENABLED`); this is env-gated background behavior, not a user-facing scheduling product.
 
+## Applied jobs flow
+
+Authenticated user marks a job as applied (search UI return prompt after opening an external posting, or equivalent API call):
+
+```text
+POST /applied-jobs { jobId }
+  → upsert UserJobApplication for (userId, jobId)
+  → subsequent GET /search with session excludes that jobId from candidates
+```
+
+There is no unmark/list endpoint yet; applied state is write-once from the current product surface and affects search exclusion only.
+
 ## Ingestion flow
 
 ```text
@@ -183,6 +195,7 @@ Phrase benchmark numbers as **latest local benchmark/report**, with caveats for 
 - **AuthContext** — Loads `GET /auth/me` on mount; exposes `user`, `isLoading`, `login`, `register`, `logout`. API clients use `credentials: 'include'`.
 - **SavedSearchAlertsProvider** — Tracks saved searches, check status, unseen alert counts, acknowledge flow.
 - **Saved searches UI** — Logged-out users see a sign-in prompt; authenticated users get full save/apply/check/edit/delete.
+- **Applied jobs UI** — After returning from an external posting, signed-in users may see an applied prompt; confirming marks the job and excludes it from later authenticated search.
 - **Admin route** — `AdminRoute` wraps `/admin/ingestion`: redirects anonymous users to login; shows access denied for signed-in non-admins. Nav shows **Ingestion admin** only when `user.isAdmin === true`.
 
 ## Key API route groups
@@ -191,6 +204,7 @@ Phrase benchmark numbers as **latest local benchmark/report**, with caveats for 
 | --- | --- |
 | `/health`, `/auth/*` | Health and session auth |
 | `/search`, `/jobs`, `/companies` | Public read; companies `scope=all` requires admin |
+| `/applied-jobs` | Authenticated mark-as-applied (`POST /`) |
 | `/saved-searches/*` | Authenticated per-user saved searches and alert endpoints |
 | `/ingestion/*` | Admin ingestion, source health, batch enqueue |
 | `/companies/:id/sources/*` | Admin source registration and management |
